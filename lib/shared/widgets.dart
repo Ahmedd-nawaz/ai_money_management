@@ -1,0 +1,318 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../app/theme.dart';
+import '../core/models.dart';
+import '../core/money.dart';
+
+/// Slim grouped surface used instead of heavy dashboard cards.
+class SectionCard extends StatelessWidget {
+  const SectionCard({super.key, required this.child, this.padding});
+
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: padding ?? const EdgeInsets.all(AppSpacing.lg),
+        child: child,
+      ),
+    );
+  }
+}
+
+class SectionHeader extends StatelessWidget {
+  const SectionHeader({
+    super.key,
+    required this.title,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final String title;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Row(
+        children: [
+          Expanded(child: Text(title, style: context.text.titleMedium)),
+          if (actionLabel != null && onAction != null)
+            TextButton(
+              onPressed: onAction,
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(actionLabel!),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Money text with tabular figures. [signedMinor] colours income/refunds
+/// with the muted positive tone only when [colorize] is true; expenses
+/// stay in primary text (calm, non-judgmental).
+class MoneyText extends StatelessWidget {
+  const MoneyText(
+    this.minor, {
+    super.key,
+    required this.currencyCode,
+    this.style,
+    this.showSign = false,
+    this.colorize = false,
+  });
+
+  final int minor;
+  final String currencyCode;
+  final TextStyle? style;
+  final bool showSign;
+  final bool colorize;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = style ?? context.text.bodyMedium;
+    final color = colorize && minor > 0 ? AppColors.positive : base?.color;
+    return Text(
+      Money.format(minor, currencyCode, showSign: showSign),
+      style: base?.copyWith(
+        color: color,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+  }
+}
+
+class EmptyState extends StatelessWidget {
+  const EmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.message,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.xl,
+        vertical: AppSpacing.xl,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 36, color: context.secondaryText),
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            title,
+            style: context.text.titleSmall,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            message,
+            style: context.text.bodySmall,
+            textAlign: TextAlign.center,
+          ),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(height: AppSpacing.lg),
+            OutlinedButton(onPressed: onAction, child: Text(actionLabel!)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Consistent outline icon per category (one icon family).
+IconData categoryIcon(String category) => switch (category) {
+  'Food & Dining' => Icons.restaurant_outlined,
+  'Groceries' => Icons.shopping_basket_outlined,
+  'Transport' => Icons.directions_car_outlined,
+  'Rent & Home' => Icons.home_outlined,
+  'Bills & Utilities' => Icons.receipt_long_outlined,
+  'Shopping' => Icons.shopping_bag_outlined,
+  'Health' => Icons.favorite_border,
+  'Education' => Icons.school_outlined,
+  'Entertainment' => Icons.movie_outlined,
+  'Travel' => Icons.flight_outlined,
+  'Salary' => Icons.work_outline,
+  'Business' => Icons.business_center_outlined,
+  'Transfer' => Icons.swap_horiz_outlined,
+  _ => Icons.category_outlined,
+};
+
+IconData accountIcon(AccountType type) => switch (type) {
+  AccountType.checking => Icons.account_balance_outlined,
+  AccountType.savings => Icons.savings_outlined,
+  AccountType.creditCard => Icons.credit_card_outlined,
+  AccountType.cash => Icons.payments_outlined,
+};
+
+/// One scannable transaction row: icon, name, signed amount.
+class TransactionTile extends StatelessWidget {
+  const TransactionTile({
+    super.key,
+    required this.transaction,
+    required this.currencyCode,
+    this.onTap,
+    this.showDate = false,
+  });
+
+  final Transaction transaction;
+  final String currencyCode;
+  final VoidCallback? onTap;
+  final bool showDate;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = transaction;
+    final subtitle = [
+      t.category,
+      if (t.status == TxStatus.pending) 'Pending',
+      if (showDate) formatDate(t.date),
+    ].join(' · ');
+    return ListTile(
+      onTap: onTap,
+      contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+      leading: CircleAvatar(
+        radius: 19,
+        backgroundColor: context.scheme.surfaceContainerHighest,
+        child: Icon(
+          categoryIcon(t.category),
+          size: 19,
+          color: context.secondaryText,
+        ),
+      ),
+      title: Text(
+        t.name,
+        style: context.text.bodyLarge,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(subtitle, style: context.text.bodySmall),
+      trailing: MoneyText(
+        t.signedMinor,
+        currencyCode: currencyCode,
+        showSign: true,
+        colorize: true,
+        style: context.text.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+}
+
+/// Label/value row used in breakdowns and detail screens.
+class DetailRow extends StatelessWidget {
+  const DetailRow({
+    super.key,
+    required this.label,
+    required this.value,
+    this.emphasize = false,
+  });
+
+  final String label;
+  final String value;
+  final bool emphasize;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = emphasize
+        ? context.text.bodyLarge?.copyWith(fontWeight: FontWeight.w600)
+        : context.text.bodyMedium;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: emphasize
+                  ? style
+                  : context.text.bodyMedium?.copyWith(
+                      color: context.secondaryText,
+                    ),
+            ),
+          ),
+          Text(
+            value,
+            style: style?.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Honest "provider not connected yet" dialog used by auth/subscription
+/// flows in Phase 0. Never fakes success.
+Future<void> showNotConnectedDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+}) {
+  return showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      icon: const Icon(Icons.cloud_off_outlined),
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Got it'),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<bool> showConfirmDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  String confirmLabel = 'Confirm',
+  bool destructive = false,
+}) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: destructive
+              ? FilledButton.styleFrom(
+                  backgroundColor: AppColors.negative,
+                  foregroundColor: Colors.white,
+                )
+              : null,
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(confirmLabel),
+        ),
+      ],
+    ),
+  );
+  return result ?? false;
+}

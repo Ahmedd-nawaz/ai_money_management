@@ -1,0 +1,175 @@
+# AI Money Management
+
+A premium, calm, local-first AI money management app built with Flutter.
+Phase 0 foundation: complete UI and working local features, with honest
+"not connected yet" states where backend providers (Supabase, Resend,
+Cloudflare, RevenueCat) will be wired in later phases.
+
+## Phase 0 scope
+
+**Working now (all data stored locally on the device):**
+
+- Home dashboard: total balance with included-accounts definition,
+  available-to-spend with a full "How this is calculated" breakdown,
+  weekly/monthly/yearly income-vs-expenses reports, upcoming bills,
+  left-of-budget, recent activity, one evidence-backed next action,
+  clear Add Expense / Add Income buttons.
+- Activity: searchable/filterable history grouped by day, transaction
+  detail with category correction, income/expense/transfer/refund types
+  (transfers never count as spending, refunds reduce spending),
+  pending/posted status, notes/tags, swipe-to-delete with undo.
+- Plan: overall + category budgets (with rollover), savings goals with
+  required monthly pace, pause/archive, bills & recurring payments with
+  mark-paid, and a labeled 30-day cash-flow estimate.
+- Insights: spending by category (donut) and merchant, comparable
+  month-over-month, budget performance, 30-day balance trend, and an AI
+  assistant that answers deterministically from your recorded data with
+  visible evidence — plus quick-add ("spent 1200 on groceries") with undo.
+- Profile: manual accounts (checking/savings/credit card/cash) with
+  included-in-overview toggles, currency (PKR default), starting
+  balance, safety buffer, System/Light/Dark appearance, notification
+  preferences, CSV export (copy to clipboard), privacy/help, and
+  delete-all-data.
+- Welcome/onboarding, Login/Sign Up (Google, phone OTP, email/password),
+  connected sign-in methods, and Free vs Premium Monthly/Annual plan
+  comparison screens.
+
+**Honest limitations (by design, not bugs):**
+
+- No real authentication yet: Google, phone OTP, and email flows end in
+  clear "not connected yet" states. Passwords are never stored. Guest /
+  manual mode is fully usable.
+- No bank linking, no cloud sync, no push-notification delivery
+  (preferences are saved only).
+- Premium prices are placeholders ("Price to be announced") in
+  `lib/app/config/app_config.dart`. No billing is connected; core data
+  is never locked behind a plan.
+- The AI assistant is a deterministic on-device engine over your
+  records (no external AI API key in the app). It never invents
+  figures. A backend AI can replace it behind
+  `AiAssistantService` later.
+- CSV export copies to the clipboard; native file sharing comes later.
+- The app starts empty (one zero-balance Cash account). No demo or
+  fake financial data is presented as real.
+
+## Prerequisites
+
+- Flutter SDK (stable). This project was created and verified with
+  Flutter 3.50.4 / Dart 3.14.4; use a current stable SDK
+  (`flutter upgrade` if `flutter pub get` complains about SDK versions).
+- VS Code with the **Flutter** and **Dart** extensions
+  (recommendations are in `.vscode/extensions.json`).
+- An Android emulator/device, or Xcode + iOS simulator on macOS.
+
+Check your setup with `flutter doctor`.
+
+## Run it
+
+1. Extract the zip.
+2. Open the extracted `ai_money_management` folder in VS Code
+   (File → Open Folder).
+3. In the VS Code terminal:
+
+   ```bash
+   flutter pub get
+   flutter run
+   ```
+
+   Or press F5 (launch configurations are in `.vscode/launch.json`).
+
+4. Verify quality gates any time:
+
+   ```bash
+   flutter analyze
+   flutter test
+   ```
+
+## Project structure
+
+```text
+lib/
+  main.dart                  App entry; loads local data, runs the app
+  app/
+    app.dart                 MaterialApp, shell, 5-item bottom nav + FAB
+    theme.dart               Design tokens (light/dark palettes, spacing…)
+    config/app_config.dart   Plan placeholders + provider feature flags
+  core/
+    models.dart              Domain models (money = integer minor units)
+    calculations.dart        Pure, unit-tested financial rules
+    money.dart               Currency formatting/parsing
+    app_state.dart           Riverpod controller + local JSON persistence
+  features/
+    home/ activity/ plan/ insights/ profile/
+    transactions/            Add sheet + transaction detail/edit
+    auth/                    Auth screens + AuthService interface
+    subscription/            Plans screen + SubscriptionService interface
+  shared/
+    widgets.dart             Section cards, rows, empty states, dialogs
+    charts.dart              Custom-painted bar/donut/trend charts
+test/
+  calculations_test.dart     Hand-computed financial-rule tests
+  widget_test.dart           Exactly-5-nav + separate FAB acceptance test
+docs/
+  PHASE_0_NOTES.md           Decisions, stubbed vs real, roadmap
+```
+
+Dependencies are intentionally minimal: `flutter_riverpod` (state),
+`shared_preferences` (local persistence), `intl` (formatting).
+Charts are custom-painted; there is no chart package.
+
+## Design system
+
+Premium Apple-inspired fintech, original identity:
+
+- Light: background `#F5F6F8`, surface `#FFFFFF`, primary text
+  `#17191C`, secondary `#737B84`, accent `#287D69`, borders `#E8EAED`.
+- Dark: background `#0B0D0F`, surface `#15191D`, elevated `#1C2227`,
+  primary `#F5F6F7`, secondary `#929AA3`, accent `#8BCEB8`, subtle
+  low-opacity white borders.
+- Accent used sparingly; no gradients/glow/glassmorphism; slim grouped
+  cards and list sections; one outline icon family; tabular figures
+  for money; System/Light/Dark appearance in Profile (persisted).
+- Bottom navigation has **exactly five** destinations — Home,
+  Activity, Plan, Insights, Profile. The **+** Add Transaction button
+  is a separate centered circular FAB overlapping the tab bar, not a
+  navigation item.
+
+## App identity (change before store release)
+
+- Android `applicationId`: `com.ahmed.ai_money_management`
+  (`android/app/build.gradle.kts`).
+- iOS bundle identifier: `com.ahmed.aiMoneyManagement`
+  (Xcode → Runner target → Signing & Capabilities).
+- Change these to your final IDs before publishing; they cannot be
+  changed after store release.
+
+## Create the GitHub repository and push
+
+1. On GitHub, create a new **empty** repository (no README/.gitignore —
+   this project already has them), e.g. `ai-money-management`.
+2. In the project folder:
+
+   ```bash
+   git init
+   git add .
+   git commit -m "Phase 0: local-first Flutter money management app"
+   git branch -M main
+   git remote add origin https://github.com/<your-username>/<your-repo>.git
+   git push -u origin main
+   ```
+
+3. Send the repository link back so the next phases can continue from
+   the repo.
+
+`.gitignore` already excludes `.env`, build output, `.dart_tool/`, and
+signing keys. Never commit real API keys or secrets; future variables
+are listed as placeholders in `.env.example`.
+
+## Next phases
+
+Per the production backend & deployment plan: Supabase auth +
+PostgreSQL with Row Level Security, Resend transactional email,
+Cloudflare domain/DNS, and RevenueCat subscriptions with
+server-verified entitlements — implemented in sequence behind the
+existing `AuthService`, `SubscriptionService`, and
+`AiAssistantService` interfaces. See `docs/PHASE_0_NOTES.md`.

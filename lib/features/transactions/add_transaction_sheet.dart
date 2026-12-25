@@ -1,0 +1,254 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../app/theme.dart';
+import '../../core/app_state.dart';
+import '../../core/models.dart';
+import '../../core/money.dart';
+
+/// Opens the Add Transaction bottom sheet. [initialType] preselects
+/// expense/income from Home's clear entry points.
+Future<void> showAddTransactionSheet(
+  BuildContext context, {
+  TxType initialType = TxType.expense,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (context) => AddTransactionSheet(initialType: initialType),
+  );
+}
+
+class AddTransactionSheet extends ConsumerStatefulWidget {
+  const AddTransactionSheet({super.key, this.initialType = TxType.expense});
+
+  final TxType initialType;
+
+  @override
+  ConsumerState<AddTransactionSheet> createState() =>
+      _AddTransactionSheetState();
+}
+
+class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _amountController = TextEditingController();
+  final _nameController = TextEditingController();
+  final _noteController = TextEditingController();
+  final _tagsController = TextEditingController();
+
+  late TxType _type = widget.initialType;
+  String _category = 'Other';
+  String? _accountId;
+  String? _toAccountId;
+  DateTime _date = DateTime.now();
+  bool _pending = false;
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    _nameController.dispose();
+    _noteController.dispose();
+    _tagsController.dispose();
+    super.dispose();
+  }
+
+  void _save(AppData data) {
+    if (!_formKey.currentState!.validate()) return;
+    final amountMinor = Money.parseToMinor(_amountController.text);
+    if (amountMinor == null) return;
+    final accountId =
+        _accountId ?? (data.accounts.isEmpty ? '' : data.accounts.first.id);
+    final transaction = Transaction(
+      id: newId(),
+      name: _nameController.text.trim(),
+      amountMinor: amountMinor,
+      type: _type,
+      category: _type == TxType.transfer ? 'Transfer' : _category,
+      accountId: accountId,
+      toAccountId: _type == TxType.transfer ? _toAccountId : null,
+      date: _date,
+      status: _pending ? TxStatus.pending : TxStatus.posted,
+      note: _noteController.text.trim(),
+      tags: _tagsController.text
+          .split(',')
+          .map((t) => t.trim())
+          .where((t) => t.isNotEmpty)
+          .toList(),
+    );
+    ref.read(appDataProvider.notifier).addTransaction(transaction);
+    Navigator.of(context).pop();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('${_type.label} added'),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () => ref
+              .read(appDataProvider.notifier)
+              .deleteTransaction(transaction.id),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = ref.watch(appDataProvider);
+    final currency = data.settings.currencyCode;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.sm,
+          AppSpacing.lg,
+          AppSpacing.xl,
+        ),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Add transaction', style: context.text.titleLarge),
+              const SizedBox(height: AppSpacing.lg),
+              SegmentedButton<TxType>(
+                segments: const [
+                  ButtonSegment(value: TxType.expense, label: Text('Expense')),
+                  ButtonSegment(value: TxType.income, label: Text('Income')),
+                  ButtonSegment(
+                    value: TxType.transfer,
+                    label: Text('Transfer'),
+                  ),
+                  ButtonSegment(value: TxType.refund, label: Text('Refund')),
+                ],
+                selected: {_type},
+                onSelectionChanged: (selection) =>
+                    setState(() => _type = selection.first),
+                showSelectedIcon: false,
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              TextFormField(
+                controller: _amountController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                autofocus: true,
+                style: context.text.headlineSmall,
+                decoration: InputDecoration(
+                  labelText: 'Amount',
+                  prefixText: '$currency ',
+                ),
+                validator: (value) => Money.parseToMinor(value ?? '') == null
+                    ? 'Enter an amount greater than zero'
+                    : null,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextFormField(
+                controller: _nameController,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                  labelText: _type == TxType.income
+                      ? 'Source (e.g. Salary)'
+                      : 'Name / merchant',
+                ),
+                validator: (value) => (value == null || value.trim().isEmpty)
+                    ? 'Give this transaction a name'
+                    : null,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              if (_type != TxType.transfer)
+                DropdownButtonFormField<String>(
+                  initialValue: _category,
+                  decoration: const InputDecoration(labelText: 'Category'),
+                  items: kCategories
+                      .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                      .toList(),
+                  onChanged: (value) =>
+                      setState(() => _category = value ?? 'Other'),
+                ),
+              if (_type != TxType.transfer)
+                const SizedBox(height: AppSpacing.md),
+              DropdownButtonFormField<String>(
+                initialValue:
+                    _accountId ??
+                    (data.accounts.isEmpty ? null : data.accounts.first.id),
+                decoration: InputDecoration(
+                  labelText: _type == TxType.transfer
+                      ? 'From account'
+                      : 'Account',
+                ),
+                items: data.accounts
+                    .map(
+                      (a) => DropdownMenuItem(value: a.id, child: Text(a.name)),
+                    )
+                    .toList(),
+                onChanged: (value) => setState(() => _accountId = value),
+              ),
+              if (_type == TxType.transfer) ...[
+                const SizedBox(height: AppSpacing.md),
+                DropdownButtonFormField<String>(
+                  initialValue: _toAccountId,
+                  decoration: const InputDecoration(labelText: 'To account'),
+                  items: data.accounts
+                      .map(
+                        (a) =>
+                            DropdownMenuItem(value: a.id, child: Text(a.name)),
+                      )
+                      .toList(),
+                  validator: (value) =>
+                      value == null ? 'Choose the destination account' : null,
+                  onChanged: (value) => setState(() => _toAccountId = value),
+                ),
+              ],
+              const SizedBox(height: AppSpacing.md),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.calendar_today_outlined),
+                title: const Text('Date'),
+                trailing: Text(formatDate(_date)),
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _date,
+                    firstDate: DateTime(2000),
+                    lastDate: DateTime.now().add(const Duration(days: 365)),
+                  );
+                  if (picked != null) setState(() => _date = picked);
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Pending'),
+                subtitle: const Text(
+                  'Excluded from balances and reports until posted',
+                ),
+                value: _pending,
+                onChanged: (value) => setState(() => _pending = value),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              TextFormField(
+                controller: _noteController,
+                decoration: const InputDecoration(labelText: 'Note (optional)'),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextFormField(
+                controller: _tagsController,
+                decoration: const InputDecoration(
+                  labelText: 'Tags (optional, comma separated)',
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xl),
+              FilledButton(
+                onPressed: () => _save(data),
+                child: Text('Add ${_type.label.toLowerCase()}'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

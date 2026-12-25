@@ -1,0 +1,488 @@
+import 'models.dart';
+
+/// Pure financial calculations. No Flutter imports: every rule here is
+/// unit-tested in test/calculations_test.dart.
+///
+/// Rules (documented, consistent everywhere):
+/// - Only posted transactions affect balances and reports. Pending
+///   transactions are shown but excluded until posted.
+/// - Transfers between the user's own accounts are never spending.
+/// - Refunds reduce spending in the period/category they land in.
+/// - The total balance includes the starting balance plus accounts the
+///   user marked "included in overview".
+abstract final class Calc {
+  static bool _posted(Transaction t) => t.status == TxStatus.posted;
+
+  static bool _inRange(DateTime date, DateTime start, DateTime end) =>
+      !date.isBefore(start) && date.isBefore(end);
+
+  /// Balance of one account: opening balance + posted transaction effects.
+  static int accountBalance(AppData data, Account account) {
+    var balance = account.openingBalanceMinor;
+    for (final t in data.transactions.where(_posted)) {
+      if (t.accountId == account.id) balance += t.signedMinor;
+      if (t.type == TxType.transfer && t.toAccountId == account.id) {
+        balance += t.amountMinor;
+      }
+    }
+    return balance;
+  }
+
+  /// Total balance across included accounts plus the starting balance.
+  static int totalBalance(AppData data) {
+    var total = data.settings.startingBalanceMinor;
+    for (final account in data.accounts.where((a) => a.includedInOverview)) {
+      total += accountBalance(data, account);
+    }
+    return total;
+  }
+
+  /// Start (inclusive) and end (exclusive) of the current report period.
+  static (DateTime, DateTime) periodRange(ReportPeriod period, DateTime now) {
+    final today = DateTime(now.year, now.month, now.day);
+    return switch (period) {
+      // Calendar week, Monday to Sunday.
+      ReportPeriod.weekly => (
+        today.subtract(Duration(days: today.weekday - 1)),
+        today.add(Duration(days: 8 - today.weekday)),
+      ),
+      ReportPeriod.monthly => (
+        DateTime(now.year, now.month),
+        DateTime(now.year, now.month + 1),
+      ),
+      ReportPeriod.yearly => (DateTime(now.year), DateTime(now.year + 1)),
+    };
+  }
+
+  static String periodLabel(ReportPeriod period) => switch (period) {
+    ReportPeriod.weekly => 'This week',
+    ReportPeriod.monthly => 'This month',
+    ReportPeriod.yearly => 'This year',
+  };
+
+  /// Posted income in [start, end). Transfers and refunds are not income.
+  static int incomeBetween(AppData data, DateTime start, DateTime end) {
+    var total = 0;
+    for (final t in data.transactions.where(_posted)) {
+      if (t.type == TxType.income && _inRange(t.date, start, end)) {
+        total += t.amountMinor;
+      }
+    }
+    return total;
+  }
+
+  /// Net spending in [start, end): expenses minus refunds. Transfers
+  /// never count. Optionally restricted to one category.
+  static int spentBetween(
+    AppData data,
+    DateTime start,
+    DateTime end, {
+    String? category,
+  }) {
+    var total = 0;
+    for (final t in data.transactions.where(_posted)) {
+      if (!_inRange(t.date, start, end)) continue;
+      if (category != null && t.category != category) continue;
+      if (t.type == TxType.expense) total += t.amountMinor;
+      if (t.type == TxType.refund) total -= t.amountMinor;
+    }
+    return total;
+  }
+
+  static int incomeForPeriod(AppData data, ReportPeriod period, DateTime now) {
+    final (start, end) = periodRange(period, now);
+    return incomeBetween(data, start, end);
+  }
+
+  static int spentForPeriod(AppData data, ReportPeriod period, DateTime now) {
+    final (start, end) = periodRange(period, now);
+    return spentBetween(data, start, end);
+  }
+
+  /// Confirmed, unpaid bills due within the next [days] days (expenses
+  /// only; expected income is handled by the cash-flow estimate).
+  static List<Bill> upcomingBills(AppData data, DateTime now, {int days = 30}) {
+    final limit = now.add(Duration(days: days));
+    final bills =
+        data.bills
+            .where(
+              (b) =>
+                  !b.isIncome &&
+                  b.state == BillState.confirmed &&
+                  !b.dueDate.isAfter(limit),
+            )
+            .toList()
+          ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+    return bills;
+  }
+
+  /// Monthly contribution needed to reach a goal by its target date.
+  /// Null when the goal has no target date or is not active.
+  static int? goalMonthlyPace(SavingsGoal goal, DateTime now) {
+    if (goal.status != GoalStatus.active || goal.targetDate == null) {
+      return null;
+    }
+    final remaining = goal.remainingMinor;
+    if (remaining <= 0) return 0;
+    var months =
+        (goal.targetDate!.year - now.year) * 12 +
+        (goal.targetDate!.month - now.month);
+    if (goal.targetDate!.day > now.day) months += 1;
+    if (months < 1) months = 1;
+    return (remaining / months).ceil();
+  }
+
+  /// Available-to-spend with its full breakdown, so the UI can show
+  /// exactly how the number was calculated.
+  static AvailableToSpend availableToSpend(AppData data, DateTime now) {
+    final balance = totalBalance(data);
+    final bills = upcomingBills(data, now);
+    final billsTotal = bills.fold<int>(0, (sum, b) => sum + b.amountMinor);
+    var goalPaceTotal = 0;
+    for (final goal in data.goals) {
+      goalPaceTotal += goalMonthlyPace(goal, now) ?? 0;
+    }
+    final buffer = data.settings.bufferMinor;
+    return AvailableToSpend(
+      balanceMinor: balance,
+      upcomingBillsMinor: billsTotal,
+      billCount: bills.length,
+      goalPaceMinor: goalPaceTotal,
+      bufferMinor: buffer,
+      availableMinor: balance - billsTotal - goalPaceTotal - buffer,
+    );
+  }
+
+  /// Amount spent against a budget in the current calendar month.
+  /// With rollover, last month's unspent amount is added to this
+  /// month's effective budget (see [effectiveBudget]).
+  static int budgetSpent(AppData data, Budget budget, DateTime now) {
+    final start = DateTime(now.year, now.month);
+    final end = DateTime(now.year, now.month + 1);
+    return spentBetween(data, start, end, category: budget.category);
+  }
+
+  static int effectiveBudget(AppData data, Budget budget, DateTime now) {
+    if (!budget.rollover) return budget.amountMinor;
+    final lastStart = DateTime(now.year, now.month - 1);
+    final lastEnd = DateTime(now.year, now.month);
+    final lastSpent = spentBetween(
+      data,
+      lastStart,
+      lastEnd,
+      category: budget.category,
+    );
+    final carried = budget.amountMinor - lastSpent;
+    return budget.amountMinor + (carried > 0 ? carried : 0);
+  }
+
+  static int budgetRemaining(AppData data, Budget budget, DateTime now) =>
+      effectiveBudget(data, budget, now) - budgetSpent(data, budget, now);
+
+  /// Total left across all budgets this month. Null when no budgets.
+  static int? leftOfBudget(AppData data, DateTime now) {
+    if (data.budgets.isEmpty) return null;
+    // Prefer the overall budget when one exists to avoid double counting
+    // category budgets inside it.
+    final overall = data.budgets.where((b) => b.category == null);
+    if (overall.isNotEmpty) {
+      return budgetRemaining(data, overall.first, now);
+    }
+    return data.budgets.fold<int>(
+      0,
+      (sum, b) => sum + budgetRemaining(data, b, now),
+    );
+  }
+
+  /// Net spending per category in [start, end), largest first.
+  static List<(String, int)> categoryBreakdown(
+    AppData data,
+    DateTime start,
+    DateTime end,
+  ) {
+    final totals = <String, int>{};
+    for (final t in data.transactions.where(_posted)) {
+      if (!_inRange(t.date, start, end)) continue;
+      if (t.type == TxType.expense) {
+        totals[t.category] = (totals[t.category] ?? 0) + t.amountMinor;
+      } else if (t.type == TxType.refund) {
+        totals[t.category] = (totals[t.category] ?? 0) - t.amountMinor;
+      }
+    }
+    final entries = totals.entries.where((e) => e.value != 0).toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return entries.map((e) => (e.key, e.value)).toList();
+  }
+
+  /// Net spending per merchant/description in [start, end), largest first.
+  static List<(String, int)> merchantBreakdown(
+    AppData data,
+    DateTime start,
+    DateTime end,
+  ) {
+    final totals = <String, int>{};
+    for (final t in data.transactions.where(_posted)) {
+      if (!_inRange(t.date, start, end)) continue;
+      if (t.type == TxType.expense) {
+        totals[t.name] = (totals[t.name] ?? 0) + t.amountMinor;
+      } else if (t.type == TxType.refund) {
+        totals[t.name] = (totals[t.name] ?? 0) - t.amountMinor;
+      }
+    }
+    final entries = totals.entries.where((e) => e.value != 0).toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return entries.map((e) => (e.key, e.value)).toList();
+  }
+
+  /// Chart buckets for a report period: (label, incomeMinor, spentMinor).
+  /// Weekly = 7 days, monthly = weeks of the month, yearly = 12 months.
+  static List<(String, int, int)> reportBuckets(
+    AppData data,
+    ReportPeriod period,
+    DateTime now,
+  ) {
+    final (start, _) = periodRange(period, now);
+    final buckets = <(String, int, int)>[];
+    switch (period) {
+      case ReportPeriod.weekly:
+        const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+        for (var i = 0; i < 7; i++) {
+          final dayStart = start.add(Duration(days: i));
+          final dayEnd = dayStart.add(const Duration(days: 1));
+          buckets.add((
+            labels[i],
+            incomeBetween(data, dayStart, dayEnd),
+            spentBetween(data, dayStart, dayEnd),
+          ));
+        }
+      case ReportPeriod.monthly:
+        final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
+        for (var week = 0; week < 5; week++) {
+          final weekStart = start.add(Duration(days: week * 7));
+          if (weekStart.day > daysInMonth && week > 0) break;
+          final weekEnd = weekStart.add(const Duration(days: 7));
+          buckets.add((
+            'W${week + 1}',
+            incomeBetween(data, weekStart, weekEnd),
+            spentBetween(data, weekStart, weekEnd),
+          ));
+        }
+      case ReportPeriod.yearly:
+        const labels = [
+          'Jan',
+          'Feb',
+          'Mar',
+          'Apr',
+          'May',
+          'Jun',
+          'Jul',
+          'Aug',
+          'Sep',
+          'Oct',
+          'Nov',
+          'Dec',
+        ];
+        for (var month = 0; month < 12; month++) {
+          final monthStart = DateTime(now.year, month + 1);
+          final monthEnd = DateTime(now.year, month + 2);
+          buckets.add((
+            labels[month],
+            incomeBetween(data, monthStart, monthEnd),
+            spentBetween(data, monthStart, monthEnd),
+          ));
+        }
+    }
+    return buckets;
+  }
+
+  /// Daily total-balance trend for the last [days] days, oldest first.
+  /// Reconstructed from posted transactions on included accounts.
+  static List<int> balanceTrend(AppData data, DateTime now, {int days = 30}) {
+    final includedIds = data.accounts
+        .where((a) => a.includedInOverview)
+        .map((a) => a.id)
+        .toSet();
+    final today = DateTime(now.year, now.month, now.day);
+    final points = <int>[];
+    for (var i = days - 1; i >= 0; i--) {
+      final dayEnd = today.subtract(Duration(days: i - 1));
+      var balance = data.settings.startingBalanceMinor;
+      for (final account in data.accounts.where((a) => a.includedInOverview)) {
+        balance += account.openingBalanceMinor;
+      }
+      for (final t in data.transactions.where(_posted)) {
+        if (!t.date.isBefore(dayEnd)) continue;
+        if (includedIds.contains(t.accountId)) balance += t.signedMinor;
+        if (t.type == TxType.transfer &&
+            t.toAccountId != null &&
+            includedIds.contains(t.toAccountId) &&
+            !includedIds.contains(t.accountId)) {
+          balance += t.amountMinor;
+        }
+      }
+      points.add(balance);
+    }
+    return points;
+  }
+
+  /// 30-day cash-flow estimate. Always presented as an estimate with
+  /// its assumptions; never as a guaranteed balance.
+  static CashFlowEstimate cashFlowEstimate(AppData data, DateTime now) {
+    final balance = totalBalance(data);
+    final limit = now.add(const Duration(days: 30));
+    var expectedIncome = 0;
+    var expectedBills = 0;
+    for (final bill in data.bills) {
+      if (bill.state != BillState.confirmed) continue;
+      if (bill.dueDate.isAfter(limit)) continue;
+      if (bill.isIncome) {
+        expectedIncome += bill.amountMinor;
+      } else {
+        expectedBills += bill.amountMinor;
+      }
+    }
+    var goalPace = 0;
+    for (final goal in data.goals) {
+      goalPace += goalMonthlyPace(goal, now) ?? 0;
+    }
+    final projected = balance + expectedIncome - expectedBills - goalPace;
+    return CashFlowEstimate(
+      balanceMinor: balance,
+      expectedIncomeMinor: expectedIncome,
+      expectedBillsMinor: expectedBills,
+      goalPaceMinor: goalPace,
+      projectedMinor: projected,
+      shortfall: projected < 0,
+    );
+  }
+
+  /// One deterministic, evidence-backed next action for Home.
+  static NextAction nextAction(AppData data, DateTime now) {
+    if (data.transactions.isEmpty) {
+      return const NextAction(
+        title: 'Add your first transaction',
+        detail:
+            'Record income or an expense and your reports, budgets, and '
+            'insights will be calculated from your real entries.',
+      );
+    }
+    final available = availableToSpend(data, now);
+    final bills = upcomingBills(data, now, days: 14);
+    if (bills.isNotEmpty && available.availableMinor < 0) {
+      final bill = bills.first;
+      return NextAction(
+        title: 'Upcoming bills may exceed what is available',
+        detail:
+            '${bill.name} is due soon and available-to-spend is below '
+            'zero after confirmed bills, goal pace, and your buffer.',
+      );
+    }
+    for (final budget in data.budgets) {
+      final effective = effectiveBudget(data, budget, now);
+      final spent = budgetSpent(data, budget, now);
+      if (effective > 0 && spent > effective) {
+        return NextAction(
+          title: '${budget.title} budget is over for this month',
+          detail:
+              'Spending has passed the budget amount. Review the '
+              'transactions counted in Plan to adjust or re-categorize.',
+        );
+      }
+    }
+    final (start, end) = periodRange(ReportPeriod.monthly, now);
+    final categories = categoryBreakdown(data, start, end);
+    if (categories.isNotEmpty) {
+      final (category, amount) = categories.first;
+      return NextAction(
+        title: '$category is your largest category this month',
+        detail:
+            'It accounts for the biggest share of net spending so far. '
+            'Open Insights to see the transactions behind it.',
+        amountMinor: amount,
+      );
+    }
+    return const NextAction(
+      title: 'You are on track this month',
+      detail:
+          'No budget is over and no confirmed bill is putting pressure '
+          'on available-to-spend.',
+    );
+  }
+
+  /// CSV export of all transactions (newest first).
+  static String transactionsCsv(AppData data) {
+    final accountNames = {for (final a in data.accounts) a.id: a.name};
+    final sorted = [...data.transactions]
+      ..sort((a, b) => b.date.compareTo(a.date));
+    final buffer = StringBuffer(
+      'date,name,type,category,account,amount,status,note,tags\n',
+    );
+    String esc(String value) => value.contains(',') || value.contains('"')
+        ? '"${value.replaceAll('"', '""')}"'
+        : value;
+    for (final t in sorted) {
+      buffer.writeln(
+        [
+          t.date.toIso8601String().substring(0, 10),
+          esc(t.name),
+          t.type.name,
+          esc(t.category),
+          esc(accountNames[t.accountId] ?? ''),
+          (t.signedMinor / 100).toStringAsFixed(2),
+          t.status.name,
+          esc(t.note),
+          esc(t.tags.join(';')),
+        ].join(','),
+      );
+    }
+    return buffer.toString();
+  }
+}
+
+class AvailableToSpend {
+  const AvailableToSpend({
+    required this.balanceMinor,
+    required this.upcomingBillsMinor,
+    required this.billCount,
+    required this.goalPaceMinor,
+    required this.bufferMinor,
+    required this.availableMinor,
+  });
+
+  final int balanceMinor;
+  final int upcomingBillsMinor;
+  final int billCount;
+  final int goalPaceMinor;
+  final int bufferMinor;
+  final int availableMinor;
+}
+
+class CashFlowEstimate {
+  const CashFlowEstimate({
+    required this.balanceMinor,
+    required this.expectedIncomeMinor,
+    required this.expectedBillsMinor,
+    required this.goalPaceMinor,
+    required this.projectedMinor,
+    required this.shortfall,
+  });
+
+  final int balanceMinor;
+  final int expectedIncomeMinor;
+  final int expectedBillsMinor;
+  final int goalPaceMinor;
+  final int projectedMinor;
+  final bool shortfall;
+}
+
+class NextAction {
+  const NextAction({
+    required this.title,
+    required this.detail,
+    this.amountMinor,
+  });
+
+  final String title;
+  final String detail;
+  final int? amountMinor;
+}

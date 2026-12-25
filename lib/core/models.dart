@@ -1,0 +1,515 @@
+/// Core domain models.
+///
+/// Money is always stored as integer minor units (e.g. paisa/cents) so
+/// financial arithmetic is exact. Never store money as a double.
+library;
+
+enum TxType { income, expense, transfer, refund }
+
+enum TxStatus { posted, pending }
+
+enum AccountType { checking, savings, creditCard, cash }
+
+enum GoalStatus { active, paused, archived }
+
+enum BillState { confirmed, detected, paid }
+
+enum ReportPeriod { weekly, monthly, yearly }
+
+extension TxTypeLabel on TxType {
+  String get label => switch (this) {
+    TxType.income => 'Income',
+    TxType.expense => 'Expense',
+    TxType.transfer => 'Transfer',
+    TxType.refund => 'Refund',
+  };
+}
+
+extension AccountTypeLabel on AccountType {
+  String get label => switch (this) {
+    AccountType.checking => 'Checking',
+    AccountType.savings => 'Savings',
+    AccountType.creditCard => 'Credit card',
+    AccountType.cash => 'Cash',
+  };
+}
+
+String newId() =>
+    '${DateTime.now().microsecondsSinceEpoch}-${DateTime.now().hashCode.abs()}';
+
+class Account {
+  const Account({
+    required this.id,
+    required this.name,
+    required this.type,
+    this.openingBalanceMinor = 0,
+    this.includedInOverview = true,
+  });
+
+  final String id;
+  final String name;
+  final AccountType type;
+  final int openingBalanceMinor;
+  final bool includedInOverview;
+
+  Account copyWith({
+    String? name,
+    AccountType? type,
+    int? openingBalanceMinor,
+    bool? includedInOverview,
+  }) => Account(
+    id: id,
+    name: name ?? this.name,
+    type: type ?? this.type,
+    openingBalanceMinor: openingBalanceMinor ?? this.openingBalanceMinor,
+    includedInOverview: includedInOverview ?? this.includedInOverview,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'type': type.name,
+    'openingBalanceMinor': openingBalanceMinor,
+    'includedInOverview': includedInOverview,
+  };
+
+  factory Account.fromJson(Map<String, dynamic> json) => Account(
+    id: json['id'] as String,
+    name: json['name'] as String,
+    type: AccountType.values.byName(json['type'] as String),
+    openingBalanceMinor: (json['openingBalanceMinor'] as num?)?.toInt() ?? 0,
+    includedInOverview: json['includedInOverview'] as bool? ?? true,
+  );
+}
+
+class Transaction {
+  const Transaction({
+    required this.id,
+    required this.name,
+    required this.amountMinor,
+    required this.type,
+    required this.category,
+    required this.accountId,
+    required this.date,
+    this.toAccountId,
+    this.status = TxStatus.posted,
+    this.note = '',
+    this.tags = const [],
+    this.source = 'manual',
+  });
+
+  final String id;
+
+  /// Merchant / description.
+  final String name;
+
+  /// Always positive; direction comes from [type].
+  final int amountMinor;
+  final TxType type;
+  final String category;
+  final String accountId;
+
+  /// Destination account for transfers.
+  final String? toAccountId;
+  final DateTime date;
+  final TxStatus status;
+  final String note;
+  final List<String> tags;
+
+  /// 'manual' in Phase 0. Later: 'bank_sync', 'ai_quick_add', etc.
+  final String source;
+
+  /// Signed effect on the owning account, in minor units.
+  int get signedMinor => switch (type) {
+    TxType.income => amountMinor,
+    TxType.refund => amountMinor,
+    TxType.expense => -amountMinor,
+    TxType.transfer => -amountMinor,
+  };
+
+  Transaction copyWith({
+    String? name,
+    int? amountMinor,
+    TxType? type,
+    String? category,
+    String? accountId,
+    String? toAccountId,
+    DateTime? date,
+    TxStatus? status,
+    String? note,
+    List<String>? tags,
+  }) => Transaction(
+    id: id,
+    name: name ?? this.name,
+    amountMinor: amountMinor ?? this.amountMinor,
+    type: type ?? this.type,
+    category: category ?? this.category,
+    accountId: accountId ?? this.accountId,
+    toAccountId: toAccountId ?? this.toAccountId,
+    date: date ?? this.date,
+    status: status ?? this.status,
+    note: note ?? this.note,
+    tags: tags ?? this.tags,
+    source: source,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'amountMinor': amountMinor,
+    'type': type.name,
+    'category': category,
+    'accountId': accountId,
+    'toAccountId': toAccountId,
+    'date': date.toIso8601String(),
+    'status': status.name,
+    'note': note,
+    'tags': tags,
+    'source': source,
+  };
+
+  factory Transaction.fromJson(Map<String, dynamic> json) => Transaction(
+    id: json['id'] as String,
+    name: json['name'] as String,
+    amountMinor: (json['amountMinor'] as num).toInt(),
+    type: TxType.values.byName(json['type'] as String),
+    category: json['category'] as String,
+    accountId: json['accountId'] as String,
+    toAccountId: json['toAccountId'] as String?,
+    date: DateTime.parse(json['date'] as String),
+    status: TxStatus.values.byName(json['status'] as String? ?? 'posted'),
+    note: json['note'] as String? ?? '',
+    tags: ((json['tags'] as List?) ?? const []).cast<String>(),
+    source: json['source'] as String? ?? 'manual',
+  );
+}
+
+class Budget {
+  const Budget({
+    required this.id,
+    required this.amountMinor,
+    this.category,
+    this.rollover = false,
+  });
+
+  final String id;
+
+  /// Null means the overall monthly budget.
+  final String? category;
+  final int amountMinor;
+  final bool rollover;
+
+  String get title => category ?? 'Overall';
+
+  Budget copyWith({int? amountMinor, String? category, bool? rollover}) =>
+      Budget(
+        id: id,
+        category: category ?? this.category,
+        amountMinor: amountMinor ?? this.amountMinor,
+        rollover: rollover ?? this.rollover,
+      );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'category': category,
+    'amountMinor': amountMinor,
+    'rollover': rollover,
+  };
+
+  factory Budget.fromJson(Map<String, dynamic> json) => Budget(
+    id: json['id'] as String,
+    category: json['category'] as String?,
+    amountMinor: (json['amountMinor'] as num).toInt(),
+    rollover: json['rollover'] as bool? ?? false,
+  );
+}
+
+class SavingsGoal {
+  const SavingsGoal({
+    required this.id,
+    required this.name,
+    required this.targetMinor,
+    this.currentMinor = 0,
+    this.targetDate,
+    this.status = GoalStatus.active,
+  });
+
+  final String id;
+  final String name;
+  final int targetMinor;
+  final int currentMinor;
+  final DateTime? targetDate;
+  final GoalStatus status;
+
+  int get remainingMinor => (targetMinor - currentMinor).clamp(0, targetMinor);
+
+  double get progress =>
+      targetMinor <= 0 ? 0 : (currentMinor / targetMinor).clamp(0, 1);
+
+  SavingsGoal copyWith({
+    String? name,
+    int? targetMinor,
+    int? currentMinor,
+    DateTime? targetDate,
+    GoalStatus? status,
+  }) => SavingsGoal(
+    id: id,
+    name: name ?? this.name,
+    targetMinor: targetMinor ?? this.targetMinor,
+    currentMinor: currentMinor ?? this.currentMinor,
+    targetDate: targetDate ?? this.targetDate,
+    status: status ?? this.status,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'targetMinor': targetMinor,
+    'currentMinor': currentMinor,
+    'targetDate': targetDate?.toIso8601String(),
+    'status': status.name,
+  };
+
+  factory SavingsGoal.fromJson(Map<String, dynamic> json) => SavingsGoal(
+    id: json['id'] as String,
+    name: json['name'] as String,
+    targetMinor: (json['targetMinor'] as num).toInt(),
+    currentMinor: (json['currentMinor'] as num?)?.toInt() ?? 0,
+    targetDate: json['targetDate'] == null
+        ? null
+        : DateTime.parse(json['targetDate'] as String),
+    status: GoalStatus.values.byName(json['status'] as String? ?? 'active'),
+  );
+}
+
+class Bill {
+  const Bill({
+    required this.id,
+    required this.name,
+    required this.amountMinor,
+    required this.dueDate,
+    this.cadence = 'Monthly',
+    this.state = BillState.confirmed,
+    this.isIncome = false,
+  });
+
+  final String id;
+  final String name;
+  final int amountMinor;
+  final DateTime dueDate;
+  final String cadence;
+  final BillState state;
+
+  /// True for expected recurring income (used by the cash-flow estimate).
+  final bool isIncome;
+
+  Bill copyWith({BillState? state, DateTime? dueDate, int? amountMinor}) =>
+      Bill(
+        id: id,
+        name: name,
+        amountMinor: amountMinor ?? this.amountMinor,
+        dueDate: dueDate ?? this.dueDate,
+        cadence: cadence,
+        state: state ?? this.state,
+        isIncome: isIncome,
+      );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'amountMinor': amountMinor,
+    'dueDate': dueDate.toIso8601String(),
+    'cadence': cadence,
+    'state': state.name,
+    'isIncome': isIncome,
+  };
+
+  factory Bill.fromJson(Map<String, dynamic> json) => Bill(
+    id: json['id'] as String,
+    name: json['name'] as String,
+    amountMinor: (json['amountMinor'] as num).toInt(),
+    dueDate: DateTime.parse(json['dueDate'] as String),
+    cadence: json['cadence'] as String? ?? 'Monthly',
+    state: BillState.values.byName(json['state'] as String? ?? 'confirmed'),
+    isIncome: json['isIncome'] as bool? ?? false,
+  );
+}
+
+class AppSettings {
+  const AppSettings({
+    this.currencyCode = 'PKR',
+    this.startingBalanceMinor = 0,
+    this.bufferMinor = 0,
+    this.appearance = 'system',
+    this.onboarded = false,
+    this.notifyBills = true,
+    this.notifyBudgets = true,
+    this.notifyGoals = false,
+    this.quietHours = false,
+  });
+
+  final String currencyCode;
+
+  /// Money held outside tracked accounts, included in the total balance.
+  final int startingBalanceMinor;
+
+  /// Safety buffer subtracted in the available-to-spend calculation.
+  final int bufferMinor;
+
+  /// 'system' | 'light' | 'dark'
+  final String appearance;
+  final bool onboarded;
+
+  // Notification preferences. Delivery is not connected in Phase 0;
+  // these are stored preferences only (see Profile screen note).
+  final bool notifyBills;
+  final bool notifyBudgets;
+  final bool notifyGoals;
+  final bool quietHours;
+
+  AppSettings copyWith({
+    String? currencyCode,
+    int? startingBalanceMinor,
+    int? bufferMinor,
+    String? appearance,
+    bool? onboarded,
+    bool? notifyBills,
+    bool? notifyBudgets,
+    bool? notifyGoals,
+    bool? quietHours,
+  }) => AppSettings(
+    currencyCode: currencyCode ?? this.currencyCode,
+    startingBalanceMinor: startingBalanceMinor ?? this.startingBalanceMinor,
+    bufferMinor: bufferMinor ?? this.bufferMinor,
+    appearance: appearance ?? this.appearance,
+    onboarded: onboarded ?? this.onboarded,
+    notifyBills: notifyBills ?? this.notifyBills,
+    notifyBudgets: notifyBudgets ?? this.notifyBudgets,
+    notifyGoals: notifyGoals ?? this.notifyGoals,
+    quietHours: quietHours ?? this.quietHours,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'currencyCode': currencyCode,
+    'startingBalanceMinor': startingBalanceMinor,
+    'bufferMinor': bufferMinor,
+    'appearance': appearance,
+    'onboarded': onboarded,
+    'notifyBills': notifyBills,
+    'notifyBudgets': notifyBudgets,
+    'notifyGoals': notifyGoals,
+    'quietHours': quietHours,
+  };
+
+  factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
+    currencyCode: json['currencyCode'] as String? ?? 'PKR',
+    startingBalanceMinor: (json['startingBalanceMinor'] as num?)?.toInt() ?? 0,
+    bufferMinor: (json['bufferMinor'] as num?)?.toInt() ?? 0,
+    appearance: json['appearance'] as String? ?? 'system',
+    onboarded: json['onboarded'] as bool? ?? false,
+    notifyBills: json['notifyBills'] as bool? ?? true,
+    notifyBudgets: json['notifyBudgets'] as bool? ?? true,
+    notifyGoals: json['notifyGoals'] as bool? ?? false,
+    quietHours: json['quietHours'] as bool? ?? false,
+  );
+}
+
+/// The whole local-first app state. Persisted as one JSON document in
+/// Phase 0; replaced by Supabase repositories in a later phase.
+class AppData {
+  const AppData({
+    this.accounts = const [],
+    this.transactions = const [],
+    this.budgets = const [],
+    this.goals = const [],
+    this.bills = const [],
+    this.settings = const AppSettings(),
+  });
+
+  final List<Account> accounts;
+  final List<Transaction> transactions;
+  final List<Budget> budgets;
+  final List<SavingsGoal> goals;
+  final List<Bill> bills;
+  final AppSettings settings;
+
+  /// First-run state: one empty manual Cash account, no financial data.
+  factory AppData.initial() => AppData(
+    accounts: [Account(id: newId(), name: 'Cash', type: AccountType.cash)],
+  );
+
+  AppData copyWith({
+    List<Account>? accounts,
+    List<Transaction>? transactions,
+    List<Budget>? budgets,
+    List<SavingsGoal>? goals,
+    List<Bill>? bills,
+    AppSettings? settings,
+  }) => AppData(
+    accounts: accounts ?? this.accounts,
+    transactions: transactions ?? this.transactions,
+    budgets: budgets ?? this.budgets,
+    goals: goals ?? this.goals,
+    bills: bills ?? this.bills,
+    settings: settings ?? this.settings,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'accounts': accounts.map((e) => e.toJson()).toList(),
+    'transactions': transactions.map((e) => e.toJson()).toList(),
+    'budgets': budgets.map((e) => e.toJson()).toList(),
+    'goals': goals.map((e) => e.toJson()).toList(),
+    'bills': bills.map((e) => e.toJson()).toList(),
+    'settings': settings.toJson(),
+  };
+
+  factory AppData.fromJson(Map<String, dynamic> json) => AppData(
+    accounts: ((json['accounts'] as List?) ?? const [])
+        .map((e) => Account.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    transactions: ((json['transactions'] as List?) ?? const [])
+        .map((e) => Transaction.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    budgets: ((json['budgets'] as List?) ?? const [])
+        .map((e) => Budget.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    goals: ((json['goals'] as List?) ?? const [])
+        .map((e) => SavingsGoal.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    bills: ((json['bills'] as List?) ?? const [])
+        .map((e) => Bill.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    settings: AppSettings.fromJson(
+      (json['settings'] as Map<String, dynamic>?) ?? const {},
+    ),
+  );
+}
+
+/// Default categories. Users correct a transaction's category from this
+/// list; custom categories arrive with the backend phase.
+const List<String> kCategories = [
+  'Food & Dining',
+  'Groceries',
+  'Transport',
+  'Rent & Home',
+  'Bills & Utilities',
+  'Shopping',
+  'Health',
+  'Education',
+  'Entertainment',
+  'Travel',
+  'Salary',
+  'Business',
+  'Transfer',
+  'Other',
+];
+
+const List<String> kCurrencies = [
+  'PKR',
+  'USD',
+  'EUR',
+  'GBP',
+  'AED',
+  'SAR',
+  'INR',
+];
