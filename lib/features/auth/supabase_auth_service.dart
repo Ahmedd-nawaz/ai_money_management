@@ -18,6 +18,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../app/config/app_config.dart';
@@ -84,6 +85,7 @@ class SupabaseAuthService implements AuthService {
       unawaited(_ensureProfile(user));
       return AuthSuccess(user);
     } catch (e) {
+      logAuthErrorDebug('signInWithEmail', e);
       return mapAuthError(e);
     }
   }
@@ -125,6 +127,7 @@ class SupabaseAuthService implements AuthService {
       unawaited(_ensureProfile(user));
       return AuthSuccess(user);
     } catch (e) {
+      logAuthErrorDebug('signUpWithEmail', e);
       return mapAuthError(e);
     }
   }
@@ -142,6 +145,7 @@ class SupabaseAuthService implements AuthService {
         'Check your inbox and spam folder.',
       );
     } catch (e) {
+      logAuthErrorDebug('resendVerificationEmail', e);
       return mapAuthError(e);
     }
   }
@@ -153,7 +157,8 @@ class SupabaseAuthService implements AuthService {
         email,
         redirectTo: AppConfig.authRedirectUrl,
       );
-    } catch (_) {
+    } catch (e) {
+      logAuthErrorDebug('sendPasswordReset', e);
       // Deliberately swallowed: the response must be identical whether
       // or not the account exists (no enumeration). Rate limiting by
       // Supabase still applies server-side.
@@ -173,6 +178,7 @@ class SupabaseAuthService implements AuthService {
         'sign in again.',
       );
     } catch (e) {
+      logAuthErrorDebug('updatePassword', e);
       return mapAuthError(e);
     }
   }
@@ -189,6 +195,7 @@ class SupabaseAuthService implements AuthService {
         'current email stays active until you confirm.',
       );
     } catch (e) {
+      logAuthErrorDebug('changeEmail', e);
       return mapAuthError(e);
     }
   }
@@ -201,6 +208,7 @@ class SupabaseAuthService implements AuthService {
         'You have signed out. Your local data stays on this device.',
       );
     } catch (e) {
+      logAuthErrorDebug('signOut', e);
       return mapAuthError(e);
     }
   }
@@ -240,10 +248,59 @@ class SupabaseAuthService implements AuthService {
   }
 }
 
+/// Debug-only diagnostics: prints the real provider error code to
+/// the developer terminal so configuration problems (disabled
+/// provider, CAPTCHA, built-in-email restrictions, key mismatch)
+/// are visible instead of hiding behind generic copy. Never logs
+/// passwords; email addresses in provider messages are redacted.
+/// No-op in profile/release builds.
+void logAuthErrorDebug(String operation, Object error) {
+  if (!kDebugMode) return;
+  if (error is AuthException) {
+    final safeMessage = error.message.replaceAll(
+      RegExp(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'),
+      '<email>',
+    );
+    debugPrint(
+      '[auth] $operation failed: code=${error.code} '
+      'status=${error.statusCode} message=$safeMessage',
+    );
+  } else {
+    debugPrint('[auth] $operation failed: ${error.runtimeType}');
+  }
+}
+
 /// Map provider/network errors to calm, human, non-enumerating copy.
 /// Pure and unit-tested; never surfaces raw provider messages that
-/// could reveal whether an account exists.
-AuthFailure mapAuthError(Object error) {
+/// could reveal whether an account exists. In debug builds the
+/// provider error code is appended to help diagnose configuration
+/// problems; production copy stays clean.
+AuthFailure mapAuthError(
+  Object error, {
+  bool includeDebugCode = kDebugMode,
+}) {
+  final failure = _mapAuthError(error);
+  if (includeDebugCode && error is AuthException && error.code != null) {
+    return AuthFailure(
+      '${failure.message} (code: ${error.code})',
+      emailNotConfirmed: failure.emailNotConfirmed,
+    );
+  }
+  return failure;
+}
+
+AuthFailure _mapAuthError(Object error) {
+  if (error is AuthRetryableFetchException) {
+    return const AuthFailure(
+      'No connection. Check your internet and try again — your local '
+      'data is unaffected.',
+    );
+  }
+  if (error is AuthSessionMissingException) {
+    return const AuthFailure(
+      'Your session has expired. Please sign in again.',
+    );
+  }
   if (error is SocketException || error is TimeoutException) {
     return const AuthFailure(
       'No connection. Check your internet and try again — your local '
@@ -274,8 +331,98 @@ AuthFailure mapAuthError(Object error) {
           'Your new password must be different from your current one.',
         );
       case 'email_address_invalid':
-      case 'validation_failed':
         return const AuthFailure('Enter a valid email address.');
+      case 'validation_failed':
+        // validation_failed covers several shapes; only the
+        // redirect wording is configuration, the rest is input.
+        // (A redirect URL missing from the dashboard allow-list is
+        // normally ignored silently and falls back to the Site URL,
+        // so this branch is defensive.)
+        if (error.message.toLowerCase().contains('redirect')) {
+          return const AuthFailure(
+            'The sign-in link is not configured correctly. If you '
+            'are testing a developer build, check the Redirect URLs '
+            'in the Supabase dashboard.',
+          );
+        }
+        if (error.message.toLowerCase().contains('email')) {
+          return const AuthFailure('Enter a valid email address.');
+        }
+        return const AuthFailure(
+          'Check the details you entered and try again.',
+        );
+      case 'email_address_not_authorized':
+        // Built-in Supabase email only sends to organization team
+        // members until custom SMTP is configured.
+        return const AuthFailure(
+          'We cannot send email to that address yet. While the app '
+          'is in testing, sign up with an email that belongs to '
+          'the project team, or set up custom email sending first.',
+        );
+      case 'signup_disabled':
+        return const AuthFailure(
+          'New accounts are not open right now. Please try again '
+          'later.',
+        );
+      case 'email_provider_disabled':
+        return const AuthFailure(
+          'Email sign-up is not available right now. Please try '
+          'again later.',
+        );
+      case 'phone_provider_disabled':
+        return const AuthFailure(
+          'Phone sign-in is not available right now. Please try '
+          'again later.',
+        );
+      case 'captcha_failed':
+        return const AuthFailure(
+          'The security check could not be completed. Please try '
+          'again in a moment.',
+        );
+      case 'user_banned':
+        return const AuthFailure(
+          'This account cannot sign in right now. If you think '
+          'this is a mistake, please contact support.',
+        );
+      case 'provider_email_needs_verification':
+        return const AuthFailure(
+          'Please verify your email first — use the link we sent '
+          'you, or resend it below.',
+          emailNotConfirmed: true,
+        );
+      case 'identity_already_exists':
+        return const AuthFailure(
+          'If you already have an account, log in instead — or '
+          'reset your password if you have forgotten it.',
+        );
+      case 'single_identity_not_deletable':
+      case 'email_conflict_identity_not_deletable':
+        return const AuthFailure(
+          'That sign-in method cannot be removed from this account.',
+        );
+      case 'otp_expired':
+      case 'invite_not_found':
+      case 'flow_state_expired':
+      case 'flow_state_not_found':
+        return const AuthFailure(
+          'That link has expired or was already used. Request a '
+          'new one and try again.',
+        );
+      case 'user_not_found':
+        // Same copy as invalid credentials — no enumeration.
+        return const AuthFailure(
+          'That email and password do not match. Check both and '
+          'try again, or reset your password.',
+        );
+      case 'phone_exists':
+        return const AuthFailure(
+          'If you already have an account, log in instead.',
+        );
+      case 'unexpected_failure':
+        return const AuthFailure(
+          'The sign-in service is having trouble. Please try again '
+          'in a few minutes.',
+        );
       case 'over_email_send_rate_limit':
       case 'over_request_rate_limit':
       case 'over_sms_send_rate_limit':
@@ -288,6 +435,7 @@ AuthFailure mapAuthError(Object error) {
           'For your security, sign out and sign in again, then retry '
           'this change.',
         );
+      case 'session_expired':
       case 'session_not_found':
       case 'refresh_token_not_found':
       case 'refresh_token_already_used':
@@ -305,6 +453,19 @@ AuthFailure mapAuthError(Object error) {
         break;
     }
     final status = int.tryParse(error.statusCode ?? '');
+    final lowerMessage = error.message.toLowerCase();
+    if (status == 401 ||
+        error.code == 'no_authorization' ||
+        error.code == 'bad_jwt' ||
+        lowerMessage.contains('invalid api key') ||
+        lowerMessage.contains('no api key') ||
+        lowerMessage.contains('legacy api keys are disabled')) {
+      return const AuthFailure(
+        'Sign-in is not configured correctly. If you are testing '
+        'a developer build, check that SUPABASE_URL and the '
+        'anon/publishable key come from the same Supabase project.',
+      );
+    }
     if (status == 429) {
       return const AuthFailure(
         'Too many attempts for now. Wait a few minutes and try again.',

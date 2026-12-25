@@ -198,6 +198,20 @@ keys, tokens, passwords, or reset links.
   Supabase…" launch config locally (never commit real values) and
   launch with that config. Secret/service-role keys are rejected on
   purpose; use the anon/publishable key.
+- **Sign-up fails although internet is fine**: run a **debug**
+  build (`flutter run` with both defines, not `--profile`) and read
+  the terminal line starting `[auth] signUpWithEmail failed:
+  code=...` — the code names the real cause. Most likely, in order:
+  `email_address_not_authorized` (built-in email only sends to
+  Supabase organization team members until custom SMTP — test with
+  a team email), `captcha_failed` (CAPTCHA protection enabled in
+  dashboard but the app has no CAPTCHA widget yet — turn it off for
+  now), `signup_disabled` / `email_provider_disabled` (enable in
+  Authentication settings), 401 Invalid API key (URL and
+  anon/publishable key must come from the same project). Note: a
+  Redirect URL missing from the allow-list does **not** fail
+  sign-up; Supabase silently falls back to the Site URL, so the
+  email link just opens the wrong place.
 - **Email never arrives**: check spam; confirm SMTP settings saved;
   check Resend dashboard → Emails for bounces; built-in email limits
   (step B) if you skipped Resend.

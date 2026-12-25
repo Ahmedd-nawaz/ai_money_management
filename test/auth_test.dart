@@ -118,6 +118,80 @@ void main() {
       );
       expect(failure.message, contains('If you already have an account'));
     });
+
+    test('configuration errors map to accurate copy, not connection', () {
+      String msg(AuthException e) =>
+          mapAuthError(e, includeDebugCode: false).message;
+      expect(
+        msg(const AuthException('x', code: 'email_address_not_authorized')),
+        contains('project team'),
+      );
+      expect(
+        msg(const AuthException('x', code: 'signup_disabled')),
+        contains('New accounts are not open'),
+      );
+      expect(
+        msg(const AuthException('x', code: 'email_provider_disabled')),
+        contains('Email sign-up is not available'),
+      );
+      expect(
+        msg(const AuthException('x', code: 'phone_provider_disabled')),
+        contains('Phone sign-in is not available'),
+      );
+      expect(
+        msg(const AuthException('x', code: 'captcha_failed')),
+        contains('security check'),
+      );
+      expect(
+        msg(const AuthException('x', code: 'user_banned')),
+        contains('cannot sign in'),
+      );
+      expect(
+        msg(const AuthException('Invalid API key', statusCode: '401')),
+        contains('same Supabase project'),
+      );
+      expect(
+        msg(
+          const AuthException(
+            'redirect_to is not allowed',
+            code: 'validation_failed',
+          ),
+        ),
+        contains('Redirect URLs'),
+      );
+      expect(
+        msg(
+          const AuthException(
+            'Unable to validate email address: invalid format',
+            code: 'validation_failed',
+          ),
+        ),
+        contains('valid email'),
+      );
+      // None of these blame the user's connection.
+      for (final code in [
+        'email_address_not_authorized',
+        'signup_disabled',
+        'captcha_failed',
+      ]) {
+        expect(
+          msg(AuthException('x', code: code)),
+          isNot(contains('check your connection')),
+        );
+      }
+    });
+
+    test('debug code appended only when requested', () {
+      const e = AuthException('x', code: 'captcha_failed');
+      expect(
+        mapAuthError(e, includeDebugCode: true).message,
+        contains('(code: captcha_failed)'),
+      );
+      expect(
+        mapAuthError(e, includeDebugCode: false).message,
+        isNot(contains('code:')),
+      );
+    });
   });
 
   group('auth state with a fake service', () {
