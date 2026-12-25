@@ -7,7 +7,9 @@ import 'package:ai_money_management/app/theme.dart';
 import 'package:ai_money_management/core/app_state.dart';
 import 'package:ai_money_management/core/models.dart';
 import 'package:ai_money_management/features/auth/auth_providers.dart';
+import 'package:ai_money_management/features/auth/auth_screens.dart';
 import 'package:ai_money_management/features/auth/auth_service.dart';
+import 'package:ai_money_management/features/auth/auth_validation.dart';
 import 'package:ai_money_management/features/auth/supabase_auth_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -176,6 +178,125 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Email sign-in not connected yet'), findsOneWidget);
+  });
+
+  group('18+ age gate', () {
+    final today = DateTime(2026, 12, 25);
+
+    test('exactly 18 today passes', () {
+      expect(validateDateOfBirth(DateTime(2008, 12, 25), today: today), isNull);
+      expect(ageOn(DateTime(2008, 12, 25), today), 18);
+    });
+
+    test('turning 18 tomorrow is blocked', () {
+      expect(
+        validateDateOfBirth(DateTime(2008, 12, 26), today: today),
+        'You must be 18 or older to create an account.',
+      );
+      expect(ageOn(DateTime(2008, 12, 26), today), 17);
+    });
+
+    test('leap-day birthday reached on Mar 1 in non-leap years', () {
+      final dob = DateTime(2008, 2, 29);
+      expect(ageOn(dob, DateTime(2026, 2, 28)), 17);
+      expect(ageOn(dob, DateTime(2026, 3, 1)), 18);
+      expect(
+        validateDateOfBirth(dob, today: DateTime(2026, 2, 28)),
+        contains('18 or older'),
+      );
+      expect(validateDateOfBirth(dob, today: DateTime(2026, 3, 1)), isNull);
+    });
+
+    test('missing, future, and implausible dates are rejected', () {
+      expect(
+        validateDateOfBirth(null, today: today),
+        'Enter your date of birth',
+      );
+      expect(
+        validateDateOfBirth(DateTime(2026, 12, 26), today: today),
+        'Enter a valid date of birth',
+      );
+      expect(
+        validateDateOfBirth(DateTime(1900, 1, 1), today: today),
+        'Enter a valid date of birth',
+      );
+      expect(validateDateOfBirth(DateTime(1990, 6, 15), today: today), isNull);
+    });
+
+    test('ISO round-trip for storage', () {
+      expect(dateOfBirthToIso(DateTime(1990, 6, 5)), '1990-06-05');
+      expect(dateOfBirthFromIso('1990-06-05'), DateTime(1990, 6, 5));
+      expect(dateOfBirthFromIso('not-a-date'), isNull);
+      expect(dateOfBirthFromIso(null), isNull);
+    });
+  });
+
+  group('required display name', () {
+    test('empty and single-character names are rejected', () {
+      expect(validateDisplayName(null), 'Enter your name');
+      expect(validateDisplayName('   '), 'Enter your name');
+      expect(validateDisplayName('A'), 'Enter your full name');
+      expect(validateDisplayName('Ahmed'), isNull);
+      expect(validateDisplayName('  Ahmed Nawaz  '), isNull);
+    });
+  });
+
+  testWidgets('password eye toggle shows and hides the password', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: LoginScreen())),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Password'),
+      'password123',
+    );
+    EditableText editable() =>
+        tester.widget<EditableText>(find.byType(EditableText).last);
+    expect(editable().obscureText, isTrue);
+    expect(find.byTooltip('Show password'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Show password'));
+    await tester.pumpAndSettle();
+    expect(editable().obscureText, isFalse);
+    expect(find.byTooltip('Hide password'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Hide password'));
+    await tester.pumpAndSettle();
+    expect(editable().obscureText, isTrue);
+  });
+
+  testWidgets('sign-up requires name and date of birth', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: SignUpScreen())),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Name'), findsOneWidget);
+    expect(find.text('Name (optional)'), findsNothing);
+    expect(find.text('Date of birth'), findsOneWidget);
+
+    final createButton = find.byType(FilledButton);
+    await tester.scrollUntilVisible(
+      createButton,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.tap(createButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Enter your name'), findsOneWidget);
+    expect(find.text('Enter your date of birth'), findsOneWidget);
   });
 }
 

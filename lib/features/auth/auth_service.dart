@@ -19,12 +19,17 @@ class AuthUserInfo {
     required this.email,
     required this.emailConfirmed,
     this.displayName,
+    this.dateOfBirth,
   });
 
   final String id;
   final String email;
   final bool emailConfirmed;
   final String? displayName;
+
+  /// Self-declared date of birth from sign-up (18+ age gate), when
+  /// known. Sensitive: never log or display it.
+  final DateTime? dateOfBirth;
 }
 
 sealed class AuthResult {
@@ -99,10 +104,15 @@ abstract interface class AuthService {
   Future<AuthResult> requestPhoneOtp(String phoneNumber);
   Future<AuthResult> verifyPhoneOtp(String phoneNumber, String code);
   Future<AuthResult> signInWithEmail(String email, String password);
+
+  /// [displayName] and [dateOfBirth] are required by the sign-up UI
+  /// (name + 18+ age gate); they stay optional in the interface so
+  /// other providers/flows are not forced to supply them.
   Future<AuthResult> signUpWithEmail(
     String email,
     String password, {
     String? displayName,
+    DateTime? dateOfBirth,
   });
 
   /// Resend the sign-up verification email.
@@ -162,6 +172,7 @@ class NotConnectedAuthService implements AuthService {
     String email,
     String password, {
     String? displayName,
+    DateTime? dateOfBirth,
   }) async => const AuthNotConnected('Email sign-up');
 
   @override

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../app/config/app_config.dart';
 import '../../app/theme.dart';
@@ -9,6 +10,7 @@ import '../../core/app_state.dart';
 import '../../shared/widgets.dart';
 import 'auth_providers.dart';
 import 'auth_service.dart';
+import 'auth_validation.dart';
 
 /// Welcome / onboarding. Guest/manual mode is fully usable in Phase 0.
 class WelcomeScreen extends ConsumerWidget {
@@ -122,6 +124,61 @@ void _signedIn(BuildContext context, AuthSuccess result) {
   Navigator.of(context).popUntil((route) => route.isFirst);
 }
 
+/// Password field with a show/hide eye toggle (Ahmed, 2026-12-25).
+/// Hidden by default; each field keeps its own visibility state.
+/// The toggle is a full 48dp target with a spoken label, in the same
+/// outline icon family as the rest of the app.
+class PasswordField extends StatefulWidget {
+  const PasswordField({
+    super.key,
+    required this.controller,
+    required this.labelText,
+    this.helperText,
+    this.validator,
+    this.autofillHints,
+    this.textInputAction,
+  });
+
+  final TextEditingController controller;
+  final String labelText;
+  final String? helperText;
+  final String? Function(String?)? validator;
+  final List<String>? autofillHints;
+  final TextInputAction? textInputAction;
+
+  @override
+  State<PasswordField> createState() => _PasswordFieldState();
+}
+
+class _PasswordFieldState extends State<PasswordField> {
+  bool _visible = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextFormField(
+      controller: widget.controller,
+      obscureText: !_visible,
+      autofillHints: widget.autofillHints,
+      textInputAction: widget.textInputAction,
+      decoration: InputDecoration(
+        labelText: widget.labelText,
+        helperText: widget.helperText,
+        suffixIcon: IconButton(
+          tooltip: _visible ? 'Hide password' : 'Show password',
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          icon: Icon(
+            _visible
+                ? Icons.visibility_off_outlined
+                : Icons.visibility_outlined,
+          ),
+          onPressed: () => setState(() => _visible = !_visible),
+        ),
+      ),
+      validator: widget.validator,
+    );
+  }
+}
+
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -217,11 +274,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               validator: _validateEmail,
             ),
             const SizedBox(height: AppSpacing.md),
-            TextFormField(
+            PasswordField(
               controller: _passwordController,
-              obscureText: true,
+              labelText: 'Password',
               autofillHints: const [AutofillHints.password],
-              decoration: const InputDecoration(labelText: 'Password'),
+              textInputAction: TextInputAction.done,
               validator: (value) => (value == null || value.isEmpty)
                   ? 'Enter your password'
                   : null,
@@ -287,12 +344,16 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   final _passwordController = TextEditingController();
   AuthService get _auth => ref.read(authServiceProvider);
   bool _loading = false;
+  final _dateOfBirthController = TextEditingController();
+  DateTime? _dateOfBirth;
+  String? _dateOfBirthError;
 
   @override
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
+    _dateOfBirthController.dispose();
     super.dispose();
   }
 
@@ -308,6 +369,27 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     }
   }
 
+  Future<void> _pickDateOfBirth() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      helpText: 'Select your date of birth',
+      initialDate: _dateOfBirth ?? DateTime(now.year - 25, now.month, now.day),
+      firstDate: DateTime(now.year - maximumPlausibleAge, now.month, now.day),
+      lastDate: now,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _dateOfBirth = picked;
+      _dateOfBirthController.text = DateFormat('d MMM yyyy').format(picked);
+      // Only re-check live once an error has been shown, so the field
+      // does not scold before the user has tried to submit.
+      if (_dateOfBirthError != null) {
+        _dateOfBirthError = validateDateOfBirth(picked);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -320,9 +402,10 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
             Text('Create your account', style: context.text.headlineSmall),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              'Create an account with email and password. We will '
-              'send a verification link before your first sign-in. '
-              'Guest mode remains fully available.',
+              'Create an account with email and password. You must '
+              'be 18 or older. We will send a verification link '
+              'before your first sign-in. Guest mode remains fully '
+              'available.',
               style: context.text.bodySmall,
             ),
             const SizedBox(height: AppSpacing.xl),
@@ -360,7 +443,32 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
               controller: _nameController,
               textCapitalization: TextCapitalization.words,
               autofillHints: const [AutofillHints.name],
-              decoration: const InputDecoration(labelText: 'Name (optional)'),
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(labelText: 'Name'),
+              validator: validateDisplayName,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            TextFormField(
+              readOnly: true,
+              onTap: _pickDateOfBirth,
+              controller: _dateOfBirthController,
+              decoration: InputDecoration(
+                labelText: 'Date of birth',
+                hintText: 'Select date',
+                helperText:
+                    'Used only to confirm you are 18 or older. '
+                    'Never shown publicly.',
+                errorText: _dateOfBirthError,
+                suffixIcon: IconButton(
+                  tooltip: 'Select date of birth',
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  icon: const Icon(Icons.calendar_today_outlined),
+                  onPressed: _pickDateOfBirth,
+                ),
+              ),
             ),
             const SizedBox(height: AppSpacing.md),
             TextFormField(
@@ -371,14 +479,12 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
               validator: _validateEmail,
             ),
             const SizedBox(height: AppSpacing.md),
-            TextFormField(
+            PasswordField(
               controller: _passwordController,
-              obscureText: true,
+              labelText: 'Password',
+              helperText: 'At least 8 characters',
               autofillHints: const [AutofillHints.newPassword],
-              decoration: const InputDecoration(
-                labelText: 'Password',
-                helperText: 'At least 8 characters',
-              ),
+              textInputAction: TextInputAction.done,
               validator: (value) => (value == null || value.length < 8)
                   ? 'Use at least 8 characters'
                   : null,
@@ -388,12 +494,16 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
               onPressed: _loading
                   ? null
                   : () {
-                      if (!_formKey.currentState!.validate()) return;
+                      final formValid = _formKey.currentState!.validate();
+                      final dobError = validateDateOfBirth(_dateOfBirth);
+                      setState(() => _dateOfBirthError = dobError);
+                      if (!formValid || dobError != null) return;
                       _run(
                         () => _auth.signUpWithEmail(
                           _emailController.text.trim(),
                           _passwordController.text,
                           displayName: _nameController.text.trim(),
+                          dateOfBirth: _dateOfBirth,
                         ),
                       );
                     },
@@ -789,26 +899,22 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
               style: context.text.bodyMedium,
             ),
             const SizedBox(height: AppSpacing.lg),
-            TextFormField(
+            PasswordField(
               controller: _passwordController,
-              obscureText: true,
+              labelText: 'New password',
+              helperText: 'At least 8 characters',
               autofillHints: const [AutofillHints.newPassword],
-              decoration: const InputDecoration(
-                labelText: 'New password',
-                helperText: 'At least 8 characters',
-              ),
+              textInputAction: TextInputAction.next,
               validator: (value) => (value == null || value.length < 8)
                   ? 'Use at least 8 characters'
                   : null,
             ),
             const SizedBox(height: AppSpacing.md),
-            TextFormField(
+            PasswordField(
               controller: _confirmController,
-              obscureText: true,
+              labelText: 'Confirm new password',
               autofillHints: const [AutofillHints.newPassword],
-              decoration: const InputDecoration(
-                labelText: 'Confirm new password',
-              ),
+              textInputAction: TextInputAction.done,
               validator: (value) => value != _passwordController.text
                   ? 'Passwords do not match'
                   : null,

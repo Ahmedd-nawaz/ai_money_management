@@ -22,6 +22,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../app/config/app_config.dart';
 import 'auth_service.dart';
+import 'auth_validation.dart';
 
 class SupabaseAuthService implements AuthService {
   SupabaseAuthService(this._client);
@@ -53,6 +54,7 @@ class SupabaseAuthService implements AuthService {
       email: user.email ?? '',
       emailConfirmed: user.emailConfirmedAt != null,
       displayName: name is String && name.isNotEmpty ? name : null,
+      dateOfBirth: dateOfBirthFromIso(user.userMetadata?['date_of_birth']),
     );
   }
 
@@ -91,15 +93,26 @@ class SupabaseAuthService implements AuthService {
     String email,
     String password, {
     String? displayName,
+    DateTime? dateOfBirth,
   }) async {
+    // Defense in depth: the UI already gates this, but never send an
+    // under-18 sign-up to the server. (The database trigger from
+    // migration 08 enforces the same rule server-side.)
+    final dobError = validateDateOfBirth(dateOfBirth);
+    if (dateOfBirth != null && dobError != null) {
+      return AuthFailure(dobError);
+    }
     try {
+      final name = displayName?.trim();
       final response = await _auth.signUp(
         email: email,
         password: password,
         emailRedirectTo: AppConfig.authRedirectUrl,
-        data: (displayName == null || displayName.trim().isEmpty)
-            ? null
-            : {'display_name': displayName.trim()},
+        data: {
+          if (name != null && name.isNotEmpty) 'display_name': name,
+          if (dateOfBirth != null)
+            'date_of_birth': dateOfBirthToIso(dateOfBirth),
+        },
       );
       final user = _toInfo(response.user);
       // With email confirmation on, sign-up returns no session until
@@ -199,17 +212,30 @@ class SupabaseAuthService implements AuthService {
     'local data now from Profile, and sign out at any time.',
   );
 
-  /// Fill in display_name on the trigger-created profiles row.
-  /// Defensive: any failure (migrations not applied yet, RLS, offline)
-  /// is ignored so it can never block authentication.
+  /// Fill in display_name / date_of_birth on the trigger-created
+  /// profiles row. Defensive: any failure (migrations not applied
+  /// yet, RLS, offline) is ignored so it can never block
+  /// authentication. If migration 08 (date_of_birth column) has not
+  /// been applied yet, retry without it so display_name still saves.
+  /// Date of birth is sensitive: it is sent only to the user's own
+  /// profile row and never logged.
   Future<void> _ensureProfile(AuthUserInfo user) async {
+    final base = <String, Object?>{
+      'id': user.id,
+      if (user.displayName != null) 'display_name': user.displayName,
+    };
     try {
       await _client.from('profiles').upsert({
-        'id': user.id,
-        if (user.displayName != null) 'display_name': user.displayName,
+        ...base,
+        if (user.dateOfBirth != null)
+          'date_of_birth': dateOfBirthToIso(user.dateOfBirth!),
       }, onConflict: 'id');
     } catch (_) {
-      // Intentionally ignored — see doc comment.
+      try {
+        await _client.from('profiles').upsert(base, onConflict: 'id');
+      } catch (_) {
+        // Intentionally ignored — see doc comment.
+      }
     }
   }
 }

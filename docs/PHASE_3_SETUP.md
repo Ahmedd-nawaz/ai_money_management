@@ -15,6 +15,27 @@ Prerequisites: Supabase dev project created (Phase 1) and migrations
 applied (Phase 2, `supabase/migrations/`). If migrations are not
 applied yet, auth still works; the profile row fill-in simply no-ops.
 
+**Sign-up requirements (added 2026-12-25):** name is required, every
+password field has a show/hide eye icon, and sign-up asks for date of
+birth with an **18+ age gate** — the standard minimum for finance /
+payment apps. Be clear-eyed about what this is: a *self-declared* date
+of birth is an age gate, not identity/KYC verification. Real ID
+checks would only come with regulated features (money movement,
+lending, cards) in a later phase. Date of birth is sensitive: it is
+stored only on the user's own profile row (owner-only RLS), used only
+for age eligibility, never shown publicly, never logged, and included
+in account export/deletion scope (Phase 8). Existing accounts and
+guest mode are unaffected — nobody is locked out for having no date
+of birth on file.
+
+**Apply migration 08** (`20261225000008_date_of_birth_age_gate.sql`)
+after 01–07: paste it into Dashboard → **SQL Editor** and run, or
+`supabase db push` once the CLI is linked. It adds
+`profiles.date_of_birth`, a trigger rejecting under-18/future/
+implausible values server-side, and carries name + date of birth from
+sign-up into the profile. Safe to re-run. (Auth works before you
+apply it; the app then simply cannot store date of birth yet.)
+
 ---
 
 ## A. Supabase dashboard — Auth settings
@@ -124,12 +145,26 @@ Or use the VS Code launch config
 the placeholders **locally** and do not commit real values. If the
 values are missing or wrong, the app simply runs in guest mode.
 
+> **"Email sign-up not connected yet"?** That message means the
+> *build* has no valid Supabase config — dashboard settings alone do
+> not connect the app. The run command must include **both**
+> `--dart-define` values above with your **real** Project URL and
+> anon/publishable key: placeholders (`YOUR-PROJECT-REF…`,
+> `YOUR-ANON…`) are deliberately rejected, as are `http://` URLs and
+> secret/service-role keys. Changing the defines requires a **full
+> restart** of the app (`flutter run` again) — hot reload/restart
+> cannot pick up new `--dart-define` values. If you use the VS Code
+> launch config, replace its placeholders locally first (and never
+> commit the real values).
+
 ## F. End-to-end test checklist (Phase 3 exit criteria)
 
 On your phone, with the configured build:
 
-- [ ] Create account (name + email + password) → "Verify your email"
-      screen appears.
+- [ ] Create account (name + date of birth 18+ + email + password)
+      → "Verify your email" screen appears. Empty name and missing /
+      under-18 date of birth are blocked with clear messages; the eye
+      icon shows/hides each password.
 - [ ] Verification email arrives (check spam) from your sender.
 - [ ] Tapping the link opens the app (not just a browser).
 - [ ] Log in with the verified account → Profile shows your email
@@ -153,6 +188,16 @@ keys, tokens, passwords, or reset links.
 
 ## Troubleshooting
 
+- **App shows "Email sign-up/sign-in not connected yet"** (most
+  common): the build was run without the `--dart-define` values, or
+  with placeholders still in them. Dashboard settings do not connect
+  the app by themselves. Stop the app and re-run step E with **both**
+  defines and your real Project URL + anon/publishable key — a full
+  restart is required, hot reload will not pick up new defines. Using
+  VS Code? Replace the placeholders in the "AI Money Management +
+  Supabase…" launch config locally (never commit real values) and
+  launch with that config. Secret/service-role keys are rejected on
+  purpose; use the anon/publishable key.
 - **Email never arrives**: check spam; confirm SMTP settings saved;
   check Resend dashboard → Emails for bounces; built-in email limits
   (step B) if you skipped Resend.
@@ -167,8 +212,6 @@ keys, tokens, passwords, or reset links.
   bites, tell me and we will look at token-hash confirmation.
 - **Rate limited**: wait a few minutes; raise the limit in Auth
   settings only with custom SMTP.
-- **App still shows "not connected yet"**: the build was run without
-  the `--dart-define` values (or with placeholders). Re-run step E.
 - **`supabase link` privileges error**: unrelated to the app; the app
   needs only URL + anon key. Migrations can also be pasted into the
-  dashboard SQL Editor in order 01→07.
+  dashboard SQL Editor in order 01→08.
