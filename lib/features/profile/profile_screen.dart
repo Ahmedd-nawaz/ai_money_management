@@ -9,6 +9,7 @@ import '../../core/calculations.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
 import '../../shared/widgets.dart';
+import '../auth/auth_providers.dart';
 import '../auth/auth_screens.dart';
 import '../auth/auth_service.dart';
 import '../subscription/subscription_screen.dart';
@@ -22,6 +23,8 @@ class ProfileScreen extends ConsumerWidget {
     final settings = data.settings;
     final currency = settings.currencyCode;
     final controller = ref.read(appDataProvider.notifier);
+    final authUser = ref.watch(authUserProvider).value;
+    final authConnected = ref.watch(authServiceProvider).isConnected;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Profile')),
@@ -39,37 +42,126 @@ class ProfileScreen extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
             child: Column(
               children: [
-                const ListTile(
-                  leading: CircleAvatar(child: Icon(Icons.person_outline)),
-                  title: Text('Guest mode'),
+                ListTile(
+                  leading: const CircleAvatar(
+                    child: Icon(Icons.person_outline),
+                  ),
+                  title: Text(
+                    authUser == null
+                        ? 'Guest mode'
+                        : (authUser.displayName ?? authUser.email),
+                  ),
                   subtitle: Text(
-                    'Data is stored on this device. Accounts and cloud '
-                    'sync arrive in a later phase.',
+                    authUser == null
+                        ? (authConnected
+                              ? 'Data is stored on this device. Log in '
+                                    'or create an account to secure '
+                                    'your sign-in.'
+                              : 'Data is stored on this device. '
+                                    'Accounts and cloud sync arrive in '
+                                    'a later phase.')
+                        : '${authUser.email} · '
+                              '${authUser.emailConfirmed ? 'Email verified' : 'Email not verified yet'}',
                   ),
                 ),
                 const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
-                ListTile(
-                  leading: const Icon(Icons.login_outlined),
-                  title: const Text('Log in'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const LoginScreen()),
+                if (authUser == null) ...[
+                  ListTile(
+                    leading: const Icon(Icons.login_outlined),
+                    title: const Text('Log in'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const LoginScreen()),
+                    ),
                   ),
-                ),
-                const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
-                ListTile(
-                  leading: const Icon(Icons.person_add_outlined),
-                  title: const Text('Create account'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const SignUpScreen()),
+                  const Divider(
+                    height: 1,
+                    indent: 68,
+                    endIndent: AppSpacing.lg,
                   ),
-                ),
+                  ListTile(
+                    leading: const Icon(Icons.person_add_outlined),
+                    title: const Text('Create account'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const SignUpScreen()),
+                    ),
+                  ),
+                ] else ...[
+                  if (!authUser.emailConfirmed)
+                    ListTile(
+                      leading: const Icon(Icons.mark_email_unread_outlined),
+                      title: const Text('Verify your email'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              VerifyEmailScreen(email: authUser.email),
+                        ),
+                      ),
+                    ),
+                  ListTile(
+                    leading: const Icon(Icons.alternate_email_outlined),
+                    title: const Text('Change email'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const ChangeEmailScreen(),
+                      ),
+                    ),
+                  ),
+                  const Divider(
+                    height: 1,
+                    indent: 68,
+                    endIndent: AppSpacing.lg,
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.lock_outline),
+                    title: const Text('Change password'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const ResetPasswordScreen(),
+                      ),
+                    ),
+                  ),
+                  const Divider(
+                    height: 1,
+                    indent: 68,
+                    endIndent: AppSpacing.lg,
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.logout_outlined),
+                    title: const Text('Sign out'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      final result = await ref
+                          .read(authServiceProvider)
+                          .signOut();
+                      if (!context.mounted) return;
+                      if (result is AuthInfo) {
+                        ScaffoldMessenger.of(
+                          context,
+                        ).showSnackBar(SnackBar(content: Text(result.message)));
+                      } else if (result is AuthFailure) {
+                        await showNotConnectedDialog(
+                          context,
+                          title: 'Something went wrong',
+                          message: result.message,
+                        );
+                      }
+                    },
+                  ),
+                ],
                 const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
                 ListTile(
                   leading: const Icon(Icons.link_outlined),
                   title: const Text('Connected sign-in methods'),
-                  subtitle: const Text('Google, phone, email'),
+                  subtitle: Text(
+                    authUser == null
+                        ? 'Google, phone, email'
+                        : 'Email connected · Google and phone later',
+                  ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(
@@ -349,7 +441,7 @@ class ProfileScreen extends ConsumerWidget {
           ),
           const SizedBox(height: AppSpacing.lg),
           Text(
-            '${AppConfig.appName} · Phase 0 local-first build',
+            '${AppConfig.appName} · local-first build',
             style: context.text.bodySmall,
             textAlign: TextAlign.center,
           ),
@@ -599,18 +691,18 @@ class ProfileScreen extends ConsumerWidget {
   }
 }
 
-class ConnectedMethodsScreen extends StatelessWidget {
+class ConnectedMethodsScreen extends ConsumerWidget {
   const ConnectedMethodsScreen({super.key});
 
-  static const AuthService _auth = NotConnectedAuthService();
-
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final authUser = ref.watch(authUserProvider).value;
+    final auth = ref.read(authServiceProvider);
     Future<void> notConnected(String provider) => showNotConnectedDialog(
       context,
       title: '$provider not connected yet',
       message:
-          'Sign-in methods connect with the Supabase phase. You '
+          'This sign-in method arrives in a later phase. You '
           'will be able to link Google, phone, and email to one '
           'account without duplicate profiles.',
     );
@@ -647,11 +739,25 @@ class ConnectedMethodsScreen extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.email_outlined),
                   title: const Text('Email and password'),
-                  subtitle: const Text('Not connected'),
-                  trailing: TextButton(
-                    onPressed: () => notConnected('Email sign-in'),
-                    child: const Text('Connect'),
+                  subtitle: Text(
+                    authUser != null
+                        ? 'Connected · ${authUser.email}'
+                        : (auth.isConnected
+                              ? 'Available — log in or create account'
+                              : 'Not connected'),
                   ),
+                  trailing: authUser != null
+                      ? const Icon(Icons.check_circle_outline)
+                      : TextButton(
+                          onPressed: () => auth.isConnected
+                              ? Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => const LoginScreen(),
+                                  ),
+                                )
+                              : notConnected('Email sign-in'),
+                          child: const Text('Connect'),
+                        ),
                 ),
               ],
             ),
@@ -659,12 +765,22 @@ class ConnectedMethodsScreen extends StatelessWidget {
           const SizedBox(height: AppSpacing.lg),
           OutlinedButton(
             onPressed: () async {
-              final result = await _auth.signOut();
+              final result = await auth.signOut();
               if (!context.mounted) return;
               if (result is AuthNotConnected) {
                 await showNotConnectedDialog(
                   context,
                   title: 'Sign-out not connected yet',
+                  message: result.message,
+                );
+              } else if (result is AuthInfo) {
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text(result.message)));
+                Navigator.of(context).pop();
+              } else if (result is AuthFailure) {
+                await showNotConnectedDialog(
+                  context,
+                  title: 'Something went wrong',
                   message: result.message,
                 );
               }
@@ -689,12 +805,18 @@ class ConnectedMethodsScreen extends StatelessWidget {
                 destructive: true,
               );
               if (!confirmed || !context.mounted) return;
-              final result = await _auth.deleteAccount();
+              final result = await auth.deleteAccount();
               if (!context.mounted) return;
               if (result is AuthNotConnected) {
                 await showNotConnectedDialog(
                   context,
                   title: 'Account deletion not connected yet',
+                  message: result.message,
+                );
+              } else if (result is AuthFailure) {
+                await showNotConnectedDialog(
+                  context,
+                  title: 'Account deletion not available yet',
                   message: result.message,
                 );
               }

@@ -1,20 +1,65 @@
 /// Central app configuration.
 ///
-/// Phase 0 is local-first: every external provider flag is off and the
-/// UI shows honest "not connected yet" states. Later phases flip these
-/// flags as Supabase (auth/database), Resend (email), and RevenueCat
-/// (subscriptions) are wired in. See docs/PHASE_0_NOTES.md.
+/// Phase 3 wires Supabase email auth behind build-time configuration:
 ///
-/// No secrets live here. Future keys come from environment configuration
-/// (see .env.example) and server-side secrets never ship in the app.
+///   flutter run \
+///     --dart-define=SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co \
+///     --dart-define=SUPABASE_ANON_KEY=YOUR-ANON-OR-PUBLISHABLE-KEY
+///
+/// Why --dart-define instead of a bundled .env file: values are supplied
+/// by Ahmed locally (or by CI) at build/run time, nothing secret-shaped
+/// is committed or shipped as an asset, and an unconfigured build simply
+/// stays in honest guest mode. The anon/publishable key is client-safe
+/// only because Row Level Security protects every table; the
+/// service-role/secret key must NEVER be passed to the app. See
+/// docs/PHASE_3_SETUP.md. A VS Code launch config with placeholder
+/// values lives in .vscode/launch.json.
 abstract final class AppConfig {
   static const String appName = 'AI Money Management';
 
-  // Provider feature flags (all off in Phase 0).
-  static const bool supabaseAuthEnabled = false;
+  // Supabase connection (empty unless supplied via --dart-define).
+  static const String supabaseUrl = String.fromEnvironment('SUPABASE_URL');
+  static const String supabaseAnonKey = String.fromEnvironment(
+    'SUPABASE_ANON_KEY',
+  );
+
+  /// Deep link Supabase auth emails redirect back to. Must match the
+  /// Android intent filter / iOS URL scheme and the Redirect URLs
+  /// allow-list in the Supabase dashboard (docs/PHASE_3_SETUP.md).
+  static const String authRedirectUrl =
+      'com.ahmed.aimoneymanagement://login-callback';
+
+  /// True only when plausible Supabase values were supplied at build
+  /// time. When false the app runs fully in guest/manual mode and auth
+  /// screens show the honest "not connected yet" state.
+  static bool get isSupabaseConfigured =>
+      isValidSupabaseConfig(supabaseUrl, supabaseAnonKey);
+
+  /// Pure validation, unit-tested: an https Supabase URL and a
+  /// non-trivial key. Rejects placeholders and obvious mistakes so a
+  /// half-configured build degrades to guest mode instead of crashing.
+  static bool isValidSupabaseConfig(String url, String key) {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      return false;
+    }
+    final trimmedKey = key.trim();
+    if (trimmedKey.length < 20 || trimmedKey.contains('<')) return false;
+    if (trimmedKey.toUpperCase().contains('YOUR-') ||
+        url.toUpperCase().contains('YOUR-')) {
+      return false;
+    }
+    // Never accept a secret/service-role key in the client.
+    if (trimmedKey.startsWith('sb_secret_')) return false;
+    return true;
+  }
+
+  // Provider feature flags. Email auth follows configuration; the
+  // rest arrive in later phases (Google 4, phone 5, RevenueCat 7).
+  static bool get supabaseAuthEnabled => isSupabaseConfigured;
+  static bool get emailAuthEnabled => isSupabaseConfigured;
   static const bool googleSignInEnabled = false;
   static const bool phoneOtpEnabled = false;
-  static const bool emailAuthEnabled = false;
   static const bool bankLinkingEnabled = false;
   static const bool revenueCatEnabled = false;
   static const bool pushNotificationsEnabled = false;

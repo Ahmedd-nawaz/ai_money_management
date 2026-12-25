@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/app_state.dart';
 import '../features/activity/activity_screen.dart';
+import '../features/auth/auth_providers.dart';
 import '../features/auth/auth_screens.dart';
 import '../features/home/home_screen.dart';
 import '../features/insights/insights_screen.dart';
@@ -11,6 +12,8 @@ import '../features/profile/profile_screen.dart';
 import '../features/transactions/add_transaction_sheet.dart';
 import 'config/app_config.dart';
 import 'theme.dart';
+
+final _navigatorKey = GlobalKey<NavigatorState>();
 
 class MoneyApp extends ConsumerWidget {
   const MoneyApp({super.key});
@@ -25,7 +28,16 @@ class MoneyApp extends ConsumerWidget {
       'dark' => ThemeMode.dark,
       _ => ThemeMode.system,
     };
+    // Password-recovery deep links: route to set-new-password.
+    ref.listen(passwordRecoveryProvider, (previous, next) {
+      if (next.hasValue) {
+        _navigatorKey.currentState?.push(
+          MaterialPageRoute(builder: (_) => const ResetPasswordScreen()),
+        );
+      }
+    });
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: AppConfig.appName,
       debugShowCheckedModeBanner: false,
       theme: appLightTheme,

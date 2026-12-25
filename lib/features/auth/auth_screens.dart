@@ -7,6 +7,7 @@ import '../../app/config/app_config.dart';
 import '../../app/theme.dart';
 import '../../core/app_state.dart';
 import '../../shared/widgets.dart';
+import 'auth_providers.dart';
 import 'auth_service.dart';
 
 /// Welcome / onboarding. Guest/manual mode is fully usable in Phase 0.
@@ -69,8 +70,14 @@ class WelcomeScreen extends ConsumerWidget {
               ),
               const SizedBox(height: AppSpacing.md),
               Text(
-                'Guest mode keeps everything on this device. Accounts '
-                'with cloud sync arrive in a later phase.',
+                ref.watch(authServiceProvider).isConnected
+                    ? 'Guest mode keeps everything on this device. '
+                          'Create an account to secure your sign-in; '
+                          'cloud sync of your records arrives in a '
+                          'later phase.'
+                    : 'Guest mode keeps everything on this device. '
+                          'Accounts with cloud sync arrive in a later '
+                          'phase.',
                 style: context.text.bodySmall,
                 textAlign: TextAlign.center,
               ),
@@ -95,21 +102,38 @@ Future<void> _handleAuthResult(BuildContext context, AuthResult result) async {
       title: 'Something went wrong',
       message: result.message,
     );
+  } else if (result is AuthInfo) {
+    await showNotConnectedDialog(
+      context,
+      title: 'Check your email',
+      message: result.message,
+    );
+  } else if (result is AuthConfirmationPending) {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => VerifyEmailScreen(email: result.email)),
+    );
   }
 }
 
-class LoginScreen extends StatefulWidget {
+void _signedIn(BuildContext context, AuthSuccess result) {
+  ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text('Signed in as ${result.user.email}')));
+  Navigator.of(context).popUntil((route) => route.isFirst);
+}
+
+class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  final AuthService _auth = const NotConnectedAuthService();
+  AuthService get _auth => ref.read(authServiceProvider);
   bool _loading = false;
 
   @override
@@ -124,7 +148,18 @@ class _LoginScreenState extends State<LoginScreen> {
     final result = await action();
     if (!mounted) return;
     setState(() => _loading = false);
-    await _handleAuthResult(context, result);
+    if (result is AuthSuccess) {
+      _signedIn(context, result);
+    } else if (result is AuthFailure && result.emailNotConfirmed) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) =>
+              VerifyEmailScreen(email: _emailController.text.trim()),
+        ),
+      );
+    } else {
+      await _handleAuthResult(context, result);
+    }
   }
 
   @override
@@ -139,8 +174,8 @@ class _LoginScreenState extends State<LoginScreen> {
             Text('Welcome back', style: context.text.headlineSmall),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              'Log in to sync your money across devices when accounts '
-              'launch. Guest mode works fully until then.',
+              'Log in with your email account. Guest mode also works '
+              'fully, with data kept on this device.',
               style: context.text.bodySmall,
             ),
             const SizedBox(height: AppSpacing.xl),
@@ -238,22 +273,24 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
-class SignUpScreen extends StatefulWidget {
+class SignUpScreen extends ConsumerStatefulWidget {
   const SignUpScreen({super.key});
 
   @override
-  State<SignUpScreen> createState() => _SignUpScreenState();
+  ConsumerState<SignUpScreen> createState() => _SignUpScreenState();
 }
 
-class _SignUpScreenState extends State<SignUpScreen> {
+class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  final AuthService _auth = const NotConnectedAuthService();
+  AuthService get _auth => ref.read(authServiceProvider);
   bool _loading = false;
 
   @override
   void dispose() {
+    _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
@@ -264,7 +301,11 @@ class _SignUpScreenState extends State<SignUpScreen> {
     final result = await action();
     if (!mounted) return;
     setState(() => _loading = false);
-    await _handleAuthResult(context, result);
+    if (result is AuthSuccess) {
+      _signedIn(context, result);
+    } else {
+      await _handleAuthResult(context, result);
+    }
   }
 
   @override
@@ -279,9 +320,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
             Text('Create your account', style: context.text.headlineSmall),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              'Accounts will sync your data securely when the backend '
-              'phase launches. You can explore everything as a guest '
-              'right now.',
+              'Create an account with email and password. We will '
+              'send a verification link before your first sign-in. '
+              'Guest mode remains fully available.',
               style: context.text.bodySmall,
             ),
             const SizedBox(height: AppSpacing.xl),
@@ -316,6 +357,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
               ),
             ),
             TextFormField(
+              controller: _nameController,
+              textCapitalization: TextCapitalization.words,
+              autofillHints: const [AutofillHints.name],
+              decoration: const InputDecoration(labelText: 'Name (optional)'),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            TextFormField(
               controller: _emailController,
               keyboardType: TextInputType.emailAddress,
               autofillHints: const [AutofillHints.email],
@@ -345,6 +393,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         () => _auth.signUpWithEmail(
                           _emailController.text.trim(),
                           _passwordController.text,
+                          displayName: _nameController.text.trim(),
                         ),
                       );
                     },
@@ -370,17 +419,18 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 }
 
-class ForgotPasswordScreen extends StatefulWidget {
+class ForgotPasswordScreen extends ConsumerStatefulWidget {
   const ForgotPasswordScreen({super.key});
 
   @override
-  State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
+  ConsumerState<ForgotPasswordScreen> createState() =>
+      _ForgotPasswordScreenState();
 }
 
-class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
+class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
-  final AuthService _auth = const NotConnectedAuthService();
+  AuthService get _auth => ref.read(authServiceProvider);
 
   @override
   void dispose() {
@@ -398,8 +448,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
             Text(
-              'Enter your account email and we will send a reset link '
-              'when email accounts launch.',
+              'Enter your account email and we will send a link to '
+              'set a new password.',
               style: context.text.bodyMedium,
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -428,18 +478,18 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 }
 
-class PhoneAuthScreen extends StatefulWidget {
+class PhoneAuthScreen extends ConsumerStatefulWidget {
   const PhoneAuthScreen({super.key});
 
   @override
-  State<PhoneAuthScreen> createState() => _PhoneAuthScreenState();
+  ConsumerState<PhoneAuthScreen> createState() => _PhoneAuthScreenState();
 }
 
-class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
+class _PhoneAuthScreenState extends ConsumerState<PhoneAuthScreen> {
   final _formKey = GlobalKey<FormState>();
   final _phoneController = TextEditingController();
   final _otpController = TextEditingController();
-  final AuthService _auth = const NotConnectedAuthService();
+  AuthService get _auth => ref.read(authServiceProvider);
   String _countryCode = '+92';
   bool _otpSent = false;
   int _resendCooldown = 0;
@@ -569,6 +619,295 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
                 child: const Text('Verify and continue'),
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown after sign-up (or an unverified sign-in attempt). The
+/// verification link opens the app via deep link; resend is
+/// rate-limited with a visible cooldown.
+class VerifyEmailScreen extends ConsumerStatefulWidget {
+  const VerifyEmailScreen({super.key, required this.email});
+
+  final String email;
+
+  @override
+  ConsumerState<VerifyEmailScreen> createState() => _VerifyEmailScreenState();
+}
+
+class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
+  bool _loading = false;
+  int _cooldown = 0;
+  Timer? _timer;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _startCooldown() {
+    setState(() => _cooldown = 60);
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(() {
+        _cooldown -= 1;
+        if (_cooldown <= 0) timer.cancel();
+      });
+    });
+  }
+
+  Future<void> _resend() async {
+    setState(() => _loading = true);
+    final result = await ref
+        .read(authServiceProvider)
+        .resendVerificationEmail(widget.email);
+    if (!mounted) return;
+    setState(() => _loading = false);
+    if (result is AuthInfo) _startCooldown();
+    await _handleAuthResult(context, result);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = ref.watch(authUserProvider).value;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Verify your email')),
+      body: ListView(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        children: [
+          Icon(
+            Icons.mark_email_unread_outlined,
+            size: 48,
+            color: context.accent,
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Text(
+            user != null && user.emailConfirmed
+                ? 'Your email is verified. You are signed in as '
+                      '${user.email}.'
+                : 'We sent a verification link to ${widget.email}. '
+                      'Open it on this device to finish creating your '
+                      'account, then log in.',
+            style: context.text.bodyMedium,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'No email yet? Check spam or promotions. Links expire, '
+            'so use the newest one.',
+            style: context.text.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          if (user != null && user.emailConfirmed)
+            FilledButton(
+              onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst),
+              child: const Text('Continue'),
+            )
+          else ...[
+            FilledButton(
+              onPressed: (_loading || _cooldown > 0) ? null : _resend,
+              child: Text(
+                _cooldown > 0
+                    ? 'Resend link in ${_cooldown}s'
+                    : 'Resend verification link',
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).pushReplacement(
+                MaterialPageRoute(builder: (_) => const LoginScreen()),
+              ),
+              child: const Text('Back to log in'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Set a new password. Reached from a password-recovery deep link
+/// (app.dart listens for the event) or from Profile while signed in.
+class ResetPasswordScreen extends ConsumerStatefulWidget {
+  const ResetPasswordScreen({super.key});
+
+  @override
+  ConsumerState<ResetPasswordScreen> createState() =>
+      _ResetPasswordScreenState();
+}
+
+class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _passwordController = TextEditingController();
+  final _confirmController = TextEditingController();
+  bool _loading = false;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _loading = true);
+    final result = await ref
+        .read(authServiceProvider)
+        .updatePassword(_passwordController.text);
+    if (!mounted) return;
+    setState(() => _loading = false);
+    if (result is AuthInfo) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(result.message)));
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } else {
+      await _handleAuthResult(context, result);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Set new password')),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          children: [
+            Text(
+              'Choose a new password for your account. If this link '
+              'has expired, request a fresh reset email and use the '
+              'newest link.',
+              style: context.text.bodyMedium,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            TextFormField(
+              controller: _passwordController,
+              obscureText: true,
+              autofillHints: const [AutofillHints.newPassword],
+              decoration: const InputDecoration(
+                labelText: 'New password',
+                helperText: 'At least 8 characters',
+              ),
+              validator: (value) => (value == null || value.length < 8)
+                  ? 'Use at least 8 characters'
+                  : null,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            TextFormField(
+              controller: _confirmController,
+              obscureText: true,
+              autofillHints: const [AutofillHints.newPassword],
+              decoration: const InputDecoration(
+                labelText: 'Confirm new password',
+              ),
+              validator: (value) => value != _passwordController.text
+                  ? 'Passwords do not match'
+                  : null,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            FilledButton(
+              onPressed: _loading ? null : _submit,
+              child: _loading
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Update password'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Change the account email; confirmation goes to the new address and
+/// the current email stays active until confirmed.
+class ChangeEmailScreen extends ConsumerStatefulWidget {
+  const ChangeEmailScreen({super.key});
+
+  @override
+  ConsumerState<ChangeEmailScreen> createState() => _ChangeEmailScreenState();
+}
+
+class _ChangeEmailScreenState extends ConsumerState<ChangeEmailScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _emailController = TextEditingController();
+  bool _loading = false;
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _loading = true);
+    final result = await ref
+        .read(authServiceProvider)
+        .changeEmail(_emailController.text.trim());
+    if (!mounted) return;
+    setState(() => _loading = false);
+    if (result is AuthInfo) {
+      await showNotConnectedDialog(
+        context,
+        title: 'Confirm your new email',
+        message: result.message,
+      );
+      if (mounted) Navigator.of(context).pop();
+    } else {
+      await _handleAuthResult(context, result);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = ref.watch(authUserProvider).value?.email;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Change email')),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          children: [
+            Text(
+              current == null
+                  ? 'Enter your new email address.'
+                  : 'Your current email is $current. We will send a '
+                        'confirmation link to the new address; nothing '
+                        'changes until you confirm.',
+              style: context.text.bodyMedium,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            TextFormField(
+              controller: _emailController,
+              keyboardType: TextInputType.emailAddress,
+              autofillHints: const [AutofillHints.email],
+              decoration: const InputDecoration(labelText: 'New email'),
+              validator: _validateEmail,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            FilledButton(
+              onPressed: _loading ? null : _submit,
+              child: _loading
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Send confirmation link'),
+            ),
           ],
         ),
       ),

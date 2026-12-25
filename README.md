@@ -1,9 +1,11 @@
 # AI Money Management
 
 A premium, calm, local-first AI money management app built with Flutter.
-Phase 0 foundation: complete UI and working local features, with honest
-"not connected yet" states where backend providers (Supabase, Resend,
-Cloudflare, RevenueCat) will be wired in later phases.
+Phase 3: complete local features plus real Supabase email/password
+auth (verification, reset, change email/password) that activates when
+configured via --dart-define — see docs/PHASE_3_SETUP.md. Without
+configuration the app runs in honest guest mode. Google, phone OTP,
+cloud sync, and billing arrive in later phases.
 
 ## Phase 0 scope
 
@@ -36,9 +38,11 @@ Cloudflare, RevenueCat) will be wired in later phases.
 
 **Honest limitations (by design, not bugs):**
 
-- No real authentication yet: Google, phone OTP, and email flows end in
-  clear "not connected yet" states. Passwords are never stored. Guest /
-  manual mode is fully usable.
+- Email auth is real when Supabase is configured (Phase 3); Google and
+  phone OTP still end in clear "not connected yet" states. Passwords
+  are handled only by Supabase Auth, never stored by the app. Guest /
+  manual mode is fully usable, and signing in does not yet sync local
+  records (data layer is a later phase).
 - No bank linking, no cloud sync, no push-notification delivery
   (preferences are saved only).
 - Premium prices are placeholders ("Price to be announced") in
@@ -138,7 +142,7 @@ there is no chart package.
 Premium Apple-inspired fintech, original identity:
 
 - Light: background `#F5F6F8`, surface `#FFFFFF`, primary text
-  `#17191C`, secondary `#737B84`, accent `#287D69`, borders `#E8EAED`.
+  `#17191C`, secondary `#666E77`, accent `#287D69`, borders `#E8EAED`.
 - Dark: background `#0B0D0F`, surface `#15191D`, elevated `#1C2227`,
   primary `#F5F6F7`, secondary `#929AA3`, accent `#8BCEB8`, subtle
   low-opacity white borders.

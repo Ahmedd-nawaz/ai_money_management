@@ -57,7 +57,7 @@ this change; **Deferred** = needs Ahmed's decision or device testing.
 | 5 | MEDIUM | Layout (better_layout) | `lib/features/home/home_screen.dart` | Two stacked hero cards both displaying PKR 0; redundant "Home" AppBar title above them | One hero card: dominant Total balance, divider, secondary Available to spend with breakdown link; AppBar removed (selected nav destination already says Home), balance moves to the top | One dominant number per screen (premium_fintech §8, Ahmed's references); order by importance, group related figures with space+divider (better_layout §1, §4) | Fixed |
 | 6 | MEDIUM | Writing (ux_copy) | `lib/features/home/home_screen.dart:307` | "After 0 confirmed bill(s) due in 30 days, savings goal pace, and your safety buffer." — even when nothing was deducted | Conditional natural copy: "No confirmed bills due in the next 30 days, so this matches your balance." / "After 1 confirmed bill… and your safety buffer." (only real deductions named, correct plural) | Clear, human, useful (ux_copy); never describe deductions that don't exist (premium_fintech trust) | Fixed |
 | 7 | MEDIUM | Accessibility (accessibility_review) | `lib/shared/widgets.dart:51`, `lib/app/theme.dart:200` | Section-header actions were 32dp shrink-wrapped targets; text buttons had no minimum size; segmented control 40dp tall | 48dp minimum targets for section actions, all text buttons, and segmented controls | WCAG 2.5.5 / platform guidance ≥44–48dp (accessibility_review) | Fixed |
-| 8 | MEDIUM | Accessibility + Typography | `lib/app/theme.dart` text theme | Light secondary `#737B84` is 4.29:1 on white and 3.97:1 on the app background — under AA 4.5:1 for the 12.5sp small text it was used at; segmented unselected labels used it at 13sp | Palette preserved (Ahmed's exact hex), mitigated: small secondary styles a step larger (13sp, labels semibold), Activity day labels (on background) use primary text, segmented unselected labels use muted primary, selected tint strengthened (14%→18% alpha) | Contrast is measured, not eyeballed (better_colors/accessibility_review). Fully fixing the token itself needs Ahmed to approve a palette change — see Deferred | Fixed (mitigated); token change deferred |
+| 8 | MEDIUM | Accessibility + Typography | `lib/app/theme.dart` text theme | Light secondary `#737B84` is 4.29:1 on white and 3.97:1 on the app background — under AA 4.5:1 for the 12.5sp small text it was used at; segmented unselected labels used it at 13sp | Palette preserved (Ahmed's exact hex), mitigated: small secondary styles a step larger (13sp, labels semibold), Activity day labels (on background) use primary text, segmented unselected labels use muted primary, selected tint strengthened (14%→18% alpha) | Contrast is measured, not eyeballed (better_colors/accessibility_review). Fully fixing the token itself needs Ahmed to approve a palette change — see Deferred | Fixed (mitigated); token change approved + applied 2026-12-25 (#666E77) |
 | 9 | MEDIUM | Layout (better_layout) | `lib/features/activity/activity_screen.dart` | Activity cards ran full-bleed to the screen edges while every other tab insets cards 16dp; Home card gaps (12dp) were smaller than card padding (16dp), so grouping read as noise | Activity cards inset 16dp like all tabs; Home inter-card gaps raised to 16dp; card links flush to the shared text edge with directional (start/end) padding for RTL | Align to shared edges; gap between groups ≥ gap within (better_layout §1, §3) | Fixed |
 | 10 | MEDIUM | UI polish (better_ui) | `lib/app/app.dart:178` | Mixed icon glyphs: notebook (Activity), sparkle-chart (Insights), pie (Plan) read as different families/weights | One outline family: home / list-alt / track-changes / bar-chart / person; active destination uses the filled variant of the same glyph plus accent, semibold label, and dot | One icon set, outline default, fill marks active; state never by color alone (better_ui §13–14; premium_fintech §3) | Fixed |
 | 11 | LOW | UI polish (better_ui) | `lib/app/theme.dart`, Insights chat bubble | Pill segmented control nested in an 18dp card (inner radius > outer, pinched); chat bubble radius equal to its card (18dp) | Segmented shape radius 14dp, chat bubble 14dp — inner corners less round than the card around them | Concentric border radius (better_ui §1) | Fixed |
@@ -82,7 +82,7 @@ for normal text, 3:1 for large text and non-text UI.
 | Pair | Ratio | Verdict |
 | --- | --- | --- |
 | Light primary `#17191C` on surface `#FFFFFF` | 17.61:1 | Pass |
-| Light secondary `#737B84` on surface | 4.29:1 | **Below AA for small text** — mitigated (finding 8), token change deferred |
+| Light secondary `#737B84` on surface | 4.29:1 | **Below AA for small text** — mitigated (finding 8), token change approved + applied 2026-12-25 (#666E77) |
 | Light secondary on background `#F5F6F8` | 3.97:1 | Below AA — essential labels on background moved to primary |
 | Light accent `#287D69` on surface (links, active nav) | 4.97:1 | Pass |
 | White on accent (FAB icon, filled buttons) | 4.97:1 | Pass |
@@ -153,10 +153,10 @@ and fixed:
 
 ## Deferred
 
-1. **Light secondary token contrast (4.29:1).** Mitigated by size/
-   weight/placement, but a true AA pass for small secondary text
-   needs Ahmed to approve darkening `#737B84` slightly (e.g. toward
-   `#666E77`, ≈5.2:1 on white). Not changed unilaterally — it is his palette.
+1. ~~**Light secondary token contrast (4.29:1).**~~ **Resolved
+   2026-12-25:** Ahmed approved option B; light secondary is now
+   `#666E77` (5.17:1 on white, 4.78:1 on app background — WCAG AA
+   pass). Dark secondary `#929AA3` unchanged.
 2. **Activity tiles within a single day** build eagerly (day groups
    are lazy). Flattening to per-tile slivers would change the grouped
    card look; revisit if a day ever holds hundreds of entries.

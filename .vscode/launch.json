@@ -1,1 +1,35 @@
-{"configurations":[{"name":"AI Money Management (debug)","program":"lib/main.dart","request":"launch","type":"dart"},{"flutterMode":"profile","name":"AI Money Management (profile)","program":"lib/main.dart","request":"launch","type":"dart"},{"flutterMode":"release","name":"AI Money Management (release)","program":"lib/main.dart","request":"launch","type":"dart"}],"version":"0.2.0"}
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "AI Money Management (debug)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart"
+    },
+    {
+      "name": "AI Money Management (profile)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "flutterMode": "profile"
+    },
+    {
+      "name": "AI Money Management (release)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "flutterMode": "release"
+    },
+    {
+      "name": "AI Money Management + Supabase (fill in your values locally, do not commit real keys)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "args": [
+        "--dart-define=SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co",
+        "--dart-define=SUPABASE_ANON_KEY=YOUR-ANON-OR-PUBLISHABLE-KEY"
+      ]
+    }
+  ]
+}

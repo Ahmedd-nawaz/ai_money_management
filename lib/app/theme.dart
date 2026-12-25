@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 /// Design tokens — premium, calm fintech (see Ahmed's design brief).
 ///
 /// Light: background #F5F6F8, surface #FFFFFF, primary #17191C,
-/// secondary #737B84, accent #287D69, borders #E8EAED.
+/// secondary #666E77 (darkened from #737B84 on 2026-12-25 for WCAG AA, Ahmed approved option B), accent #287D69, borders #E8EAED.
 /// Dark: background #0B0D0F, surface #15191D, elevated #1C2227,
 /// primary #F5F6F7, secondary #929AA3, accent #8BCEB8, subtle
 /// low-opacity white borders. Accent is used sparingly.
@@ -13,7 +13,7 @@ abstract final class AppColors {
   static const lightSurface = Color(0xFFFFFFFF);
   static const lightElevated = Color(0xFFFFFFFF);
   static const lightPrimary = Color(0xFF17191C);
-  static const lightSecondary = Color(0xFF737B84);
+  static const lightSecondary = Color(0xFF666E77);
   static const lightAccent = Color(0xFF287D69);
   static const lightBorder = Color(0xFFE8EAED);
 
@@ -126,10 +126,10 @@ ThemeData buildAppTheme(Brightness brightness) {
     ),
     bodyLarge: TextStyle(fontSize: 16, color: primary),
     bodyMedium: TextStyle(fontSize: 14, color: primary),
-    // Secondary text is 4.29:1 on white in the light palette (just
-    // under WCAG AA 4.5:1 for small text), so small secondary styles
-    // sit a step larger than a typical 12sp caption. See
-    // docs/DESIGN_AUDIT.md.
+    // Light secondary #666E77 is 5.17:1 on white (WCAG AA pass;
+    // darkened from #737B84, see docs/DESIGN_AUDIT.md). Small
+    // secondary styles still sit a step larger than a 12sp caption
+    // for comfortable reading.
     bodySmall: TextStyle(fontSize: 13, height: 1.35, color: secondary),
     labelLarge: TextStyle(
       fontSize: 15,
