@@ -36,9 +36,17 @@ plug in. It aligns with the production backend & deployment plan
   in settings.
 - **Navigation acceptance:** bottom bar contains exactly five
   destinations (Home, Activity, Plan, Insights, Profile); the Add
-  Transaction **+** is a separate centered FAB, verified by widget
-  test (`test/widget_test.dart` counts five tappable nav items and
-  opens the Add sheet from the FAB).
+  Transaction **+** is a separate bottom-right FAB just above the
+  bar (moved from center on 2026-12-25 after Ahmed's first device
+  run showed it covering Plan), verified by widget test
+  (`test/widget_test.dart` counts five tappable nav items, asserts
+  the FAB's bottom-right position, and opens the Add sheet from it).
+- **Design/performance audit (2026-12-25):** see
+  `docs/DESIGN_AUDIT.md` — Home hierarchy (one hero card), accent
+  discipline, contrast measurements, 48dp targets, lazy tab stack
+  with preserved state, narrow Riverpod watches, chart repaint
+  fixes, debounced persistence. Debug builds feel slow by nature;
+  judge smoothness with `flutter run --profile` or a release build.
 
 ## Real vs stubbed
 
@@ -71,7 +79,8 @@ Service boundaries ready for later phases:
 
 ## Verification performed for Phase 0
 
-- Created with Flutter 3.50.4 / Dart 3.14.4 (stable).
+- Requires Flutter 3.50.x / Dart 3.14.x; verified with
+  Flutter 3.50.4 / Dart 3.14.4 (pub get, analyze, and all tests).
 - `flutter analyze` — clean, no issues.
 - `flutter test` — all tests pass: hand-computed calculation tests
   (balance 85,000 scenario, available-to-spend 70,000, refunds,

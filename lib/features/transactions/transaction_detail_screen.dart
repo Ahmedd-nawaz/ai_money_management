@@ -40,11 +40,24 @@ class _TransactionDetailScreenState
 
   @override
   Widget build(BuildContext context) {
-    final data = ref.watch(appDataProvider);
-    final matches = data.transactions.where(
-      (t) => t.id == widget.transactionId,
+    // Watch only this transaction (plus currency/account name), so
+    // edits elsewhere do not rebuild the form mid-typing.
+    final (transaction, currency, accountName) = ref.watch(
+      appDataProvider.select((d) {
+        final matches = d.transactions.where(
+          (t) => t.id == widget.transactionId,
+        );
+        final tx = matches.isEmpty ? null : matches.first;
+        final name = tx == null
+            ? null
+            : d.accounts
+                  .where((a) => a.id == tx.accountId)
+                  .map((a) => a.name)
+                  .firstOrNull;
+        return (tx, d.settings.currencyCode, name);
+      }),
     );
-    if (matches.isEmpty) {
+    if (transaction == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Transaction')),
         body: const EmptyState(
@@ -54,7 +67,6 @@ class _TransactionDetailScreenState
         ),
       );
     }
-    final transaction = matches.first;
     if (!_initialized) {
       _nameController = TextEditingController(text: transaction.name);
       _amountController = TextEditingController(
@@ -66,12 +78,6 @@ class _TransactionDetailScreenState
       );
       _initialized = true;
     }
-    final currency = data.settings.currencyCode;
-    final accountName = data.accounts
-        .where((a) => a.id == transaction.accountId)
-        .map((a) => a.name)
-        .firstOrNull;
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('Transaction'),

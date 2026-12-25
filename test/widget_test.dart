@@ -48,6 +48,33 @@ void main() {
       expect(find.bySemanticsLabel('Add transaction'), findsOneWidget);
       expect(find.byIcon(Icons.add), findsWidgets);
 
+      // It sits in the bottom-right corner, above the navigation
+      // bar, and does not cover the Plan destination.
+      final fab = find.byKey(const ValueKey('add_transaction_fab'));
+      expect(fab, findsOneWidget);
+      final screenWidth =
+          tester.view.physicalSize.width / tester.view.devicePixelRatio;
+      final fabCenter = tester.getCenter(fab);
+      expect(
+        fabCenter.dx,
+        greaterThan(screenWidth * 0.75),
+        reason: 'FAB should be in the bottom-right, not centered',
+      );
+      final navTop = tester.getTopLeft(nav).dy;
+      expect(
+        tester.getBottomLeft(fab).dy,
+        lessThanOrEqualTo(navTop),
+        reason: 'FAB should sit above the navigation bar',
+      );
+      final planRect = tester.getRect(
+        find.descendant(of: nav, matching: find.text('Plan')),
+      );
+      expect(
+        tester.getRect(fab).overlaps(planRect),
+        isFalse,
+        reason: 'FAB must not cover the Plan destination',
+      );
+
       // Tapping the FAB opens the Add Transaction sheet.
       await tester.tap(find.bySemanticsLabel('Add transaction'));
       await tester.pumpAndSettle();
@@ -90,5 +117,18 @@ void main() {
     await pumpApp(tester);
     expect(find.text('Add expense'), findsOneWidget);
     expect(find.text('Add income'), findsOneWidget);
+  });
+
+  testWidgets('empty Home copy is natural, with no bill(s) placeholder', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    expect(find.text('Total balance'), findsOneWidget);
+    expect(find.text('Available to spend'), findsOneWidget);
+    expect(
+      find.textContaining('No confirmed bills due in the next 30 days'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('bill(s)'), findsNothing);
   });
 }

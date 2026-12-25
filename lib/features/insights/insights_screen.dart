@@ -10,14 +10,41 @@ import '../../shared/charts.dart';
 import '../../shared/widgets.dart';
 import 'ai_assistant_service.dart';
 
-class InsightsScreen extends ConsumerStatefulWidget {
+class InsightsScreen extends StatelessWidget {
   const InsightsScreen({super.key});
 
   @override
-  ConsumerState<InsightsScreen> createState() => _InsightsScreenState();
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Insights')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.sm,
+          AppSpacing.lg,
+          AppSpacing.fabClearance,
+        ),
+        children: const [
+          _AiAssistantCard(),
+          SizedBox(height: AppSpacing.xl),
+          _ReportsSection(),
+        ],
+      ),
+    );
+  }
 }
 
-class _InsightsScreenState extends ConsumerState<InsightsScreen> {
+/// AI assistant card. Owns the chat state and reads app data only
+/// when a question is asked, so data changes elsewhere do not
+/// rebuild the chat and chat updates do not rebuild the reports.
+class _AiAssistantCard extends ConsumerStatefulWidget {
+  const _AiAssistantCard();
+
+  @override
+  ConsumerState<_AiAssistantCard> createState() => _AiAssistantCardState();
+}
+
+class _AiAssistantCardState extends ConsumerState<_AiAssistantCard> {
   final _ai = const LocalAiAssistantService();
   final _questionController = TextEditingController();
   final List<(bool, String, AiAnswer?)> _chat = [];
@@ -94,13 +121,109 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final data = ref.watch(appDataProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionHeader(title: 'AI assistant'),
+        SectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Ask about your recorded money. Answers are calculated '
+                'on this device from your entries, with the figures '
+                'shown — nothing is invented.',
+                style: context.text.bodySmall,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  for (final question
+                      in LocalAiAssistantService.suggestedQuestions)
+                    ActionChip(
+                      label: Text(question),
+                      onPressed: () {
+                        setState(() => _quickAddMode = false);
+                        _ask(question);
+                      },
+                    ),
+                ],
+              ),
+              if (_chat.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.lg),
+                for (final (isUser, text, answer) in _chat)
+                  _ChatBubble(isUser: isUser, text: text, answer: answer),
+              ],
+              const SizedBox(height: AppSpacing.md),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('Ask AI')),
+                  ButtonSegment(value: true, label: Text('Quick add')),
+                ],
+                selected: {_quickAddMode},
+                showSelectedIcon: false,
+                onSelectionChanged: (selection) =>
+                    setState(() => _quickAddMode = selection.first),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _questionController,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: _ask,
+                      decoration: InputDecoration(
+                        hintText: _quickAddMode
+                            ? 'e.g. spent 1200 on groceries'
+                            : 'Ask where your money went…',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  IconButton.filled(
+                    onPressed: () => _ask(_questionController.text),
+                    icon: const Icon(Icons.arrow_upward),
+                    tooltip: 'Send',
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Reports below the assistant. Watches only the slices it renders.
+class _ReportsSection extends ConsumerWidget {
+  const _ReportsSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(
+      appDataProvider.select(
+        (d) => (
+          d.transactions,
+          d.accounts,
+          d.budgets,
+          d.settings.currencyCode,
+          d.settings.startingBalanceMinor,
+        ),
+      ),
+    );
+    final data = ref.read(appDataProvider);
     final now = DateTime.now();
     final currency = data.settings.currencyCode;
     final (monthStart, monthEnd) = Calc.periodRange(ReportPeriod.monthly, now);
     final categories = Calc.categoryBreakdown(data, monthStart, monthEnd);
     final merchants = Calc.merchantBreakdown(data, monthStart, monthEnd);
-    final trend = Calc.balanceTrend(data, now);
+    final trend = data.transactions.isEmpty
+        ? const <int>[]
+        : Calc.balanceTrend(data, now);
 
     // Comparable month-over-month: same elapsed days last month.
     final lastMonthStart = DateTime(now.year, now.month - 1);
@@ -116,255 +239,175 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
       lastMonthComparableEnd,
     );
     final monthDelta = thisMonthSpent - lastMonthSpent;
+    final donutColors = DonutChart.palette(context);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Insights')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg,
-          AppSpacing.sm,
-          AppSpacing.lg,
-          120,
-        ),
-        children: [
-          // AI assistant -------------------------------------------------
-          const SectionHeader(title: 'AI assistant'),
-          SectionCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Ask about your recorded money. Answers are calculated '
-                  'on this device from your entries, with the figures '
-                  'shown — nothing is invented.',
-                  style: context.text.bodySmall,
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.sm,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Category breakdown ------------------------------------------
+        const SectionHeader(title: 'Spending by category (this month)'),
+        SectionCard(
+          child: categories.isEmpty
+              ? const EmptyState(
+                  compact: true,
+                  icon: Icons.donut_large_outlined,
+                  title: 'No spending this month',
+                  message: 'Category shares appear once expenses are recorded.',
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final question
-                        in LocalAiAssistantService.suggestedQuestions)
-                      ActionChip(
-                        label: Text(question),
-                        onPressed: () {
-                          setState(() => _quickAddMode = false);
-                          _ask(question);
-                        },
-                      ),
-                  ],
-                ),
-                if (_chat.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.lg),
-                  for (final (isUser, text, answer) in _chat)
-                    _ChatBubble(isUser: isUser, text: text, answer: answer),
-                ],
-                const SizedBox(height: AppSpacing.md),
-                SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(value: false, label: Text('Ask AI')),
-                    ButtonSegment(value: true, label: Text('Quick add')),
-                  ],
-                  selected: {_quickAddMode},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (selection) =>
-                      setState(() => _quickAddMode = selection.first),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Row(
-                  children: [
+                    DonutChart(slices: categories.take(7).toList()),
+                    const SizedBox(width: AppSpacing.lg),
                     Expanded(
-                      child: TextField(
-                        controller: _questionController,
-                        textInputAction: TextInputAction.send,
-                        onSubmitted: _ask,
-                        decoration: InputDecoration(
-                          hintText: _quickAddMode
-                              ? 'e.g. spent 1200 on groceries'
-                              : 'Ask where your money went…',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    IconButton.filled(
-                      onPressed: () => _ask(_questionController.text),
-                      icon: const Icon(Icons.arrow_upward),
-                      tooltip: 'Send',
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.xl),
-
-          // Category breakdown ------------------------------------------
-          const SectionHeader(title: 'Spending by category (this month)'),
-          SectionCard(
-            child: categories.isEmpty
-                ? const EmptyState(
-                    icon: Icons.donut_large_outlined,
-                    title: 'No spending this month',
-                    message:
-                        'Category shares appear once expenses are recorded.',
-                  )
-                : Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      DonutChart(slices: categories.take(7).toList()),
-                      const SizedBox(width: AppSpacing.lg),
-                      Expanded(
-                        child: Column(
-                          children: [
-                            for (var i = 0; i < categories.take(7).length; i++)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 3,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 10,
-                                      height: 10,
-                                      decoration: BoxDecoration(
-                                        color:
-                                            DonutChart.palette(context)[i %
-                                                DonutChart.palette(context)
-                                                    .length],
-                                        borderRadius: BorderRadius.circular(3),
-                                      ),
-                                    ),
-                                    const SizedBox(width: AppSpacing.sm),
-                                    Expanded(
-                                      child: Text(
-                                        categories[i].$1,
-                                        style: context.text.bodyMedium,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    MoneyText(
-                                      categories[i].$2,
-                                      currencyCode: currency,
-                                      style: context.text.bodyMedium,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-          ),
-          const SizedBox(height: AppSpacing.xl),
-
-          // Month over month + trend ------------------------------------
-          const SectionHeader(title: 'Month over month'),
-          SectionCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DetailRow(
-                  label: 'Spent so far this month',
-                  value: Money.format(thisMonthSpent, currency),
-                ),
-                DetailRow(
-                  label: 'Same period last month',
-                  value: Money.format(lastMonthSpent, currency),
-                ),
-                DetailRow(
-                  label: 'Difference',
-                  value: Money.format(monthDelta, currency, showSign: true),
-                  emphasize: true,
-                ),
-                Text(
-                  monthDelta > 0
-                      ? 'Spending is higher than the same point last month.'
-                      : monthDelta < 0
-                      ? 'Spending is lower than the same point last month.'
-                      : 'Spending matches the same point last month.',
-                  style: context.text.bodySmall,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.xl),
-          const SectionHeader(title: 'Balance trend (30 days)'),
-          SectionCard(
-            child: data.transactions.isEmpty
-                ? const EmptyState(
-                    icon: Icons.show_chart_outlined,
-                    title: 'No balance history yet',
-                    message:
-                        'The trend is reconstructed from your recorded '
-                        'transactions.',
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      TrendLine(points: trend),
-                      const SizedBox(height: AppSpacing.sm),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      child: Column(
                         children: [
-                          Text(
-                            Money.compact(trend.first, currency),
-                            style: context.text.bodySmall,
-                          ),
-                          Text(
-                            Money.compact(trend.last, currency),
-                            style: context.text.bodySmall,
-                          ),
+                          for (var i = 0; i < categories.take(7).length; i++)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 3),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 10,
+                                    height: 10,
+                                    decoration: BoxDecoration(
+                                      color:
+                                          donutColors[i % donutColors.length],
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  Expanded(
+                                    child: Text(
+                                      categories[i].$1,
+                                      style: context.text.bodyMedium,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  MoneyText(
+                                    categories[i].$2,
+                                    currencyCode: currency,
+                                    style: context.text.bodyMedium,
+                                  ),
+                                ],
+                              ),
+                            ),
                         ],
                       ),
-                    ],
-                  ),
-          ),
-          const SizedBox(height: AppSpacing.xl),
+                    ),
+                  ],
+                ),
+        ),
+        const SizedBox(height: AppSpacing.xl),
 
-          // Merchants + budget performance ------------------------------
-          const SectionHeader(title: 'Top merchants (this month)'),
-          SectionCard(
-            child: merchants.isEmpty
-                ? const EmptyState(
-                    icon: Icons.storefront_outlined,
-                    title: 'No merchant spending yet',
-                    message: 'Your largest merchants will be listed here.',
-                  )
-                : Column(
-                    children: [
-                      for (final (name, amount) in merchants.take(5))
-                        DetailRow(
-                          label: name,
-                          value: Money.format(amount, currency),
-                        ),
-                    ],
-                  ),
+        // Month over month + trend ------------------------------------
+        const SectionHeader(title: 'Month over month'),
+        SectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DetailRow(
+                label: 'Spent so far this month',
+                value: Money.format(thisMonthSpent, currency),
+              ),
+              DetailRow(
+                label: 'Same period last month',
+                value: Money.format(lastMonthSpent, currency),
+              ),
+              DetailRow(
+                label: 'Difference',
+                value: Money.format(monthDelta, currency, showSign: true),
+                emphasize: true,
+              ),
+              Text(
+                monthDelta > 0
+                    ? 'Spending is higher than the same point last month.'
+                    : monthDelta < 0
+                    ? 'Spending is lower than the same point last month.'
+                    : 'Spending matches the same point last month.',
+                style: context.text.bodySmall,
+              ),
+            ],
           ),
-          const SizedBox(height: AppSpacing.xl),
-          const SectionHeader(title: 'Budget performance'),
-          SectionCard(
-            child: data.budgets.isEmpty
-                ? const EmptyState(
-                    icon: Icons.pie_chart_outline,
-                    title: 'No budgets yet',
-                    message: 'Create a budget in Plan to track performance.',
-                  )
-                : Column(
-                    children: [
-                      for (final budget in data.budgets)
-                        DetailRow(
-                          label: budget.title,
-                          value:
-                              '${Money.format(Calc.budgetSpent(data, budget, now), currency)}'
-                              ' of ${Money.format(Calc.effectiveBudget(data, budget, now), currency)}',
+        ),
+        const SizedBox(height: AppSpacing.xl),
+        const SectionHeader(title: 'Balance trend (30 days)'),
+        SectionCard(
+          child: data.transactions.isEmpty
+              ? const EmptyState(
+                  compact: true,
+                  icon: Icons.show_chart_outlined,
+                  title: 'No balance history yet',
+                  message:
+                      'The trend is reconstructed from your recorded '
+                      'transactions.',
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TrendLine(points: trend),
+                    const SizedBox(height: AppSpacing.sm),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          Money.compact(trend.first, currency),
+                          style: context.text.bodySmall,
                         ),
-                    ],
-                  ),
-          ),
-        ],
-      ),
+                        Text(
+                          Money.compact(trend.last, currency),
+                          style: context.text.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+        ),
+        const SizedBox(height: AppSpacing.xl),
+
+        // Merchants + budget performance ------------------------------
+        const SectionHeader(title: 'Top merchants (this month)'),
+        SectionCard(
+          child: merchants.isEmpty
+              ? const EmptyState(
+                  compact: true,
+                  icon: Icons.storefront_outlined,
+                  title: 'No merchant spending yet',
+                  message: 'Your largest merchants will be listed here.',
+                )
+              : Column(
+                  children: [
+                    for (final (name, amount) in merchants.take(5))
+                      DetailRow(
+                        label: name,
+                        value: Money.format(amount, currency),
+                      ),
+                  ],
+                ),
+        ),
+        const SizedBox(height: AppSpacing.xl),
+        const SectionHeader(title: 'Budget performance'),
+        SectionCard(
+          child: data.budgets.isEmpty
+              ? const EmptyState(
+                  compact: true,
+                  icon: Icons.pie_chart_outline,
+                  title: 'No budgets yet',
+                  message: 'Create a budget in Plan to track performance.',
+                )
+              : Column(
+                  children: [
+                    for (final budget in data.budgets)
+                      DetailRow(
+                        label: budget.title,
+                        value:
+                            '${Money.format(Calc.budgetSpent(data, budget, now), currency)}'
+                            ' of ${Money.format(Calc.effectiveBudget(data, budget, now), currency)}',
+                      ),
+                  ],
+                ),
+        ),
+      ],
     );
   }
 }
@@ -401,7 +444,7 @@ class _ChatBubble extends StatelessWidget {
             ),
             decoration: BoxDecoration(
               color: bubbleColor,
-              borderRadius: BorderRadius.circular(AppRadius.lg),
+              borderRadius: BorderRadius.circular(AppRadius.md),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

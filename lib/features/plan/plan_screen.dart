@@ -13,7 +13,21 @@ class PlanScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final data = ref.watch(appDataProvider);
+    // Watch only what Plan renders (see HomeScreen for rationale).
+    ref.watch(
+      appDataProvider.select(
+        (d) => (
+          d.transactions,
+          d.accounts,
+          d.budgets,
+          d.goals,
+          d.bills,
+          d.settings.currencyCode,
+          d.settings.startingBalanceMinor,
+        ),
+      ),
+    );
+    final data = ref.read(appDataProvider);
     final now = DateTime.now();
     final currency = data.settings.currencyCode;
     final estimate = Calc.cashFlowEstimate(data, now);
@@ -30,7 +44,7 @@ class PlanScreen extends ConsumerWidget {
           AppSpacing.lg,
           AppSpacing.sm,
           AppSpacing.lg,
-          120,
+          AppSpacing.fabClearance,
         ),
         children: [
           // Budgets ------------------------------------------------------
@@ -42,6 +56,7 @@ class PlanScreen extends ConsumerWidget {
           if (data.budgets.isEmpty)
             const SectionCard(
               child: EmptyState(
+                compact: true,
                 icon: Icons.pie_chart_outline,
                 title: 'No budgets yet',
                 message:
@@ -81,6 +96,7 @@ class PlanScreen extends ConsumerWidget {
           if (activeGoals.isEmpty)
             const SectionCard(
               child: EmptyState(
+                compact: true,
                 icon: Icons.flag_outlined,
                 title: 'No savings goals yet',
                 message:
@@ -119,6 +135,7 @@ class PlanScreen extends ConsumerWidget {
           if (sortedBills.isEmpty)
             const SectionCard(
               child: EmptyState(
+                compact: true,
                 icon: Icons.event_repeat_outlined,
                 title: 'No bills tracked yet',
                 message:
@@ -193,10 +210,10 @@ class PlanScreen extends ConsumerWidget {
                   const SizedBox(height: AppSpacing.sm),
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.warning_amber_outlined,
                         size: 18,
-                        color: AppColors.warning,
+                        color: context.warningColor,
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
@@ -654,7 +671,7 @@ class _BudgetRow extends StatelessWidget {
               value: progress,
               minHeight: 6,
               backgroundColor: context.borderColor,
-              color: remaining < 0 ? AppColors.negative : context.accent,
+              color: remaining < 0 ? context.negativeColor : context.accent,
             ),
           ),
           const SizedBox(height: AppSpacing.xs),

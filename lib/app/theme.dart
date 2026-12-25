@@ -26,10 +26,17 @@ abstract final class AppColors {
   static const darkAccent = Color(0xFF8BCEB8);
   static const darkBorder = Color(0x1FFFFFFF); // white at ~12% opacity
 
-  // Semantic (both themes, used only for genuine financial states)
+  // Semantic (used only for genuine financial states). Each has a
+  // dark-appearance variant: the light values fail contrast on dark
+  // surfaces (e.g. negative is 2.70:1 on the dark surface), so dark
+  // mode is tuned per pair, not mechanically reversed. Ratios are
+  // recorded in docs/DESIGN_AUDIT.md.
   static const positive = Color(0xFF2E7D5B);
+  static const positiveDark = Color(0xFF7BD3A8);
   static const warning = Color(0xFFB7791F);
+  static const warningDark = Color(0xFFE8C476);
   static const negative = Color(0xFFB3261E);
+  static const negativeDark = Color(0xFFF2B8B5);
 }
 
 abstract final class AppSpacing {
@@ -39,6 +46,11 @@ abstract final class AppSpacing {
   static const double lg = 16;
   static const double xl = 24;
   static const double xxl = 32;
+
+  /// Bottom scroll padding for tab screens so the last row can always
+  /// scroll clear of the bottom-right FAB (56dp + 16dp margin) and the
+  /// navigation bar, with breathing room to spare.
+  static const double fabClearance = 104;
 }
 
 abstract final class AppRadius {
@@ -47,6 +59,11 @@ abstract final class AppRadius {
   static const double lg = 18;
   static const double xl = 24;
 }
+
+/// Cached theme instances. Building [ThemeData] (text theme, component
+/// themes) on every rebuild is wasted work; these are built once.
+final ThemeData appLightTheme = buildAppTheme(Brightness.light);
+final ThemeData appDarkTheme = buildAppTheme(Brightness.dark);
 
 ThemeData buildAppTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
@@ -109,19 +126,23 @@ ThemeData buildAppTheme(Brightness brightness) {
     ),
     bodyLarge: TextStyle(fontSize: 16, color: primary),
     bodyMedium: TextStyle(fontSize: 14, color: primary),
-    bodySmall: TextStyle(fontSize: 12.5, color: secondary),
+    // Secondary text is 4.29:1 on white in the light palette (just
+    // under WCAG AA 4.5:1 for small text), so small secondary styles
+    // sit a step larger than a typical 12sp caption. See
+    // docs/DESIGN_AUDIT.md.
+    bodySmall: TextStyle(fontSize: 13, height: 1.35, color: secondary),
     labelLarge: TextStyle(
       fontSize: 15,
       fontWeight: FontWeight.w600,
       color: primary,
     ),
     labelMedium: TextStyle(
-      fontSize: 12.5,
-      fontWeight: FontWeight.w500,
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
       color: secondary,
     ),
     labelSmall: TextStyle(
-      fontSize: 11.5,
+      fontSize: 12,
       fontWeight: FontWeight.w500,
       color: secondary,
     ),
@@ -173,7 +194,13 @@ ThemeData buildAppTheme(Brightness brightness) {
       ),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(foregroundColor: accent),
+      style: TextButton.styleFrom(
+        foregroundColor: accent,
+        // 48dp minimum touch target for every text action.
+        minimumSize: const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+        textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+      ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -199,7 +226,7 @@ ThemeData buildAppTheme(Brightness brightness) {
     ),
     chipTheme: ChipThemeData(
       backgroundColor: elevated,
-      selectedColor: accent.withValues(alpha: dark ? 0.22 : 0.14),
+      selectedColor: accent.withValues(alpha: dark ? 0.28 : 0.18),
       side: BorderSide(color: border),
       labelStyle: TextStyle(color: primary, fontSize: 13),
       shape: RoundedRectangleBorder(
@@ -209,11 +236,20 @@ ThemeData buildAppTheme(Brightness brightness) {
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: SegmentedButton.styleFrom(
         backgroundColor: elevated,
-        selectedBackgroundColor: accent.withValues(alpha: dark ? 0.22 : 0.14),
-        foregroundColor: secondary,
+        selectedBackgroundColor: accent.withValues(alpha: dark ? 0.28 : 0.18),
+        // Unselected labels use muted primary text rather than the
+        // secondary token, which is too light at this size in the
+        // light palette; selection still reads via tint + weight.
+        foregroundColor: primary.withValues(alpha: dark ? 0.75 : 0.72),
         selectedForegroundColor: primary,
         side: BorderSide(color: border),
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+        // Concentric with the 18dp card radius around it (a pill
+        // inside a card reads pinched).
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+        ),
+        minimumSize: const Size(0, 48),
+        textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
       ),
     ),
     switchTheme: SwitchThemeData(
@@ -265,4 +301,11 @@ extension AppThemeX on BuildContext {
   Color get secondaryText => scheme.onSurfaceVariant;
   Color get borderColor => scheme.outline;
   Color get accent => scheme.primary;
+
+  /// Semantic colors resolved for the current appearance.
+  Color get positiveColor =>
+      isDark ? AppColors.positiveDark : AppColors.positive;
+  Color get warningColor => isDark ? AppColors.warningDark : AppColors.warning;
+  Color get negativeColor =>
+      isDark ? AppColors.negativeDark : AppColors.negative;
 }

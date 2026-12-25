@@ -303,22 +303,37 @@ abstract final class Calc {
         .map((a) => a.id)
         .toSet();
     final today = DateTime(now.year, now.month, now.day);
+    // Single sorted pass: each posted transaction contributes a dated
+    // delta, accumulated as the day boundary advances. (This used to
+    // rescan every transaction for every day — 30 passes per build.)
+    var balance = data.settings.startingBalanceMinor;
+    for (final account in data.accounts) {
+      if (account.includedInOverview) balance += account.openingBalanceMinor;
+    }
+    final deltas = <(DateTime, int)>[];
+    for (final t in data.transactions) {
+      if (!_posted(t)) continue;
+      var delta = 0;
+      if (includedIds.contains(t.accountId)) delta += t.signedMinor;
+      // A transfer into an included account adds the amount there;
+      // combined with the signed (negative) delta on the source this
+      // nets to zero for transfers between included accounts, so the
+      // trend's last point always matches the total balance.
+      if (t.type == TxType.transfer &&
+          t.toAccountId != null &&
+          includedIds.contains(t.toAccountId)) {
+        delta += t.amountMinor;
+      }
+      if (delta != 0) deltas.add((t.date, delta));
+    }
+    deltas.sort((a, b) => a.$1.compareTo(b.$1));
     final points = <int>[];
+    var next = 0;
     for (var i = days - 1; i >= 0; i--) {
       final dayEnd = today.subtract(Duration(days: i - 1));
-      var balance = data.settings.startingBalanceMinor;
-      for (final account in data.accounts.where((a) => a.includedInOverview)) {
-        balance += account.openingBalanceMinor;
-      }
-      for (final t in data.transactions.where(_posted)) {
-        if (!t.date.isBefore(dayEnd)) continue;
-        if (includedIds.contains(t.accountId)) balance += t.signedMinor;
-        if (t.type == TxType.transfer &&
-            t.toAccountId != null &&
-            includedIds.contains(t.toAccountId) &&
-            !includedIds.contains(t.accountId)) {
-          balance += t.amountMinor;
-        }
+      while (next < deltas.length && deltas[next].$1.isBefore(dayEnd)) {
+        balance += deltas[next].$2;
+        next++;
       }
       points.add(balance);
     }

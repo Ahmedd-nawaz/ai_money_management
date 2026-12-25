@@ -132,6 +132,18 @@ void main() {
       expect(Calc.accountBalance(data, cash), 1000000);
     });
 
+    test('balance trend ends at the total balance', () {
+      final points = Calc.balanceTrend(scenario(), now);
+      expect(points, hasLength(30));
+      // Before the 10 Dec transactions: starting 1,000.00 + Bank
+      // opening 5,000.00 (Cash 0, excluded Card ignored).
+      expect(points.first, 600000);
+      // Last point must equal the hand-computed total balance,
+      // including the internal Bank->Cash transfer netting to zero.
+      expect(points.last, 8500000);
+      expect(points.last, Calc.totalBalance(scenario()));
+    });
+
     test('pending transactions do not affect balance', () {
       final data = scenario();
       final withoutPending = data.copyWith(

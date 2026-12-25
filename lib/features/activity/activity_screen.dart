@@ -53,7 +53,12 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final data = ref.watch(appDataProvider);
+    // Only transactions + currency affect this screen; unrelated
+    // settings changes must not rebuild the (potentially long) list.
+    ref.watch(
+      appDataProvider.select((d) => (d.transactions, d.settings.currencyCode)),
+    );
+    final data = ref.read(appDataProvider);
     final currency = data.settings.currencyCode;
     final now = DateTime.now();
     final filtered = data.transactions.where(_matches).toList()
@@ -121,89 +126,119 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                         ? () => showAddTransactionSheet(context)
                         : null,
                   )
-                : ListView(
-                    padding: const EdgeInsets.only(bottom: 120),
-                    children: [
-                      for (final day in days) ...[
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                            AppSpacing.lg,
-                            AppSpacing.lg,
-                            AppSpacing.lg,
-                            AppSpacing.sm,
+                : ListView.builder(
+                    // Lazy: day groups below the fold are not built
+                    // until scrolled to. Bottom padding lets the last
+                    // row scroll clear of the FAB + navigation bar.
+                    padding: const EdgeInsets.only(
+                      bottom: AppSpacing.fabClearance,
+                    ),
+                    itemCount: days.length,
+                    itemBuilder: (context, index) {
+                      final day = days[index];
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              AppSpacing.lg,
+                              AppSpacing.lg,
+                              AppSpacing.lg,
+                              AppSpacing.sm,
+                            ),
+                            child: Text(
+                              formatDayLabel(day, now),
+                              // Primary text: this label sits on the app
+                              // background, where the secondary token
+                              // is only 3.97:1 in the light palette.
+                              style: context.text.labelMedium?.copyWith(
+                                color: context.scheme.onSurface,
+                              ),
+                            ),
                           ),
-                          child: Text(
-                            formatDayLabel(day, now),
-                            style: context.text.labelMedium,
-                          ),
-                        ),
-                        SectionCard(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: AppSpacing.xs,
-                          ),
-                          child: Column(
-                            children: [
-                              for (var i = 0; i < groups[day]!.length; i++) ...[
-                                if (i > 0)
-                                  const Divider(
-                                    height: 1,
-                                    indent: 68,
-                                    endIndent: AppSpacing.lg,
-                                  ),
-                                Dismissible(
-                                  key: ValueKey(groups[day]![i].id),
-                                  direction: DismissDirection.endToStart,
-                                  background: Container(
-                                    alignment: Alignment.centerRight,
-                                    padding: const EdgeInsets.only(
-                                      right: AppSpacing.lg,
-                                    ),
-                                    color: AppColors.negative.withValues(
-                                      alpha: 0.12,
-                                    ),
-                                    child: const Icon(
-                                      Icons.delete_outline,
-                                      color: AppColors.negative,
-                                    ),
-                                  ),
-                                  onDismissed: (_) {
-                                    final deleted = groups[day]![i];
-                                    ref
-                                        .read(appDataProvider.notifier)
-                                        .deleteTransaction(deleted.id);
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: const Text(
-                                          'Transaction deleted',
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.lg,
+                            ),
+                            child: SectionCard(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: AppSpacing.xs,
+                              ),
+                              child: Column(
+                                children: [
+                                  for (
+                                    var i = 0;
+                                    i < groups[day]!.length;
+                                    i++
+                                  ) ...[
+                                    if (i > 0)
+                                      const Divider(
+                                        height: 1,
+                                        indent: 68,
+                                        endIndent: AppSpacing.lg,
+                                      ),
+                                    Dismissible(
+                                      key: ValueKey(groups[day]![i].id),
+                                      direction: DismissDirection.endToStart,
+                                      background: Container(
+                                        alignment: Alignment.centerRight,
+                                        padding: const EdgeInsets.only(
+                                          right: AppSpacing.lg,
                                         ),
-                                        action: SnackBarAction(
-                                          label: 'Undo',
-                                          onPressed: () => ref
-                                              .read(appDataProvider.notifier)
-                                              .addTransaction(deleted),
+                                        color: context.negativeColor.withValues(
+                                          alpha: 0.12,
+                                        ),
+                                        child: Icon(
+                                          Icons.delete_outline,
+                                          color: context.negativeColor,
                                         ),
                                       ),
-                                    );
-                                  },
-                                  child: TransactionTile(
-                                    transaction: groups[day]![i],
-                                    currencyCode: currency,
-                                    onTap: () => Navigator.of(context).push(
-                                      MaterialPageRoute(
-                                        builder: (_) => TransactionDetailScreen(
-                                          transactionId: groups[day]![i].id,
+                                      onDismissed: (_) {
+                                        final deleted = groups[day]![i];
+                                        ref
+                                            .read(appDataProvider.notifier)
+                                            .deleteTransaction(deleted.id);
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          SnackBar(
+                                            content: const Text(
+                                              'Transaction deleted',
+                                            ),
+                                            action: SnackBarAction(
+                                              label: 'Undo',
+                                              onPressed: () => ref
+                                                  .read(
+                                                    appDataProvider.notifier,
+                                                  )
+                                                  .addTransaction(deleted),
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                      child: TransactionTile(
+                                        transaction: groups[day]![i],
+                                        currencyCode: currency,
+                                        onTap: () => Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                TransactionDetailScreen(
+                                                  transactionId:
+                                                      groups[day]![i].id,
+                                                ),
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                ),
-                              ],
-                            ],
+                                  ],
+                                ],
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                      ],
-                    ],
+                          const SizedBox(height: AppSpacing.sm),
+                        ],
+                      );
+                    },
                   ),
           ),
         ],

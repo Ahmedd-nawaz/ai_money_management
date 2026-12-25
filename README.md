@@ -54,9 +54,8 @@ Cloudflare, RevenueCat) will be wired in later phases.
 
 ## Prerequisites
 
-- Flutter SDK (stable). This project was created and verified with
-  Flutter 3.50.4 / Dart 3.14.4; use a current stable SDK
-  (`flutter upgrade` if `flutter pub get` complains about SDK versions).
+- Flutter SDK 3.50.x (Dart 3.14.x). This project is verified with
+  Flutter 3.50.4 / Dart 3.14.4.
 - VS Code with the **Flutter** and **Dart** extensions
   (recommendations are in `.vscode/extensions.json`).
 - An Android emulator/device, or Xcode + iOS simulator on macOS.
@@ -83,6 +82,22 @@ Check your setup with `flutter doctor`.
    flutter analyze
    flutter test
    ```
+
+## Performance testing
+
+Debug builds (`flutter run`, `assembleDebug`) are inherently slow and
+janky — JIT compilation, assertions, and debug instrumentation are all
+active, so scrolling and animations will not feel like the real app.
+Judge smoothness only in profile or release mode:
+
+```bash
+flutter run --profile        # on a real device, near-release speed
+flutter build apk --release  # installable release build
+```
+
+See `docs/DESIGN_AUDIT.md` for the 2026-12-25 design/performance
+audit (bottom-right FAB, hierarchy, contrast measurements, rebuild
+and persistence fixes).
 
 ## Project structure
 
@@ -114,8 +129,9 @@ docs/
 ```
 
 Dependencies are intentionally minimal: `flutter_riverpod` (state),
-`shared_preferences` (local persistence), `intl` (formatting).
-Charts are custom-painted; there is no chart package.
+`shared_preferences` (local persistence), `intl` (formatting),
+`material_ui` (Material components). Charts are custom-painted;
+there is no chart package.
 
 ## Design system
 
@@ -131,8 +147,9 @@ Premium Apple-inspired fintech, original identity:
   for money; System/Light/Dark appearance in Profile (persisted).
 - Bottom navigation has **exactly five** destinations — Home,
   Activity, Plan, Insights, Profile. The **+** Add Transaction button
-  is a separate centered circular FAB overlapping the tab bar, not a
-  navigation item.
+  is a separate circular FAB in the bottom-right corner just above
+  the tab bar (moved from center on 2026-12-25 so it never covers
+  Plan), not a navigation item.
 
 ## App identity (change before store release)
 

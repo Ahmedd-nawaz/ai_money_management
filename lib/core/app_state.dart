@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,15 +37,39 @@ final appDataProvider = NotifierProvider<AppDataController, AppData>(
 );
 
 class AppDataController extends Notifier<AppData> {
+  Timer? _saveTimer;
+  AppData? _pendingSave;
+  SharedPreferences? _prefs;
+
   @override
-  AppData build() => ref.read(initialDataProvider);
+  AppData build() {
+    _prefs = ref.read(sharedPreferencesProvider);
+    // Flush any debounced save if the provider is torn down.
+    ref.onDispose(_flushSave);
+    return ref.read(initialDataProvider);
+  }
 
   void _update(AppData next) {
     state = next;
-    final prefs = ref.read(sharedPreferencesProvider);
-    if (prefs != null) {
+    // Debounced persistence: encoding the whole document to JSON and
+    // writing it on every change (switch toggles, category fixes,
+    // quick-add + undo) is wasted work. Rapid changes coalesce into
+    // one write 300ms after the last change; the in-memory state is
+    // always the truth while the app runs.
+    _pendingSave = next;
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 300), _flushSave);
+  }
+
+  void _flushSave() {
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    final pending = _pendingSave;
+    _pendingSave = null;
+    final prefs = _prefs;
+    if (pending != null && prefs != null) {
       // Fire-and-forget local save; the in-memory state is the truth.
-      LocalStore.save(prefs, next);
+      LocalStore.save(prefs, pending);
     }
   }
 

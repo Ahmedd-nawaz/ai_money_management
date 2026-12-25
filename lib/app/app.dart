@@ -28,8 +28,8 @@ class MoneyApp extends ConsumerWidget {
     return MaterialApp(
       title: AppConfig.appName,
       debugShowCheckedModeBanner: false,
-      theme: buildAppTheme(Brightness.light),
-      darkTheme: buildAppTheme(Brightness.dark),
+      theme: appLightTheme,
+      darkTheme: appDarkTheme,
       themeMode: themeMode,
       home: const _Root(),
     );
@@ -64,8 +64,10 @@ class _RootState extends ConsumerState<_Root> {
 ///
 /// Bottom navigation has EXACTLY five destinations: Home, Activity,
 /// Plan, Insights, Profile. The Add Transaction button is NOT a
-/// navigation item — it is a separate centered floating action button
-/// overlapping the tab bar's top edge.
+/// navigation item — it is a separate circular floating action button
+/// in the bottom-right corner, just above the navigation bar, so it
+/// never covers a destination (the earlier centered placement hid
+/// Plan; Ahmed asked for bottom-right on 2026-12-25).
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
@@ -76,60 +78,95 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int _index = 0;
 
-  void _openTab(int index) => setState(() => _index = index);
+  /// Tabs are built lazily on first visit, then kept alive in an
+  /// [IndexedStack] so scroll position and in-progress state (search
+  /// text, AI chat, selected report period) survive tab switches and
+  /// switching back is instant instead of a full rebuild. Unvisited
+  /// tabs cost nothing at startup. [TickerMode] pauses animations in
+  /// hidden tabs.
+  final Set<int> _visited = {0};
+
+  void _openTab(int index) => setState(() {
+    _index = index;
+    _visited.add(index);
+  });
+
+  Widget _screen(int index) => switch (index) {
+    0 => HomeScreen(onOpenTab: _openTab),
+    1 => const ActivityScreen(),
+    2 => const PlanScreen(),
+    3 => const InsightsScreen(),
+    _ => const ProfileScreen(),
+  };
 
   @override
   Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final screens = <Widget>[
-      HomeScreen(onOpenTab: _openTab),
-      const ActivityScreen(),
-      const PlanScreen(),
-      const InsightsScreen(),
-      const ProfileScreen(),
-    ];
-
     return Scaffold(
-      body: AnimatedSwitcher(
-        duration: reduceMotion
-            ? Duration.zero
-            : const Duration(milliseconds: 220),
-        switchInCurve: Curves.easeOut,
-        switchOutCurve: Curves.easeIn,
-        child: KeyedSubtree(key: ValueKey(_index), child: screens[_index]),
+      body: IndexedStack(
+        index: _index,
+        children: [
+          for (var i = 0; i < 5; i++)
+            if (_visited.contains(i))
+              TickerMode(enabled: i == _index, child: _screen(i))
+            else
+              const SizedBox.shrink(),
+        ],
       ),
       floatingActionButton: _AddFab(
         onPressed: () => showAddTransactionSheet(context),
       ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+      // Standard end-float placement: bottom-right, above the bar.
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       bottomNavigationBar: _BottomNav(index: _index, onChanged: _openTab),
     );
   }
 }
 
-/// Separate centered circular FAB (not a navigation destination).
-class _AddFab extends StatelessWidget {
+/// Separate bottom-right circular FAB (not a navigation destination).
+/// The one solid-accent element on screen: the primary action.
+class _AddFab extends StatefulWidget {
   const _AddFab({required this.onPressed});
 
   final VoidCallback onPressed;
 
   @override
+  State<_AddFab> createState() => _AddFabState();
+}
+
+class _AddFabState extends State<_AddFab> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed != value) setState(() => _pressed = value);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Semantics(
       button: true,
       label: 'Add transaction',
-      child: Material(
-        color: context.accent,
-        shape: const CircleBorder(),
-        elevation: 3,
-        shadowColor: Colors.black.withValues(alpha: 0.25),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onPressed,
-          child: SizedBox(
-            width: 56,
-            height: 56,
-            child: Icon(Icons.add, size: 28, color: context.scheme.onPrimary),
+      child: AnimatedScale(
+        scale: _pressed && !reduceMotion ? 0.96 : 1,
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOut,
+        child: Material(
+          key: const ValueKey('add_transaction_fab'),
+          color: context.accent,
+          shape: const CircleBorder(),
+          elevation: 2,
+          shadowColor: Colors.black.withValues(alpha: 0.22),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: widget.onPressed,
+            onTapDown: (_) => _setPressed(true),
+            onTapUp: (_) => _setPressed(false),
+            onTapCancel: () => _setPressed(false),
+            child: SizedBox(
+              width: 56,
+              height: 56,
+              child: Icon(Icons.add, size: 28, color: context.scheme.onPrimary),
+            ),
           ),
         ),
       ),
@@ -138,8 +175,13 @@ class _AddFab extends StatelessWidget {
 }
 
 class _NavDestination {
-  const _NavDestination(this.icon, this.label);
+  const _NavDestination(this.icon, this.selectedIcon, this.label);
   final IconData icon;
+
+  /// Filled variant of the same glyph marks the active destination
+  /// (outline is the default state), alongside accent color, label
+  /// weight, and the dot — never color alone.
+  final IconData selectedIcon;
   final String label;
 }
 
@@ -149,12 +191,14 @@ class _BottomNav extends StatelessWidget {
   final int index;
   final ValueChanged<int> onChanged;
 
+  // One outline family with similar visual weight (the previous
+  // notebook/sparkle-chart glyphs read as a different set).
   static const List<_NavDestination> _destinations = [
-    _NavDestination(Icons.home_outlined, 'Home'),
-    _NavDestination(Icons.receipt_long_outlined, 'Activity'),
-    _NavDestination(Icons.pie_chart_outline, 'Plan'),
-    _NavDestination(Icons.insights_outlined, 'Insights'),
-    _NavDestination(Icons.person_outline, 'Profile'),
+    _NavDestination(Icons.home_outlined, Icons.home, 'Home'),
+    _NavDestination(Icons.list_alt_outlined, Icons.list_alt, 'Activity'),
+    _NavDestination(Icons.track_changes_outlined, Icons.track_changes, 'Plan'),
+    _NavDestination(Icons.bar_chart_outlined, Icons.bar_chart, 'Insights'),
+    _NavDestination(Icons.person_outline, Icons.person, 'Profile'),
   ];
 
   @override
@@ -213,12 +257,16 @@ class _NavItem extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(destination.icon, size: 23, color: color),
+            Icon(
+              selected ? destination.selectedIcon : destination.icon,
+              size: 23,
+              color: color,
+            ),
             const SizedBox(height: 3),
             Text(
               destination.label,
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                 color: color,
               ),

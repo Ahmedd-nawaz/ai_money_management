@@ -8,7 +8,21 @@ import '../app/theme.dart';
 /// Every chart is paired with labels and a text summary by its caller,
 /// so the information is never locked inside the drawing.
 
-/// Grouped income (accent) vs spending (neutral) bars.
+/// Element-wise list equality for painter inputs. Callers rebuild the
+/// bucket/slice/point lists on every build, so identity comparison in
+/// `shouldRepaint` would repaint on every frame; comparing contents
+/// (and the theme colors) repaints only when something truly changed.
+bool _listEquals<T>(List<T> a, List<T> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+/// Grouped income (positive token — money in) vs spending (neutral)
+/// bars. The accent is reserved for interactive/selected states.
 /// [buckets] entries are (label, incomeMinor, spentMinor).
 class IncomeExpenseBars extends StatelessWidget {
   const IncomeExpenseBars({
@@ -28,17 +42,19 @@ class IncomeExpenseBars extends StatelessWidget {
     );
     return Semantics(
       label: 'Income versus spending chart with ${buckets.length} periods',
-      child: SizedBox(
-        height: height,
-        child: CustomPaint(
-          size: Size.infinite,
-          painter: _BarsPainter(
-            buckets: buckets,
-            maxValue: maxValue,
-            incomeColor: context.accent,
-            spentColor: context.secondaryText.withValues(alpha: 0.55),
-            labelColor: context.secondaryText,
-            gridColor: context.borderColor,
+      child: RepaintBoundary(
+        child: SizedBox(
+          height: height,
+          child: CustomPaint(
+            size: Size.infinite,
+            painter: _BarsPainter(
+              buckets: buckets,
+              maxValue: maxValue,
+              incomeColor: context.positiveColor,
+              spentColor: context.secondaryText.withValues(alpha: 0.55),
+              labelColor: context.secondaryText,
+              gridColor: context.borderColor,
+            ),
           ),
         ),
       ),
@@ -115,7 +131,12 @@ class _BarsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BarsPainter old) =>
-      old.buckets != buckets || old.maxValue != maxValue;
+      !_listEquals(old.buckets, buckets) ||
+      old.maxValue != maxValue ||
+      old.incomeColor != incomeColor ||
+      old.spentColor != spentColor ||
+      old.labelColor != labelColor ||
+      old.gridColor != gridColor;
 }
 
 /// Donut chart for category shares. [slices] are (label, valueMinor);
@@ -145,14 +166,16 @@ class DonutChart extends StatelessWidget {
     final colors = palette(context);
     return Semantics(
       label: 'Category spending donut chart',
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: CustomPaint(
-          painter: _DonutPainter(
-            slices: slices,
-            colors: colors,
-            trackColor: context.borderColor,
+      child: RepaintBoundary(
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: CustomPaint(
+            painter: _DonutPainter(
+              slices: slices,
+              colors: colors,
+              trackColor: context.borderColor,
+            ),
           ),
         ),
       ),
@@ -206,7 +229,10 @@ class _DonutPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DonutPainter old) => old.slices != slices;
+  bool shouldRepaint(_DonutPainter old) =>
+      !_listEquals(old.slices, slices) ||
+      !_listEquals(old.colors, colors) ||
+      old.trackColor != trackColor;
 }
 
 /// Balance trend line with a soft area fill.
@@ -220,15 +246,17 @@ class TrendLine extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       label: 'Balance trend line chart',
-      child: SizedBox(
-        height: height,
-        child: CustomPaint(
-          size: Size.infinite,
-          painter: _TrendPainter(
-            points: points,
-            lineColor: context.accent,
-            fillColor: context.accent.withValues(alpha: 0.12),
-            gridColor: context.borderColor,
+      child: RepaintBoundary(
+        child: SizedBox(
+          height: height,
+          child: CustomPaint(
+            size: Size.infinite,
+            painter: _TrendPainter(
+              points: points,
+              lineColor: context.accent,
+              fillColor: context.accent.withValues(alpha: 0.12),
+              gridColor: context.borderColor,
+            ),
           ),
         ),
       ),
@@ -299,5 +327,9 @@ class _TrendPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_TrendPainter old) => old.points != points;
+  bool shouldRepaint(_TrendPainter old) =>
+      !_listEquals(old.points, points) ||
+      old.lineColor != lineColor ||
+      old.fillColor != fillColor ||
+      old.gridColor != gridColor;
 }

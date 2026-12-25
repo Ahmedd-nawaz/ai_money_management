@@ -53,7 +53,8 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
     super.dispose();
   }
 
-  void _save(AppData data) {
+  void _save() {
+    final data = ref.read(appDataProvider);
     if (!_formKey.currentState!.validate()) return;
     final amountMinor = Money.parseToMinor(_amountController.text);
     if (amountMinor == null) return;
@@ -93,8 +94,11 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final data = ref.watch(appDataProvider);
-    final currency = data.settings.currencyCode;
+    // Only accounts + currency are rendered here; typing in the form
+    // or unrelated data changes must not rebuild the whole sheet.
+    final (accounts, currency) = ref.watch(
+      appDataProvider.select((d) => (d.accounts, d.settings.currencyCode)),
+    );
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return Padding(
@@ -173,14 +177,13 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                 const SizedBox(height: AppSpacing.md),
               DropdownButtonFormField<String>(
                 initialValue:
-                    _accountId ??
-                    (data.accounts.isEmpty ? null : data.accounts.first.id),
+                    _accountId ?? (accounts.isEmpty ? null : accounts.first.id),
                 decoration: InputDecoration(
                   labelText: _type == TxType.transfer
                       ? 'From account'
                       : 'Account',
                 ),
-                items: data.accounts
+                items: accounts
                     .map(
                       (a) => DropdownMenuItem(value: a.id, child: Text(a.name)),
                     )
@@ -192,7 +195,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                 DropdownButtonFormField<String>(
                   initialValue: _toAccountId,
                   decoration: const InputDecoration(labelText: 'To account'),
-                  items: data.accounts
+                  items: accounts
                       .map(
                         (a) =>
                             DropdownMenuItem(value: a.id, child: Text(a.name)),
@@ -242,7 +245,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
               ),
               const SizedBox(height: AppSpacing.xl),
               FilledButton(
-                onPressed: () => _save(data),
+                onPressed: _save,
                 child: Text('Add ${_type.label.toLowerCase()}'),
               ),
             ],

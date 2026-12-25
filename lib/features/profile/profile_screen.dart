@@ -30,7 +30,7 @@ class ProfileScreen extends ConsumerWidget {
           AppSpacing.lg,
           AppSpacing.sm,
           AppSpacing.lg,
-          120,
+          AppSpacing.fabClearance,
         ),
         children: [
           // Account ------------------------------------------------------
@@ -104,6 +104,7 @@ class ProfileScreen extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
             child: data.accounts.isEmpty
                 ? const EmptyState(
+                    compact: true,
                     icon: Icons.account_balance_wallet_outlined,
                     title: 'No accounts yet',
                     message:
@@ -317,13 +318,13 @@ class ProfileScreen extends ConsumerWidget {
                 ),
                 const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
                 ListTile(
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.delete_outline,
-                    color: AppColors.negative,
+                    color: context.negativeColor,
                   ),
-                  title: const Text(
+                  title: Text(
                     'Delete all my data',
-                    style: TextStyle(color: AppColors.negative),
+                    style: TextStyle(color: context.negativeColor),
                   ),
                   onTap: () async {
                     final confirmed = await showConfirmDialog(
@@ -673,7 +674,7 @@ class ConnectedMethodsScreen extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           OutlinedButton(
             style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.negative,
+              foregroundColor: context.negativeColor,
             ),
             onPressed: () async {
               final confirmed = await showConfirmDialog(

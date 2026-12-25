@@ -37,7 +37,7 @@ class SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
       child: Row(
         children: [
           Expanded(child: Text(title, style: context.text.titleMedium)),
@@ -45,9 +45,10 @@ class SectionHeader extends StatelessWidget {
             TextButton(
               onPressed: onAction,
               style: TextButton.styleFrom(
-                padding: EdgeInsets.zero,
-                minimumSize: const Size(0, 32),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                // Full 48dp touch target (was a 32dp shrink-wrapped
+                // target, below platform guidance).
+                minimumSize: const Size(48, 48),
               ),
               child: Text(actionLabel!),
             ),
@@ -79,7 +80,7 @@ class MoneyText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = style ?? context.text.bodyMedium;
-    final color = colorize && minor > 0 ? AppColors.positive : base?.color;
+    final color = colorize && minor > 0 ? context.positiveColor : base?.color;
     return Text(
       Money.format(minor, currencyCode, showSign: showSign),
       style: base?.copyWith(
@@ -98,6 +99,7 @@ class EmptyState extends StatelessWidget {
     required this.message,
     this.actionLabel,
     this.onAction,
+    this.compact = false,
   });
 
   final IconData icon;
@@ -106,18 +108,24 @@ class EmptyState extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
 
+  /// Compact form for empty states inside a card on a scrolling
+  /// screen, where the full-size version wastes vertical space and
+  /// pushes real content below the fold. The full form remains for
+  /// whole-screen empty states.
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.xl,
-        vertical: AppSpacing.xl,
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? AppSpacing.lg : AppSpacing.xl,
+        vertical: compact ? AppSpacing.lg : AppSpacing.xl,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 36, color: context.secondaryText),
-          const SizedBox(height: AppSpacing.md),
+          Icon(icon, size: compact ? 28 : 36, color: context.secondaryText),
+          SizedBox(height: compact ? AppSpacing.sm : AppSpacing.md),
           Text(
             title,
             style: context.text.titleSmall,
