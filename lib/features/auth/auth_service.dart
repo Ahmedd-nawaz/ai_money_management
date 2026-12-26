@@ -217,8 +217,7 @@ class NotConnectedAuthService implements AuthService {
       const AuthNotConnected('Google sign-in');
 
   @override
-  Future<ProfileDobStatus> profileDobStatus() async =>
-      ProfileDobStatus.unknown;
+  Future<ProfileDobStatus> profileDobStatus() async => ProfileDobStatus.unknown;
 
   @override
   Future<AuthResult> completeDateOfBirth(DateTime dateOfBirth) async =>

@@ -37,6 +37,12 @@ abstract final class AppColors {
   static const warningDark = Color(0xFFE8C476);
   static const negative = Color(0xFFB3261E);
   static const negativeDark = Color(0xFFF2B8B5);
+
+  /// Expense bars in income-vs-expense charts (Ahmed, 2026-12-27:
+  /// income green, expense light red). Softer than [negative],
+  /// which stays reserved for errors/overspending text.
+  static const expenseChart = Color(0xFFD96C6C);
+  static const expenseChartDark = Color(0xFFF28B82);
 }
 
 abstract final class AppSpacing {
@@ -275,10 +281,14 @@ ThemeData buildAppTheme(Brightness brightness) {
     ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: dark ? AppColors.darkElevated : AppColors.lightPrimary,
-      contentTextStyle: TextStyle(
-        color: dark ? AppColors.darkPrimary : Colors.white,
-        fontSize: 14,
-      ),
+      // White content AND action in both themes. The action color
+      // was unset, so Material's default rendered the Undo label
+      // near-black on the dark snackbar — invisible (Ahmed,
+      // 2026-12-27). White on #1C2227 is ~15:1, on #17191C ~17:1.
+      contentTextStyle: const TextStyle(color: Colors.white, fontSize: 14),
+      actionTextColor: Colors.white,
+      disabledActionTextColor: Colors.white54,
+      closeIconColor: Colors.white,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.md),
@@ -308,4 +318,6 @@ extension AppThemeX on BuildContext {
   Color get warningColor => isDark ? AppColors.warningDark : AppColors.warning;
   Color get negativeColor =>
       isDark ? AppColors.negativeDark : AppColors.negative;
+  Color get expenseChartColor =>
+      isDark ? AppColors.expenseChartDark : AppColors.expenseChart;
 }

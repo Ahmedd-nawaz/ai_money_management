@@ -1,8 +1,52 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../app/theme.dart';
 import '../core/models.dart';
 import '../core/money.dart';
+
+/// Shows a snackbar with an Undo action.
+///
+/// The messenger is captured BEFORE the caller pops its sheet/route,
+/// and [onUndo] must close over already-read objects (e.g. the
+/// AppDataController), never over a WidgetRef or BuildContext of a
+/// widget that is about to be disposed. The old inline snackbars
+/// captured `ref` from the Add sheet / detail screen; by the time
+/// Undo was tapped that widget was unmounted and Riverpod threw
+/// "Using ref when a widget is about to or has been unmounted",
+/// so Undo silently did nothing on device (Ahmed, 2026-12-27).
+void showUndoSnackBar(
+  BuildContext context, {
+  required String message,
+  required VoidCallback onUndo,
+}) {
+  final messenger = ScaffoldMessenger.of(context);
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(message),
+      // Long enough to read and reach, short of lingering.
+      duration: const Duration(seconds: 6),
+      action: SnackBarAction(label: 'Undo', onPressed: onUndo),
+    ),
+  );
+}
+
+/// Bottom padding for bottom-sheet content: standard spacing plus
+/// the system navigation bar inset, so the last button is never
+/// hidden behind Android's navigation buttons (Ahmed, 2026-12-27).
+/// `useSafeArea: true` on showModalBottomSheet does not pad the
+/// sheet's bottom edge, and viewInsets only covers the keyboard.
+double sheetBottomPadding(BuildContext context) =>
+    AppSpacing.xl + MediaQuery.viewPaddingOf(context).bottom;
+
+/// Outer bottom inset for a sheet: whichever is larger, the
+/// keyboard or the system navigation bar.
+double sheetOuterBottomInset(BuildContext context) => math.max(
+  MediaQuery.viewInsetsOf(context).bottom,
+  MediaQuery.viewPaddingOf(context).bottom,
+);
 
 /// Slim grouped surface used instead of heavy dashboard cards.
 class SectionCard extends StatelessWidget {

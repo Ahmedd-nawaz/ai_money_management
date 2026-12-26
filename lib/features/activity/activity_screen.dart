@@ -195,25 +195,17 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                                       ),
                                       onDismissed: (_) {
                                         final deleted = groups[day]![i];
-                                        ref
-                                            .read(appDataProvider.notifier)
-                                            .deleteTransaction(deleted.id);
-                                        ScaffoldMessenger.of(
+                                        final controller = ref.read(
+                                          appDataProvider.notifier,
+                                        );
+                                        controller.deleteTransaction(
+                                          deleted.id,
+                                        );
+                                        showUndoSnackBar(
                                           context,
-                                        ).showSnackBar(
-                                          SnackBar(
-                                            content: const Text(
-                                              'Transaction deleted',
-                                            ),
-                                            action: SnackBarAction(
-                                              label: 'Undo',
-                                              onPressed: () => ref
-                                                  .read(
-                                                    appDataProvider.notifier,
-                                                  )
-                                                  .addTransaction(deleted),
-                                            ),
-                                          ),
+                                          message: 'Transaction deleted',
+                                          onUndo: () => controller
+                                              .addTransaction(deleted),
                                         );
                                       },
                                       child: TransactionTile(

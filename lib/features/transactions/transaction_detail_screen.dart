@@ -97,19 +97,15 @@ class _TransactionDetailScreenState
               );
               if (!confirmed || !context.mounted) return;
               final deleted = transaction;
-              ref.read(appDataProvider.notifier).deleteTransaction(deleted.id);
-              Navigator.of(context).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: const Text('Transaction deleted'),
-                  action: SnackBarAction(
-                    label: 'Undo',
-                    onPressed: () => ref
-                        .read(appDataProvider.notifier)
-                        .addTransaction(deleted),
-                  ),
-                ),
+              // Capture before popping (see showUndoSnackBar).
+              final controller = ref.read(appDataProvider.notifier);
+              controller.deleteTransaction(deleted.id);
+              showUndoSnackBar(
+                context,
+                message: 'Transaction deleted',
+                onUndo: () => controller.addTransaction(deleted),
               );
+              Navigator.of(context).pop();
             },
           ),
         ],

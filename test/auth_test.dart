@@ -396,9 +396,7 @@ void main() {
     test('cancellation is silent, misconfiguration is accurate', () {
       expect(
         mapGoogleSignInError(
-          const GoogleSignInException(
-            code: GoogleSignInExceptionCode.canceled,
-          ),
+          const GoogleSignInException(code: GoogleSignInExceptionCode.canceled),
         ),
         isA<AuthCancelled>(),
       );
@@ -409,10 +407,7 @@ void main() {
         ),
       );
       expect(failure, isA<AuthFailure>());
-      expect(
-        (failure as AuthFailure).message,
-        contains('SHA-1'),
-      );
+      expect((failure as AuthFailure).message, contains('SHA-1'));
       expect(failure.message, isNot(contains('connection')));
     });
 
@@ -476,13 +471,9 @@ void main() {
     });
   });
 
-  testWidgets('unconfigured Google button shows honest state', (
-    tester,
-  ) async {
+  testWidgets('unconfigured Google button shows honest state', (tester) async {
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(home: LoginScreen()),
-      ),
+      const ProviderScope(child: MaterialApp(home: LoginScreen())),
     );
     await tester.pumpAndSettle();
     final googleButton = find.text('Continue with Google');

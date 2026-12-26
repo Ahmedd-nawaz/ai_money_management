@@ -1,4 +1,4 @@
-/// Phase 6A sync coordinator: owns per-user cache switching,
+/// Sync coordinator (Phase 6A core + 6B planning): owns per-user cache switching,
 /// guest-data claiming, the offline queue (persisted [SyncMeta]),
 /// and when syncs run (sign-in, app start with a restored session,
 /// debounced after edits, app resume, manual "Sync now", and a
@@ -135,6 +135,9 @@ class SyncCoordinator {
     );
     _meta.dirtyAccountIds.addAll(merge.dirtyAccountIds);
     _meta.dirtyTransactionIds.addAll(merge.dirtyTransactionIds);
+    _meta.dirtyBudgetIds.addAll(merge.dirtyBudgetIds);
+    _meta.dirtyGoalIds.addAll(merge.dirtyGoalIds);
+    _meta.dirtyBillIds.addAll(merge.dirtyBillIds);
     if (merge.preferencesDirty) {
       _meta.preferencesDirty = true;
       _meta.preferencesUpdatedAt ??= DateTime.now();
@@ -172,6 +175,33 @@ class SyncCoordinator {
         transaction: tx,
         deletedAt: now,
       );
+    }
+    for (final id in change.budgetIds) {
+      _meta.budgetTombstones.remove(id);
+      _meta.dirtyBudgetIds.add(id);
+    }
+    for (final id in change.goalIds) {
+      _meta.goalTombstones.remove(id);
+      _meta.dirtyGoalIds.add(id);
+    }
+    for (final id in change.billIds) {
+      _meta.billTombstones.remove(id);
+      _meta.dirtyBillIds.add(id);
+    }
+    for (final budget in change.deletedBudgets) {
+      _meta.dirtyBudgetIds.remove(budget.id);
+      _meta.budgetTombstones[budget.id] = BudgetTombstone(
+        budget: budget,
+        deletedAt: now,
+      );
+    }
+    for (final goal in change.deletedGoals) {
+      _meta.dirtyGoalIds.remove(goal.id);
+      _meta.goalTombstones[goal.id] = GoalTombstone(goal: goal, deletedAt: now);
+    }
+    for (final bill in change.deletedBills) {
+      _meta.dirtyBillIds.remove(bill.id);
+      _meta.billTombstones[bill.id] = BillTombstone(bill: bill, deletedAt: now);
     }
     if (change.preferencesChanged) {
       _meta.preferencesDirty = true;
@@ -227,6 +257,15 @@ class SyncCoordinator {
         _meta.knownTransactionIds
           ..clear()
           ..addAll(metaCopy.knownTransactionIds);
+        _meta.knownBudgetIds
+          ..clear()
+          ..addAll(metaCopy.knownBudgetIds);
+        _meta.knownGoalIds
+          ..clear()
+          ..addAll(metaCopy.knownGoalIds);
+        _meta.knownBillIds
+          ..clear()
+          ..addAll(metaCopy.knownBillIds);
         _meta.lastSyncedAt = metaCopy.lastSyncedAt;
         _rerunRequested = true;
       } else {
@@ -271,6 +310,12 @@ class SyncCoordinator {
       _meta.dirtyTransactionIds.length +
       _meta.accountTombstones.length +
       _meta.transactionTombstones.length +
+      _meta.dirtyBudgetIds.length +
+      _meta.dirtyGoalIds.length +
+      _meta.dirtyBillIds.length +
+      _meta.budgetTombstones.length +
+      _meta.goalTombstones.length +
+      _meta.billTombstones.length +
       (_meta.preferencesDirty ? 1 : 0);
 
   /// After guest data has been claimed AND uploaded, clear the guest

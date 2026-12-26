@@ -94,7 +94,8 @@ class _AiAssistantCardState extends ConsumerState<_AiAssistantCard> {
       date: DateTime.now(),
       source: 'ai_quick_add',
     );
-    ref.read(appDataProvider.notifier).addTransaction(transaction);
+    final controller = ref.read(appDataProvider.notifier);
+    controller.addTransaction(transaction);
     _chat.add((
       false,
       'Added ${parsed.type.label.toLowerCase()}: ${parsed.name} · '
@@ -106,16 +107,10 @@ class _AiAssistantCardState extends ConsumerState<_AiAssistantCard> {
         evidence: const ['Use Undo below if this is wrong.'],
       ),
     ));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('Transaction added by quick add'),
-        action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () => ref
-              .read(appDataProvider.notifier)
-              .deleteTransaction(transaction.id),
-        ),
-      ),
+    showUndoSnackBar(
+      context,
+      message: 'Transaction added by quick add',
+      onUndo: () => controller.deleteTransaction(transaction.id),
     );
   }
 

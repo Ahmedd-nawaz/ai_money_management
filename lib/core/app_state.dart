@@ -191,60 +191,78 @@ class AppDataController extends Notifier<AppData> {
 
   // ---- Budgets --------------------------------------------------------
   void upsertBudget(Budget budget) {
-    final exists = state.budgets.any((b) => b.id == budget.id);
+    final stamped = budget.copyWith(updatedAt: DateTime.now());
+    final exists = state.budgets.any((b) => b.id == stamped.id);
     _update(
       state.copyWith(
         budgets: exists
             ? [
                 for (final b in state.budgets)
-                  if (b.id == budget.id) budget else b,
+                  if (b.id == stamped.id) stamped else b,
               ]
-            : [...state.budgets, budget],
+            : [...state.budgets, stamped],
       ),
     );
+    _emit(CoreChange(budgetIds: {stamped.id}));
   }
 
-  void deleteBudget(String id) => _update(
-    state.copyWith(budgets: state.budgets.where((b) => b.id != id).toList()),
-  );
+  void deleteBudget(String id) {
+    final deleted = state.budgets.where((b) => b.id == id).toList();
+    _update(
+      state.copyWith(budgets: state.budgets.where((b) => b.id != id).toList()),
+    );
+    _emit(CoreChange(deletedBudgets: deleted));
+  }
 
   // ---- Goals ----------------------------------------------------------
   void upsertGoal(SavingsGoal goal) {
-    final exists = state.goals.any((g) => g.id == goal.id);
+    final stamped = goal.copyWith(updatedAt: DateTime.now());
+    final exists = state.goals.any((g) => g.id == stamped.id);
     _update(
       state.copyWith(
         goals: exists
             ? [
                 for (final g in state.goals)
-                  if (g.id == goal.id) goal else g,
+                  if (g.id == stamped.id) stamped else g,
               ]
-            : [...state.goals, goal],
+            : [...state.goals, stamped],
       ),
     );
+    _emit(CoreChange(goalIds: {stamped.id}));
   }
 
-  void deleteGoal(String id) => _update(
-    state.copyWith(goals: state.goals.where((g) => g.id != id).toList()),
-  );
+  void deleteGoal(String id) {
+    final deleted = state.goals.where((g) => g.id == id).toList();
+    _update(
+      state.copyWith(goals: state.goals.where((g) => g.id != id).toList()),
+    );
+    _emit(CoreChange(deletedGoals: deleted));
+  }
 
   // ---- Bills ----------------------------------------------------------
   void upsertBill(Bill bill) {
-    final exists = state.bills.any((b) => b.id == bill.id);
+    final stamped = bill.copyWith(updatedAt: DateTime.now());
+    final exists = state.bills.any((b) => b.id == stamped.id);
     _update(
       state.copyWith(
         bills: exists
             ? [
                 for (final b in state.bills)
-                  if (b.id == bill.id) bill else b,
+                  if (b.id == stamped.id) stamped else b,
               ]
-            : [...state.bills, bill],
+            : [...state.bills, stamped],
       ),
     );
+    _emit(CoreChange(billIds: {stamped.id}));
   }
 
-  void deleteBill(String id) => _update(
-    state.copyWith(bills: state.bills.where((b) => b.id != id).toList()),
-  );
+  void deleteBill(String id) {
+    final deleted = state.bills.where((b) => b.id == id).toList();
+    _update(
+      state.copyWith(bills: state.bills.where((b) => b.id != id).toList()),
+    );
+    _emit(CoreChange(deletedBills: deleted));
+  }
 
   /// Marks a bill paid and records the matching expense transaction so
   /// balances and reports stay consistent.
@@ -264,12 +282,15 @@ class AppDataController extends Notifier<AppData> {
       state.copyWith(
         bills: [
           for (final b in state.bills)
-            if (b.id == bill.id) b.copyWith(state: BillState.paid) else b,
+            if (b.id == bill.id)
+              b.copyWith(state: BillState.paid, updatedAt: DateTime.now())
+            else
+              b,
         ],
         transactions: [transaction, ...state.transactions],
       ),
     );
-    _emit(CoreChange(transactionIds: {transaction.id}));
+    _emit(CoreChange(transactionIds: {transaction.id}, billIds: {bill.id}));
   }
 
   /// Deletes all local financial data and returns to first-run state,
@@ -278,6 +299,9 @@ class AppDataController extends Notifier<AppData> {
     final fresh = AppData.initial();
     final deletedAccounts = state.accounts;
     final deletedTransactions = state.transactions;
+    final deletedBudgets = state.budgets;
+    final deletedGoals = state.goals;
+    final deletedBills = state.bills;
     _update(
       fresh.copyWith(
         settings: state.settings.copyWith(
@@ -294,6 +318,9 @@ class AppDataController extends Notifier<AppData> {
         accountIds: fresh.accounts.map((a) => a.id).toSet(),
         deletedAccounts: deletedAccounts,
         deletedTransactions: deletedTransactions,
+        deletedBudgets: deletedBudgets,
+        deletedGoals: deletedGoals,
+        deletedBills: deletedBills,
         preferencesChanged: true,
       ),
     );

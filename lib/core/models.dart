@@ -242,6 +242,7 @@ class Budget {
     required this.amountMinor,
     this.category,
     this.rollover = false,
+    this.updatedAt,
   });
 
   final String id;
@@ -251,21 +252,31 @@ class Budget {
   final int amountMinor;
   final bool rollover;
 
+  /// Last local edit (Phase 6B sync last-write-wins).
+  final DateTime? updatedAt;
+
   String get title => category ?? 'Overall';
 
-  Budget copyWith({int? amountMinor, String? category, bool? rollover}) =>
-      Budget(
-        id: id,
-        category: category ?? this.category,
-        amountMinor: amountMinor ?? this.amountMinor,
-        rollover: rollover ?? this.rollover,
-      );
+  Budget copyWith({
+    String? id,
+    int? amountMinor,
+    String? category,
+    bool? rollover,
+    DateTime? updatedAt,
+  }) => Budget(
+    id: id ?? this.id,
+    category: category ?? this.category,
+    amountMinor: amountMinor ?? this.amountMinor,
+    rollover: rollover ?? this.rollover,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'category': category,
     'amountMinor': amountMinor,
     'rollover': rollover,
+    'updatedAt': updatedAt?.toIso8601String(),
   };
 
   factory Budget.fromJson(Map<String, dynamic> json) => Budget(
@@ -273,6 +284,9 @@ class Budget {
     category: json['category'] as String?,
     amountMinor: (json['amountMinor'] as num).toInt(),
     rollover: json['rollover'] as bool? ?? false,
+    updatedAt: json['updatedAt'] == null
+        ? null
+        : DateTime.parse(json['updatedAt'] as String),
   );
 }
 
@@ -284,6 +298,7 @@ class SavingsGoal {
     this.currentMinor = 0,
     this.targetDate,
     this.status = GoalStatus.active,
+    this.updatedAt,
   });
 
   final String id;
@@ -293,24 +308,30 @@ class SavingsGoal {
   final DateTime? targetDate;
   final GoalStatus status;
 
+  /// Last local edit (Phase 6B sync last-write-wins).
+  final DateTime? updatedAt;
+
   int get remainingMinor => (targetMinor - currentMinor).clamp(0, targetMinor);
 
   double get progress =>
       targetMinor <= 0 ? 0 : (currentMinor / targetMinor).clamp(0, 1);
 
   SavingsGoal copyWith({
+    String? id,
     String? name,
     int? targetMinor,
     int? currentMinor,
     DateTime? targetDate,
     GoalStatus? status,
+    DateTime? updatedAt,
   }) => SavingsGoal(
-    id: id,
+    id: id ?? this.id,
     name: name ?? this.name,
     targetMinor: targetMinor ?? this.targetMinor,
     currentMinor: currentMinor ?? this.currentMinor,
     targetDate: targetDate ?? this.targetDate,
     status: status ?? this.status,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
 
   Map<String, dynamic> toJson() => {
@@ -320,6 +341,7 @@ class SavingsGoal {
     'currentMinor': currentMinor,
     'targetDate': targetDate?.toIso8601String(),
     'status': status.name,
+    'updatedAt': updatedAt?.toIso8601String(),
   };
 
   factory SavingsGoal.fromJson(Map<String, dynamic> json) => SavingsGoal(
@@ -331,6 +353,9 @@ class SavingsGoal {
         ? null
         : DateTime.parse(json['targetDate'] as String),
     status: GoalStatus.values.byName(json['status'] as String? ?? 'active'),
+    updatedAt: json['updatedAt'] == null
+        ? null
+        : DateTime.parse(json['updatedAt'] as String),
   );
 }
 
@@ -343,6 +368,7 @@ class Bill {
     this.cadence = 'Monthly',
     this.state = BillState.confirmed,
     this.isIncome = false,
+    this.updatedAt,
   });
 
   final String id;
@@ -355,16 +381,28 @@ class Bill {
   /// True for expected recurring income (used by the cash-flow estimate).
   final bool isIncome;
 
-  Bill copyWith({BillState? state, DateTime? dueDate, int? amountMinor}) =>
-      Bill(
-        id: id,
-        name: name,
-        amountMinor: amountMinor ?? this.amountMinor,
-        dueDate: dueDate ?? this.dueDate,
-        cadence: cadence,
-        state: state ?? this.state,
-        isIncome: isIncome,
-      );
+  /// Last local edit (Phase 6B sync last-write-wins).
+  final DateTime? updatedAt;
+
+  Bill copyWith({
+    String? id,
+    String? name,
+    BillState? state,
+    DateTime? dueDate,
+    int? amountMinor,
+    String? cadence,
+    bool? isIncome,
+    DateTime? updatedAt,
+  }) => Bill(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    amountMinor: amountMinor ?? this.amountMinor,
+    dueDate: dueDate ?? this.dueDate,
+    cadence: cadence ?? this.cadence,
+    state: state ?? this.state,
+    isIncome: isIncome ?? this.isIncome,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -374,6 +412,7 @@ class Bill {
     'cadence': cadence,
     'state': state.name,
     'isIncome': isIncome,
+    'updatedAt': updatedAt?.toIso8601String(),
   };
 
   factory Bill.fromJson(Map<String, dynamic> json) => Bill(
@@ -384,6 +423,9 @@ class Bill {
     cadence: json['cadence'] as String? ?? 'Monthly',
     state: BillState.values.byName(json['state'] as String? ?? 'confirmed'),
     isIncome: json['isIncome'] as bool? ?? false,
+    updatedAt: json['updatedAt'] == null
+        ? null
+        : DateTime.parse(json['updatedAt'] as String),
   );
 }
 

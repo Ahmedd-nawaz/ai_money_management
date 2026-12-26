@@ -36,6 +36,9 @@ class FakeRemoteStore implements RemoteStore {
   final Map<String, Row> categories = {};
   final Map<String, Row> accounts = {};
   final Map<String, Row> transactions = {};
+  final Map<String, Row> budgets = {};
+  final Map<String, Row> goals = {};
+  final Map<String, Row> bills = {};
   Row? preferences;
   Row? profile;
   final List<String> ops = [];
@@ -115,6 +118,47 @@ class FakeRemoteStore implements RemoteStore {
       transactions[row['id'] as String] = {...row, 'updated_at': _stamp()};
     }
   }
+
+  Future<List<Row>> _fetchPlanning(
+    Map<String, Row> table,
+    String userId,
+  ) async {
+    _check();
+    return table.values
+        .where((r) => r['user_id'] == userId)
+        .map((r) => {...r})
+        .toList();
+  }
+
+  void _upsertPlanning(String op, Map<String, Row> table, List<Row> rows) {
+    _check();
+    ops.add(op);
+    for (final row in rows) {
+      table[row['id'] as String] = {...row, 'updated_at': _stamp()};
+    }
+  }
+
+  @override
+  Future<List<Row>> fetchBudgets(String userId) =>
+      _fetchPlanning(budgets, userId);
+
+  @override
+  Future<void> upsertBudgets(List<Row> rows) async =>
+      _upsertPlanning('upsertBudgets', budgets, rows);
+
+  @override
+  Future<List<Row>> fetchGoals(String userId) => _fetchPlanning(goals, userId);
+
+  @override
+  Future<void> upsertGoals(List<Row> rows) async =>
+      _upsertPlanning('upsertGoals', goals, rows);
+
+  @override
+  Future<List<Row>> fetchBills(String userId) => _fetchPlanning(bills, userId);
+
+  @override
+  Future<void> upsertBills(List<Row> rows) async =>
+      _upsertPlanning('upsertBills', bills, rows);
 
   @override
   Future<Row?> fetchPreferences(String userId) async {

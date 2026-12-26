@@ -333,11 +333,11 @@ class HomeScreen extends ConsumerWidget {
       context: context,
       useSafeArea: true,
       builder: (context) => Padding(
-        padding: const EdgeInsets.fromLTRB(
+        padding: EdgeInsets.fromLTRB(
           AppSpacing.lg,
           AppSpacing.sm,
           AppSpacing.lg,
-          AppSpacing.xl,
+          sheetBottomPadding(context),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -475,10 +475,7 @@ class _ReportCardState extends ConsumerState<_ReportCard> {
               children: [
                 _LegendDot(color: context.positiveColor, label: 'Income'),
                 const SizedBox(width: AppSpacing.lg),
-                _LegendDot(
-                  color: context.secondaryText.withValues(alpha: 0.55),
-                  label: 'Expenses',
-                ),
+                _LegendDot(color: context.expenseChartColor, label: 'Expenses'),
               ],
             ),
           ],

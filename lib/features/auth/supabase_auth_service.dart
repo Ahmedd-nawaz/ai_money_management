@@ -63,8 +63,7 @@ class SupabaseAuthService implements AuthService {
       if (user.appMetadata['providers'] is List)
         for (final p in user.appMetadata['providers'] as List)
           if (p is String) p,
-    }.toList()
-      ..sort();
+    }.toList()..sort();
     return AuthUserInfo(
       id: user.id,
       email: user.email ?? '',
@@ -75,7 +74,6 @@ class SupabaseAuthService implements AuthService {
       avatarUrl: avatar is String && avatar.isNotEmpty ? avatar : null,
     );
   }
-
 
   // --- Google sign-in (Phase 4, native ID-token flow) -------------
   // google_sign_in shows the native account chooser and returns an
@@ -88,9 +86,7 @@ class SupabaseAuthService implements AuthService {
   Future<void> _ensureGoogleInitialized() {
     return _googleInit ??= GoogleSignIn.instance
         .initialize(
-          clientId: AppConfig.isValidGoogleClientId(
-                AppConfig.googleIosClientId,
-              )
+          clientId: AppConfig.isValidGoogleClientId(AppConfig.googleIosClientId)
               ? AppConfig.googleIosClientId
               : null,
           serverClientId: AppConfig.googleWebClientId,
@@ -218,9 +214,7 @@ class SupabaseAuthService implements AuthService {
     }
     try {
       await _auth.unlinkIdentity(google);
-      return const AuthInfo(
-        'Google has been disconnected from this account.',
-      );
+      return const AuthInfo('Google has been disconnected from this account.');
     } catch (e) {
       logAuthErrorDebug('unlinkGoogle', e);
       return mapAuthError(e);
@@ -231,8 +225,7 @@ class SupabaseAuthService implements AuthService {
   Future<ProfileDobStatus> profileDobStatus() async {
     final user = _auth.currentUser;
     if (user == null) return ProfileDobStatus.unknown;
-    if (dateOfBirthFromIso(user.userMetadata?['date_of_birth']) !=
-        null) {
+    if (dateOfBirthFromIso(user.userMetadata?['date_of_birth']) != null) {
       return ProfileDobStatus.known;
     }
     try {
@@ -263,9 +256,7 @@ class SupabaseAuthService implements AuthService {
       // Metadata first: it is what the gate reads on next launch,
       // and it works even before migration 08 is applied.
       await _auth.updateUser(
-        UserAttributes(
-          data: {'date_of_birth': dateOfBirthToIso(dateOfBirth)},
-        ),
+        UserAttributes(data: {'date_of_birth': dateOfBirthToIso(dateOfBirth)}),
       );
     } catch (e) {
       logAuthErrorDebug('completeDateOfBirth', e);
@@ -504,10 +495,7 @@ void logAuthErrorDebug(String operation, Object error) {
 /// could reveal whether an account exists. In debug builds the
 /// provider error code is appended to help diagnose configuration
 /// problems; production copy stays clean.
-AuthFailure mapAuthError(
-  Object error, {
-  bool includeDebugCode = kDebugMode,
-}) {
+AuthFailure mapAuthError(Object error, {bool includeDebugCode = kDebugMode}) {
   final failure = _mapAuthError(error);
   if (includeDebugCode && error is AuthException && error.code != null) {
     return AuthFailure(
@@ -526,9 +514,7 @@ AuthFailure _mapAuthError(Object error) {
     );
   }
   if (error is AuthSessionMissingException) {
-    return const AuthFailure(
-      'Your session has expired. Please sign in again.',
-    );
+    return const AuthFailure('Your session has expired. Please sign in again.');
   }
   if (error is SocketException || error is TimeoutException) {
     return const AuthFailure(

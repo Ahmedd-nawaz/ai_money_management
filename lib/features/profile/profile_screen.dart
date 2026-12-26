@@ -8,6 +8,7 @@ import '../../core/app_state.dart';
 import '../../core/calculations.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
+import '../../shared/google_logo.dart';
 import '../../shared/widgets.dart';
 import '../auth/auth_providers.dart';
 import '../auth/auth_screens.dart';
@@ -159,7 +160,7 @@ class ProfileScreen extends ConsumerWidget {
                   title: const Text('Connected sign-in methods'),
                   subtitle: Text(
                     authUser == null
-                        ? 'Google, phone, email'
+                        ? 'Google and email'
                         : authUser.hasGoogle
                         ? 'Google connected'
                         : 'Email connected · link Google',
@@ -467,11 +468,11 @@ class ProfileScreen extends ConsumerWidget {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (context) => Padding(
-        padding: const EdgeInsets.fromLTRB(
+        padding: EdgeInsets.fromLTRB(
           AppSpacing.lg,
           AppSpacing.sm,
           AppSpacing.lg,
-          AppSpacing.xl,
+          sheetBottomPadding(context),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -509,8 +510,9 @@ class ProfileScreen extends ConsumerWidget {
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: csv));
                 if (!context.mounted) return;
+                final messenger = ScaffoldMessenger.of(context);
                 Navigator.of(context).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
+                messenger.showSnackBar(
                   const SnackBar(content: Text('CSV copied to clipboard')),
                 );
               },
@@ -538,15 +540,13 @@ class ProfileScreen extends ConsumerWidget {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (context) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
+        padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(
+          padding: EdgeInsets.fromLTRB(
             AppSpacing.lg,
             AppSpacing.sm,
             AppSpacing.lg,
-            AppSpacing.xl,
+            sheetBottomPadding(context),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -603,15 +603,13 @@ class ProfileScreen extends ConsumerWidget {
       useSafeArea: true,
       builder: (context) => StatefulBuilder(
         builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
-          ),
+          padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(
+            padding: EdgeInsets.fromLTRB(
               AppSpacing.lg,
               AppSpacing.sm,
               AppSpacing.lg,
-              AppSpacing.xl,
+              sheetBottomPadding(context),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -727,7 +725,10 @@ class ConnectedMethodsScreen extends ConsumerWidget {
             child: Column(
               children: [
                 ListTile(
-                  leading: const Icon(Icons.g_mobiledata, size: 28),
+                  leading: const SizedBox(
+                    width: 40,
+                    child: Center(child: GoogleLogo(size: 24)),
+                  ),
                   title: const Text('Google'),
                   subtitle: Text(
                     authUser?.hasGoogle == true
@@ -789,16 +790,6 @@ class ConnectedMethodsScreen extends ConsumerWidget {
                           },
                           child: const Text('Connect'),
                         ),
-                ),
-                const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
-                ListTile(
-                  leading: const Icon(Icons.phone_outlined),
-                  title: const Text('Phone number'),
-                  subtitle: const Text('Not connected'),
-                  trailing: TextButton(
-                    onPressed: () => notConnected('Phone sign-in'),
-                    child: const Text('Connect'),
-                  ),
                 ),
                 const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
                 ListTile(

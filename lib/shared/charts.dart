@@ -21,8 +21,8 @@ bool _listEquals<T>(List<T> a, List<T> b) {
   return true;
 }
 
-/// Grouped income (positive token — money in) vs spending (neutral)
-/// bars. The accent is reserved for interactive/selected states.
+/// Grouped income (green) vs expense (light red) bars. The accent
+/// is reserved for interactive/selected states.
 /// [buckets] entries are (label, incomeMinor, spentMinor).
 class IncomeExpenseBars extends StatelessWidget {
   const IncomeExpenseBars({
@@ -51,7 +51,7 @@ class IncomeExpenseBars extends StatelessWidget {
               buckets: buckets,
               maxValue: maxValue,
               incomeColor: context.positiveColor,
-              spentColor: context.secondaryText.withValues(alpha: 0.55),
+              spentColor: context.expenseChartColor,
               labelColor: context.secondaryText,
               gridColor: context.borderColor,
             ),

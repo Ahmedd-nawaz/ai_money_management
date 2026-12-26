@@ -1,18 +1,20 @@
 # AI Money Management
 
 A premium, calm, local-first AI money management app built with Flutter.
-Phase 6A: complete local features plus real Supabase email/password
+Phase 6B: complete local features plus real Supabase email/password
 auth (required name, 18+ date-of-birth age gate at sign-up,
 verification, reset, change email/password, show/hide password),
 native Google sign-in with account linking and a one-time
-date-of-birth completion for Google accounts, and core data sync —
-accounts, transactions, categories and preferences sync to Supabase
-when signed in (guest data is claimed on sign-in, offline changes
-queue and upload later, deletes propagate as soft deletes). All of
-it activates when configured via --dart-define. See
-docs/PHASE_3_SETUP.md, docs/PHASE_4_SETUP.md and
-docs/PHASE_6A_SETUP.md. Phone OTP (Phase 5) was skipped by decision;
-budgets/goals/bills sync arrives in Phase 6B. The age gate is self-declared date of birth,
+date-of-birth completion for Google accounts, and full data sync —
+accounts, transactions, categories, preferences, budgets, goals and
+bills sync to Supabase when signed in (guest data is claimed on
+sign-in, offline changes queue and upload later, deletes propagate
+as soft deletes; migration 09 adds the planning soft-delete
+columns). All of it activates when configured via --dart-define.
+See docs/PHASE_3_SETUP.md, docs/PHASE_4_SETUP.md,
+docs/PHASE_6A_SETUP.md and docs/PHASE_6B_SETUP.md. Phone OTP
+(Phase 5) was skipped by decision and its buttons were removed.
+The age gate is self-declared date of birth,
 not identity/KYC verification; date of birth is stored only on the
 user's own profile row and never shown publicly. Without
 configuration the app runs in honest guest mode. Phone OTP and
@@ -43,20 +45,21 @@ billing arrive in later phases, if ever.
   balance, safety buffer, System/Light/Dark appearance, notification
   preferences, CSV export (copy to clipboard), privacy/help, and
   delete-all-data.
-- Welcome/onboarding, Login/Sign Up (Google, phone OTP, email/password),
+- Welcome/onboarding, Login/Sign Up (email/password form, then
+  Continue with Google with the official Google logo below it),
   connected sign-in methods, and Free vs Premium Monthly/Annual plan
   comparison screens.
 
 **Honest limitations (by design, not bugs):**
 
 - Email and Google auth are real when configured (Phases 3-4);
-  phone OTP still ends in a clear "not connected yet" state. Passwords
-  are handled only by Supabase Auth, never stored by the app. Guest /
-  manual mode is fully usable; signing in claims guest accounts and
-  transactions into the account and syncs them (Phase 6A).
-- Budgets, goals and bills are still device-local until Phase 6B
-  (kept separate per account on the device). No bank linking and no
-  push-notification delivery (preferences are saved only).
+  phone OTP was skipped and removed from the UI. Passwords are
+  handled only by Supabase Auth, never stored by the app. Guest /
+  manual mode is fully usable; signing in claims guest data
+  (accounts, transactions, budgets, goals, bills) into the account
+  and syncs it (Phases 6A/6B).
+- No bank linking and no push-notification delivery (preferences
+  are saved only).
 - Premium prices are placeholders ("Price to be announced") in
   `lib/app/config/app_config.dart`. No billing is connected; core data
   is never locked behind a plan.

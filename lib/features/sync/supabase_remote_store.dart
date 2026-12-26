@@ -1,4 +1,4 @@
-/// Supabase implementation of [RemoteStore] (Phase 6A), plus sync
+/// Supabase implementation of [RemoteStore] (Phase 6A/6B), plus sync
 /// error mapping. Errors name their real cause — never a generic
 /// "check your connection" when the connection may be fine. Debug
 /// builds log one `[sync]` line with operation + code only: no
@@ -95,6 +95,30 @@ class SupabaseRemoteStore implements RemoteStore {
   );
 
   @override
+  Future<List<Row>> fetchBudgets(String userId) =>
+      _guard('fetchBudgets', () => _fetchAll('budgets', userId: userId));
+
+  @override
+  Future<void> upsertBudgets(List<Row> rows) =>
+      _guard('upsertBudgets', () async => _client.from('budgets').upsert(rows));
+
+  @override
+  Future<List<Row>> fetchGoals(String userId) =>
+      _guard('fetchGoals', () => _fetchAll('goals', userId: userId));
+
+  @override
+  Future<void> upsertGoals(List<Row> rows) =>
+      _guard('upsertGoals', () async => _client.from('goals').upsert(rows));
+
+  @override
+  Future<List<Row>> fetchBills(String userId) =>
+      _guard('fetchBills', () => _fetchAll('bills', userId: userId));
+
+  @override
+  Future<void> upsertBills(List<Row> rows) =>
+      _guard('upsertBills', () async => _client.from('bills').upsert(rows));
+
+  @override
   Future<Row?> fetchPreferences(String userId) => _guard(
     'fetchPreferences',
     () async => _client
@@ -161,6 +185,15 @@ SyncException mapSyncError(Object error) {
         SyncErrorKind.schema,
         'Sync tables were not found in the database. The Supabase '
         'migrations may not be applied to this project yet.',
+        code: code,
+      );
+    }
+    if (code == '42703' || code == 'PGRST204') {
+      return SyncException(
+        SyncErrorKind.schema,
+        'A sync column is missing in the database. Apply migration '
+        '09 (planning sync) in the Supabase SQL Editor — see '
+        'docs/PHASE_6B_SETUP.md. Your data is safe on this device.',
         code: code,
       );
     }

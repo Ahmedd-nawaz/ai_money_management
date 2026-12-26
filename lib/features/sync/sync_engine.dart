@@ -1,5 +1,6 @@
-/// Phase 6A core data sync: accounts, transactions, categories and
-/// preferences between the local cache and Supabase.
+/// Data sync (Phase 6A core + 6B planning): accounts, transactions,
+/// categories, preferences, budgets, goals and bills between the
+/// local cache and Supabase.
 ///
 /// Design (documented for Ahmed in docs/PHASE_6A_SETUP.md):
 /// * Local cache is what the UI reads. Writes land locally first and
@@ -8,7 +9,13 @@
 ///   persisted dirty sets + tombstones are the offline queue) and go
 ///   up on the next successful sync.
 /// * Conflict rule is last-write-wins per record by updated_at
-///   (local edit time vs the row's server updated_at). A record only
+///   (local edit time vs the row's server updated_at), with a
+///   2-minute clock-skew tolerance in the local record's favor:
+///   a delete/edit made on this device seconds after a sync pushed
+///   the row must not lose to that row's server timestamp just
+///   because the device clock runs slightly behind the server.
+///   A genuine edit elsewhere more than 2 minutes after the local
+///   delete/edit still wins. A record only
 ///   one side has is never silently deleted: local-only records
 ///   upload, cloud-only records download (union merge). The one
 ///   exception is a record this device previously synced that has
@@ -33,8 +40,15 @@
 /// * Preferences sync: currency (profiles.base_currency), starting
 ///   balance, buffer, notification prefs, quiet hours, onboarded,
 ///   and appearance/theme (schema has user_preferences.theme; syncing
-///   it keeps devices consistent). Budgets/goals/bills stay local
-///   until Phase 6B.
+///   it keeps devices consistent).
+/// * Phase 6B planning sync uses the same rules for budgets, goals
+///   and bills (migration 09 adds their deleted_at soft-delete
+///   columns and the 'quarterly' bill cadence the app offers).
+///   Budget identity is (category): the schema allows one budget
+///   per category per period, so a local budget whose category
+///   already has a cloud row adopts that row's id instead of
+///   colliding with the unique index. Bills/goals have no account
+///   reference in the schema or the app model, so none is synced.
 library;
 
 import '../../core/models.dart';
@@ -55,6 +69,12 @@ abstract interface class RemoteStore {
   Future<void> upsertAccounts(List<Row> rows);
   Future<List<Row>> fetchTransactions(String userId);
   Future<void> upsertTransactions(List<Row> rows);
+  Future<List<Row>> fetchBudgets(String userId);
+  Future<void> upsertBudgets(List<Row> rows);
+  Future<List<Row>> fetchGoals(String userId);
+  Future<void> upsertGoals(List<Row> rows);
+  Future<List<Row>> fetchBills(String userId);
+  Future<void> upsertBills(List<Row> rows);
   Future<Row?> fetchPreferences(String userId);
   Future<void> upsertPreferences(Row row);
   Future<Row?> fetchProfile(String userId);
@@ -84,6 +104,12 @@ class CoreChange {
     this.transactionIds = const {},
     this.deletedAccounts = const [],
     this.deletedTransactions = const [],
+    this.budgetIds = const {},
+    this.goalIds = const {},
+    this.billIds = const {},
+    this.deletedBudgets = const [],
+    this.deletedGoals = const [],
+    this.deletedBills = const [],
     this.preferencesChanged = false,
   });
 
@@ -91,6 +117,12 @@ class CoreChange {
   final Set<String> transactionIds;
   final List<Account> deletedAccounts;
   final List<Transaction> deletedTransactions;
+  final Set<String> budgetIds;
+  final Set<String> goalIds;
+  final Set<String> billIds;
+  final List<Budget> deletedBudgets;
+  final List<SavingsGoal> deletedGoals;
+  final List<Bill> deletedBills;
   final bool preferencesChanged;
 }
 
@@ -129,6 +161,49 @@ class TransactionTombstone {
       );
 }
 
+class BudgetTombstone {
+  const BudgetTombstone({required this.budget, required this.deletedAt});
+  final Budget budget;
+  final DateTime deletedAt;
+  Map<String, dynamic> toJson() => {
+    'budget': budget.toJson(),
+    'deletedAt': deletedAt.toIso8601String(),
+  };
+  factory BudgetTombstone.fromJson(Map<String, dynamic> json) =>
+      BudgetTombstone(
+        budget: Budget.fromJson(json['budget'] as Map<String, dynamic>),
+        deletedAt: DateTime.parse(json['deletedAt'] as String),
+      );
+}
+
+class GoalTombstone {
+  const GoalTombstone({required this.goal, required this.deletedAt});
+  final SavingsGoal goal;
+  final DateTime deletedAt;
+  Map<String, dynamic> toJson() => {
+    'goal': goal.toJson(),
+    'deletedAt': deletedAt.toIso8601String(),
+  };
+  factory GoalTombstone.fromJson(Map<String, dynamic> json) => GoalTombstone(
+    goal: SavingsGoal.fromJson(json['goal'] as Map<String, dynamic>),
+    deletedAt: DateTime.parse(json['deletedAt'] as String),
+  );
+}
+
+class BillTombstone {
+  const BillTombstone({required this.bill, required this.deletedAt});
+  final Bill bill;
+  final DateTime deletedAt;
+  Map<String, dynamic> toJson() => {
+    'bill': bill.toJson(),
+    'deletedAt': deletedAt.toIso8601String(),
+  };
+  factory BillTombstone.fromJson(Map<String, dynamic> json) => BillTombstone(
+    bill: Bill.fromJson(json['bill'] as Map<String, dynamic>),
+    deletedAt: DateTime.parse(json['deletedAt'] as String),
+  );
+}
+
 /// Persisted per-user sync bookkeeping (the offline queue).
 class SyncMeta {
   SyncMeta({
@@ -136,8 +211,17 @@ class SyncMeta {
     Set<String>? dirtyTransactionIds,
     Map<String, AccountTombstone>? accountTombstones,
     Map<String, TransactionTombstone>? transactionTombstones,
+    Set<String>? dirtyBudgetIds,
+    Set<String>? dirtyGoalIds,
+    Set<String>? dirtyBillIds,
+    Map<String, BudgetTombstone>? budgetTombstones,
+    Map<String, GoalTombstone>? goalTombstones,
+    Map<String, BillTombstone>? billTombstones,
     Set<String>? knownAccountIds,
     Set<String>? knownTransactionIds,
+    Set<String>? knownBudgetIds,
+    Set<String>? knownGoalIds,
+    Set<String>? knownBillIds,
     this.preferencesDirty = false,
     this.preferencesUpdatedAt,
     this.lastSyncedAt,
@@ -146,18 +230,36 @@ class SyncMeta {
        dirtyTransactionIds = dirtyTransactionIds ?? {},
        accountTombstones = accountTombstones ?? {},
        transactionTombstones = transactionTombstones ?? {},
+       dirtyBudgetIds = dirtyBudgetIds ?? {},
+       dirtyGoalIds = dirtyGoalIds ?? {},
+       dirtyBillIds = dirtyBillIds ?? {},
+       budgetTombstones = budgetTombstones ?? {},
+       goalTombstones = goalTombstones ?? {},
+       billTombstones = billTombstones ?? {},
        knownAccountIds = knownAccountIds ?? {},
-       knownTransactionIds = knownTransactionIds ?? {};
+       knownTransactionIds = knownTransactionIds ?? {},
+       knownBudgetIds = knownBudgetIds ?? {},
+       knownGoalIds = knownGoalIds ?? {},
+       knownBillIds = knownBillIds ?? {};
 
   final Set<String> dirtyAccountIds;
   final Set<String> dirtyTransactionIds;
   final Map<String, AccountTombstone> accountTombstones;
   final Map<String, TransactionTombstone> transactionTombstones;
+  final Set<String> dirtyBudgetIds;
+  final Set<String> dirtyGoalIds;
+  final Set<String> dirtyBillIds;
+  final Map<String, BudgetTombstone> budgetTombstones;
+  final Map<String, GoalTombstone> goalTombstones;
+  final Map<String, BillTombstone> billTombstones;
 
   /// Ids this device has seen in the cloud, used to tell "new local
   /// record" apart from "deleted on another device".
   final Set<String> knownAccountIds;
   final Set<String> knownTransactionIds;
+  final Set<String> knownBudgetIds;
+  final Set<String> knownGoalIds;
+  final Set<String> knownBillIds;
   bool preferencesDirty;
   DateTime? preferencesUpdatedAt;
   DateTime? lastSyncedAt;
@@ -171,6 +273,12 @@ class SyncMeta {
       dirtyTransactionIds.isNotEmpty ||
       accountTombstones.isNotEmpty ||
       transactionTombstones.isNotEmpty ||
+      dirtyBudgetIds.isNotEmpty ||
+      dirtyGoalIds.isNotEmpty ||
+      dirtyBillIds.isNotEmpty ||
+      budgetTombstones.isNotEmpty ||
+      goalTombstones.isNotEmpty ||
+      billTombstones.isNotEmpty ||
       preferencesDirty;
 
   Map<String, dynamic> toJson() => {
@@ -182,8 +290,23 @@ class SyncMeta {
     'transactionTombstones': {
       for (final e in transactionTombstones.entries) e.key: e.value.toJson(),
     },
+    'dirtyBudgetIds': dirtyBudgetIds.toList(),
+    'dirtyGoalIds': dirtyGoalIds.toList(),
+    'dirtyBillIds': dirtyBillIds.toList(),
+    'budgetTombstones': {
+      for (final e in budgetTombstones.entries) e.key: e.value.toJson(),
+    },
+    'goalTombstones': {
+      for (final e in goalTombstones.entries) e.key: e.value.toJson(),
+    },
+    'billTombstones': {
+      for (final e in billTombstones.entries) e.key: e.value.toJson(),
+    },
     'knownAccountIds': knownAccountIds.toList(),
     'knownTransactionIds': knownTransactionIds.toList(),
+    'knownBudgetIds': knownBudgetIds.toList(),
+    'knownGoalIds': knownGoalIds.toList(),
+    'knownBillIds': knownBillIds.toList(),
     'preferencesDirty': preferencesDirty,
     'preferencesUpdatedAt': preferencesUpdatedAt?.toIso8601String(),
     'lastSyncedAt': lastSyncedAt?.toIso8601String(),
@@ -210,10 +333,46 @@ class SyncMeta {
               .entries)
         e.key: TransactionTombstone.fromJson(e.value as Map<String, dynamic>),
     },
+    dirtyBudgetIds: ((json['dirtyBudgetIds'] as List?) ?? const [])
+        .cast<String>()
+        .toSet(),
+    dirtyGoalIds: ((json['dirtyGoalIds'] as List?) ?? const [])
+        .cast<String>()
+        .toSet(),
+    dirtyBillIds: ((json['dirtyBillIds'] as List?) ?? const [])
+        .cast<String>()
+        .toSet(),
+    budgetTombstones: {
+      for (final e
+          in ((json['budgetTombstones'] as Map<String, dynamic>?) ?? const {})
+              .entries)
+        e.key: BudgetTombstone.fromJson(e.value as Map<String, dynamic>),
+    },
+    goalTombstones: {
+      for (final e
+          in ((json['goalTombstones'] as Map<String, dynamic>?) ?? const {})
+              .entries)
+        e.key: GoalTombstone.fromJson(e.value as Map<String, dynamic>),
+    },
+    billTombstones: {
+      for (final e
+          in ((json['billTombstones'] as Map<String, dynamic>?) ?? const {})
+              .entries)
+        e.key: BillTombstone.fromJson(e.value as Map<String, dynamic>),
+    },
     knownAccountIds: ((json['knownAccountIds'] as List?) ?? const [])
         .cast<String>()
         .toSet(),
     knownTransactionIds: ((json['knownTransactionIds'] as List?) ?? const [])
+        .cast<String>()
+        .toSet(),
+    knownBudgetIds: ((json['knownBudgetIds'] as List?) ?? const [])
+        .cast<String>()
+        .toSet(),
+    knownGoalIds: ((json['knownGoalIds'] as List?) ?? const [])
+        .cast<String>()
+        .toSet(),
+    knownBillIds: ((json['knownBillIds'] as List?) ?? const [])
         .cast<String>()
         .toSet(),
     preferencesDirty: json['preferencesDirty'] as bool? ?? false,
@@ -364,7 +523,137 @@ Transaction transactionFromRow(Row row, {required String? categoryName}) {
 DateTime? _parseTime(Object? value) =>
     value == null ? null : DateTime.parse(value as String).toLocal();
 
+/// Category kind for a budget's category name (budgets can be set on
+/// income categories too, e.g. a Salary target).
+String budgetCategoryKind(String category) => switch (category) {
+  'Salary' || 'Business' => 'income',
+  'Transfer' => 'transfer',
+  _ => 'expense',
+};
+
+Row budgetToRow(
+  Budget budget, {
+  required String userId,
+  required String currencyCode,
+  required String? categoryId,
+  DateTime? deletedAt,
+}) => {
+  'id': budget.id,
+  'user_id': userId,
+  'category_id': categoryId,
+  'period': 'monthly',
+  'amount_minor': budget.amountMinor,
+  'currency': currencyCode,
+  'rollover': budget.rollover,
+  'deleted_at': deletedAt?.toUtc().toIso8601String(),
+};
+
+Budget budgetFromRow(Row row, {required String? categoryName}) => Budget(
+  id: row['id'] as String,
+  category: categoryName,
+  amountMinor: (row['amount_minor'] as num).toInt(),
+  rollover: row['rollover'] as bool? ?? false,
+  updatedAt: _parseTime(row['updated_at']),
+);
+
+Row goalToRow(
+  SavingsGoal goal, {
+  required String userId,
+  required String currencyCode,
+  DateTime? deletedAt,
+}) => {
+  'id': goal.id,
+  'user_id': userId,
+  'name': goal.name,
+  'target_minor': goal.targetMinor,
+  'current_minor': goal.currentMinor,
+  'currency': currencyCode,
+  'target_date': goal.targetDate == null ? null : _dateOnly(goal.targetDate!),
+  'status': goal.status.name,
+  'deleted_at': deletedAt?.toUtc().toIso8601String(),
+};
+
+SavingsGoal goalFromRow(Row row) => SavingsGoal(
+  id: row['id'] as String,
+  name: row['name'] as String,
+  targetMinor: (row['target_minor'] as num).toInt(),
+  currentMinor: (row['current_minor'] as num?)?.toInt() ?? 0,
+  targetDate: row['target_date'] == null
+      ? null
+      : DateTime.parse(row['target_date'] as String),
+  status: GoalStatus.values.byName(row['status'] as String? ?? 'active'),
+  updatedAt: _parseTime(row['updated_at']),
+);
+
+String _dateOnly(DateTime date) =>
+    '${date.year.toString().padLeft(4, '0')}-'
+    '${date.month.toString().padLeft(2, '0')}-'
+    '${date.day.toString().padLeft(2, '0')}';
+
+/// App cadences are display strings ('Monthly'); the schema stores
+/// lowercase and (after migration 09) allows 'quarterly'.
+String billCadenceToDb(String cadence) => switch (cadence.toLowerCase()) {
+  'weekly' ||
+  'monthly' ||
+  'quarterly' ||
+  'yearly' ||
+  'once' => cadence.toLowerCase(),
+  _ => 'custom',
+};
+
+String billCadenceFromDb(String? cadence) => switch (cadence) {
+  'weekly' => 'Weekly',
+  'quarterly' => 'Quarterly',
+  'yearly' => 'Yearly',
+  'once' => 'Once',
+  'custom' => 'Custom',
+  _ => 'Monthly',
+};
+
+/// Schema also allows upcoming/overdue/skipped (backend lifecycle);
+/// the app model has confirmed/detected/paid only.
+BillState billStateFromDb(String? status) => switch (status) {
+  'paid' => BillState.paid,
+  'detected' || 'skipped' => BillState.detected,
+  _ => BillState.confirmed,
+};
+
+Row billToRow(
+  Bill bill, {
+  required String userId,
+  required String currencyCode,
+  DateTime? deletedAt,
+}) => {
+  'id': bill.id,
+  'user_id': userId,
+  'name': bill.name,
+  'amount_minor': bill.amountMinor,
+  'currency': currencyCode,
+  'due_date': _dateOnly(bill.dueDate),
+  'cadence': billCadenceToDb(bill.cadence),
+  'status': bill.state.name,
+  'is_income': bill.isIncome,
+  'deleted_at': deletedAt?.toUtc().toIso8601String(),
+};
+
+Bill billFromRow(Row row) => Bill(
+  id: row['id'] as String,
+  name: row['name'] as String,
+  amountMinor: (row['amount_minor'] as num).toInt(),
+  dueDate: DateTime.parse(row['due_date'] as String),
+  cadence: billCadenceFromDb(row['cadence'] as String?),
+  state: billStateFromDb(row['status'] as String?),
+  isIncome: row['is_income'] as bool? ?? false,
+  updatedAt: _parseTime(row['updated_at']),
+);
+
 final DateTime _epoch = DateTime.fromMillisecondsSinceEpoch(0);
+
+/// See the clock-skew note at the top of this file.
+const Duration _clockSkew = Duration(minutes: 2);
+
+bool _localTimeWins(DateTime localTime, DateTime remoteUpdated) =>
+    !localTime.add(_clockSkew).isBefore(remoteUpdated);
 
 // ---- Guest merge --------------------------------------------------------
 
@@ -379,12 +668,18 @@ class GuestMergeResult {
     required this.data,
     required this.dirtyAccountIds,
     required this.dirtyTransactionIds,
+    this.dirtyBudgetIds = const {},
+    this.dirtyGoalIds = const {},
+    this.dirtyBillIds = const {},
     required this.preferencesDirty,
     required this.guestHadData,
   });
   final AppData data;
   final Set<String> dirtyAccountIds;
   final Set<String> dirtyTransactionIds;
+  final Set<String> dirtyBudgetIds;
+  final Set<String> dirtyGoalIds;
+  final Set<String> dirtyBillIds;
   final bool preferencesDirty;
   final bool guestHadData;
 }
@@ -394,7 +689,9 @@ class GuestMergeResult {
 /// records only the guest has are added (ids remapped
 /// deterministically), records both have keep the user's version,
 /// nothing is deleted from either side. Planning records
-/// (budgets/goals/bills, local until 6B) union by id the same way.
+/// (budgets/goals/bills, Phase 6B) remap and union the same way;
+/// budgets additionally dedupe by category, because the schema
+/// allows only one budget per category.
 GuestMergeResult mergeGuestIntoUser({
   required AppData guest,
   required AppData? existing,
@@ -418,6 +715,18 @@ GuestMergeResult mergeGuestIntoUser({
             : remapAccount(t.toAccountId!),
       ),
   ];
+  String remapPlanning(String kind, String id) =>
+      deterministicSyncId(userId: userId, kind: kind, legacyId: id);
+  final guestBudgets = [
+    for (final b in guest.budgets)
+      b.copyWith(id: remapPlanning('budget', b.id)),
+  ];
+  final guestGoals = [
+    for (final g in guest.goals) g.copyWith(id: remapPlanning('goal', g.id)),
+  ];
+  final guestBills = [
+    for (final b in guest.bills) b.copyWith(id: remapPlanning('bill', b.id)),
+  ];
 
   final guestHadData =
       guestTxs.isNotEmpty ||
@@ -431,9 +740,18 @@ GuestMergeResult mergeGuestIntoUser({
 
   if (existing == null) {
     return GuestMergeResult(
-      data: guest.copyWith(accounts: guestAccounts, transactions: guestTxs),
+      data: guest.copyWith(
+        accounts: guestAccounts,
+        transactions: guestTxs,
+        budgets: guestBudgets,
+        goals: guestGoals,
+        bills: guestBills,
+      ),
       dirtyAccountIds: guestAccounts.map((a) => a.id).toSet(),
       dirtyTransactionIds: guestTxs.map((t) => t.id).toSet(),
+      dirtyBudgetIds: guestBudgets.map((b) => b.id).toSet(),
+      dirtyGoalIds: guestGoals.map((g) => g.id).toSet(),
+      dirtyBillIds: guestBills.map((b) => b.id).toSet(),
       // Only claim preferences when the guest actually changed them,
       // so a fresh guest doc does not overwrite cloud preferences.
       preferencesDirty: guestHadData,
@@ -459,29 +777,59 @@ GuestMergeResult mergeGuestIntoUser({
       dirtyTxs.add(t.id);
     }
   }
-  List<T> unionPlanning<T>(
+  (List<T>, Set<String>) unionPlanning<T>(
     List<T> user,
     List<T> guestList,
     String Function(T) idOf,
   ) {
     final ids = user.map(idOf).toSet();
-    return [
+    final added = <String>{};
+    final result = [
       ...user,
       for (final item in guestList)
         if (ids.add(idOf(item))) item,
     ];
+    for (final item in result.skip(user.length)) {
+      added.add(idOf(item));
+    }
+    return (result, added);
   }
+
+  // Budgets dedupe by category as well as id (one per category).
+  final budgetCategories = existing.budgets.map((b) => b.category).toSet();
+  final budgetIds = existing.budgets.map((b) => b.id).toSet();
+  final dirtyBudgets = <String>{};
+  final budgets = [...existing.budgets];
+  for (final b in guestBudgets) {
+    if (budgetIds.add(b.id) && budgetCategories.add(b.category)) {
+      budgets.add(b);
+      dirtyBudgets.add(b.id);
+    }
+  }
+  final (goals, dirtyGoals) = unionPlanning(
+    existing.goals,
+    guestGoals,
+    (g) => g.id,
+  );
+  final (bills, dirtyBills) = unionPlanning(
+    existing.bills,
+    guestBills,
+    (b) => b.id,
+  );
 
   return GuestMergeResult(
     data: existing.copyWith(
       accounts: accounts,
       transactions: txs,
-      budgets: unionPlanning(existing.budgets, guest.budgets, (b) => b.id),
-      goals: unionPlanning(existing.goals, guest.goals, (g) => g.id),
-      bills: unionPlanning(existing.bills, guest.bills, (b) => b.id),
+      budgets: budgets,
+      goals: goals,
+      bills: bills,
     ),
     dirtyAccountIds: dirtyAccounts,
     dirtyTransactionIds: dirtyTxs,
+    dirtyBudgetIds: dirtyBudgets,
+    dirtyGoalIds: dirtyGoals,
+    dirtyBillIds: dirtyBills,
     preferencesDirty: false,
     guestHadData: guestHadData,
   );
@@ -500,9 +848,103 @@ class SyncOutcome {
   final int pulled;
 }
 
+class _PlanningMerge<T> {
+  _PlanningMerge(this.result, this.toPush, this.tombstonesToPush);
+  final Map<String, T> result;
+  final List<T> toPush;
+  final List<(T, DateTime)> tombstonesToPush;
+  int pushed = 0;
+  int pulled = 0;
+}
+
 class SyncEngine {
   SyncEngine(this._remote);
   final RemoteStore _remote;
+
+  /// The accounts/transactions merge rules, generalized for the
+  /// Phase 6B planning tables: last-write-wins by updated_at, union
+  /// for records only one side has, soft-delete tombstones, and a
+  /// previously-known record that vanished from the cloud with no
+  /// local edits is deleted locally. Mutates [dirtyIds] and calls
+  /// [clearTombstone] for resolved tombstones.
+  _PlanningMerge<T> _mergePlanning<T>({
+    required List<T> localItems,
+    required List<Row> remoteRows,
+    required Set<String> dirtyIds,
+    required Set<String> knownIds,
+    required String Function(T) idOf,
+    required DateTime? Function(T) updatedAtOf,
+    required T Function(Row) fromRow,
+    required (T, DateTime)? Function(String id) tombstoneOf,
+    required void Function(String id) clearTombstone,
+    required Iterable<String> tombstoneIds,
+  }) {
+    final localById = {for (final item in localItems) idOf(item): item};
+    final remoteById = {for (final r in remoteRows) r['id'] as String: r};
+    final merge = _PlanningMerge<T>({}, [], []);
+
+    for (final row in remoteRows) {
+      final id = row['id'] as String;
+      final remoteUpdated = _parseTime(row['updated_at']) ?? _epoch;
+      final deleted = row['deleted_at'] != null;
+      final tombstone = tombstoneOf(id);
+      if (tombstone != null) {
+        if (deleted) {
+          clearTombstone(id);
+        } else if (_localTimeWins(tombstone.$2, remoteUpdated)) {
+          merge.tombstonesToPush.add(tombstone);
+          clearTombstone(id);
+          merge.pushed++;
+        } else {
+          // Edited elsewhere after our delete: delete loses (LWW).
+          clearTombstone(id);
+          merge.result[id] = fromRow(row);
+          merge.pulled++;
+        }
+        continue;
+      }
+      final localItem = localById[id];
+      if (localItem == null) {
+        if (!deleted) {
+          merge.result[id] = fromRow(row);
+          merge.pulled++;
+        }
+        continue;
+      }
+      final localWins =
+          dirtyIds.contains(id) &&
+          _localTimeWins(updatedAtOf(localItem) ?? _epoch, remoteUpdated);
+      if (localWins) {
+        merge.result[id] = localItem;
+        merge.toPush.add(localItem);
+        merge.pushed++;
+      } else if (deleted) {
+        merge.pulled++;
+      } else {
+        merge.result[id] = fromRow(row);
+        merge.pulled++;
+      }
+      dirtyIds.remove(id);
+    }
+
+    for (final item in localItems) {
+      final id = idOf(item);
+      if (remoteById.containsKey(id)) continue;
+      if (!dirtyIds.contains(id) && knownIds.contains(id)) {
+        merge.pulled++; // hard-deleted elsewhere, no local edits
+        continue;
+      }
+      merge.result[id] = item;
+      merge.toPush.add(item);
+      dirtyIds.remove(id);
+      merge.pushed++;
+    }
+    // Tombstones for records the cloud never had: nothing to push.
+    for (final id in tombstoneIds.toList()) {
+      if (!remoteById.containsKey(id)) clearTombstone(id);
+    }
+    return merge;
+  }
 
   /// One full sync: pull-merge (last-write-wins), then push dirty
   /// records and tombstones in dependency order (categories,
@@ -518,6 +960,9 @@ class SyncEngine {
     final categories = CategoryMap(await _remote.fetchCategories());
     final remoteAccountRows = await _remote.fetchAccounts(userId);
     final remoteTxRows = await _remote.fetchTransactions(userId);
+    final remoteBudgetRows = await _remote.fetchBudgets(userId);
+    final remoteGoalRows = await _remote.fetchGoals(userId);
+    final remoteBillRows = await _remote.fetchBills(userId);
     final remotePrefs = await _remote.fetchPreferences(userId);
     final remoteProfile = await _remote.fetchProfile(userId);
 
@@ -549,7 +994,7 @@ class SyncEngine {
       if (tombstone != null) {
         if (archived) {
           meta.accountTombstones.remove(id);
-        } else if (!tombstone.deletedAt.isBefore(remoteUpdated)) {
+        } else if (_localTimeWins(tombstone.deletedAt, remoteUpdated)) {
           accountRowsToPush.add(
             accountToRow(
               tombstone.account,
@@ -578,7 +1023,7 @@ class SyncEngine {
       }
       final localWins =
           meta.dirtyAccountIds.contains(id) &&
-          !(localAccount.updatedAt ?? _epoch).isBefore(remoteUpdated);
+          _localTimeWins(localAccount.updatedAt ?? _epoch, remoteUpdated);
       if (localWins) {
         resultAccounts[id] = localAccount;
         accountRowsToPush.add(
@@ -640,7 +1085,7 @@ class SyncEngine {
       if (tombstone != null) {
         if (deleted) {
           meta.transactionTombstones.remove(id);
-        } else if (!tombstone.deletedAt.isBefore(remoteUpdated)) {
+        } else if (_localTimeWins(tombstone.deletedAt, remoteUpdated)) {
           txTombstonesToPush.add(tombstone);
           meta.transactionTombstones.remove(id);
           pushed++;
@@ -661,7 +1106,7 @@ class SyncEngine {
       }
       final localWins =
           meta.dirtyTransactionIds.contains(id) &&
-          !(localTx.updatedAt ?? _epoch).isBefore(remoteUpdated);
+          _localTimeWins(localTx.updatedAt ?? _epoch, remoteUpdated);
       if (localWins) {
         resultTxs[id] = localTx;
         txsToPush.add(localTx);
@@ -748,6 +1193,188 @@ class SyncEngine {
       await _remote.upsertTransactions(txRowsToPush);
     }
 
+    // ---- Planning merge (Phase 6B: budgets, goals, bills) ----
+    // Budgets: one per category. If the cloud already has a budget
+    // for a category under a different id (created on another
+    // device), the local budget adopts the cloud id so the push
+    // updates that row instead of violating the unique index.
+    final remoteBudgetByCategory = <String?, Row>{};
+    for (final row in remoteBudgetRows) {
+      if (row['deleted_at'] != null) continue;
+      final category = categories.nameFor(row['category_id'] as String?);
+      final existingRow = remoteBudgetByCategory[category];
+      if (existingRow == null ||
+          (_parseTime(row['updated_at']) ?? _epoch).isAfter(
+            _parseTime(existingRow['updated_at']) ?? _epoch,
+          )) {
+        remoteBudgetByCategory[category] = row;
+      }
+    }
+    final localBudgetIds = local.budgets.map((b) => b.id).toSet();
+    final adoptedBudgets = <Budget>[];
+    for (final budget in local.budgets) {
+      final cloudRow = remoteBudgetByCategory[budget.category];
+      final cloudId = cloudRow?['id'] as String?;
+      if (cloudId != null &&
+          cloudId != budget.id &&
+          !localBudgetIds.contains(cloudId)) {
+        if (meta.dirtyBudgetIds.remove(budget.id)) {
+          meta.dirtyBudgetIds.add(cloudId);
+        }
+        adoptedBudgets.add(budget.copyWith(id: cloudId));
+      } else {
+        adoptedBudgets.add(budget);
+      }
+    }
+    // A deleted local budget whose category lives in the cloud
+    // under another id tombstones that row.
+    for (final entry in meta.budgetTombstones.entries.toList()) {
+      final cloudRow = remoteBudgetByCategory[entry.value.budget.category];
+      final cloudId = cloudRow?['id'] as String?;
+      if (cloudId != null && cloudId != entry.key) {
+        meta.budgetTombstones.remove(entry.key);
+        meta.budgetTombstones[cloudId] = BudgetTombstone(
+          budget: entry.value.budget.copyWith(id: cloudId),
+          deletedAt: entry.value.deletedAt,
+        );
+      }
+    }
+
+    // Older duplicate rows for a category (different starts_on)
+    // are ignored rather than pulled as a second budget.
+    final chosenBudgetRowIds = remoteBudgetByCategory.values
+        .map((r) => r['id'] as String)
+        .toSet();
+    final budgetMerge = _mergePlanning<Budget>(
+      localItems: adoptedBudgets,
+      remoteRows: [
+        for (final row in remoteBudgetRows)
+          if (row['deleted_at'] != null ||
+              chosenBudgetRowIds.contains(row['id']))
+            row,
+      ],
+      dirtyIds: meta.dirtyBudgetIds,
+      knownIds: meta.knownBudgetIds,
+      idOf: (b) => b.id,
+      updatedAtOf: (b) => b.updatedAt,
+      fromRow: (row) => budgetFromRow(
+        row,
+        categoryName: categories.nameFor(row['category_id'] as String?),
+      ),
+      tombstoneOf: (id) {
+        final t = meta.budgetTombstones[id];
+        return t == null ? null : (t.budget, t.deletedAt);
+      },
+      clearTombstone: meta.budgetTombstones.remove,
+      tombstoneIds: meta.budgetTombstones.keys,
+    );
+    final goalMerge = _mergePlanning<SavingsGoal>(
+      localItems: local.goals,
+      remoteRows: remoteGoalRows,
+      dirtyIds: meta.dirtyGoalIds,
+      knownIds: meta.knownGoalIds,
+      idOf: (g) => g.id,
+      updatedAtOf: (g) => g.updatedAt,
+      fromRow: goalFromRow,
+      tombstoneOf: (id) {
+        final t = meta.goalTombstones[id];
+        return t == null ? null : (t.goal, t.deletedAt);
+      },
+      clearTombstone: meta.goalTombstones.remove,
+      tombstoneIds: meta.goalTombstones.keys,
+    );
+    final billMerge = _mergePlanning<Bill>(
+      localItems: local.bills,
+      remoteRows: remoteBillRows,
+      dirtyIds: meta.dirtyBillIds,
+      knownIds: meta.knownBillIds,
+      idOf: (b) => b.id,
+      updatedAtOf: (b) => b.updatedAt,
+      fromRow: billFromRow,
+      tombstoneOf: (id) {
+        final t = meta.billTombstones[id];
+        return t == null ? null : (t.bill, t.deletedAt);
+      },
+      clearTombstone: meta.billTombstones.remove,
+      tombstoneIds: meta.billTombstones.keys,
+    );
+    pushed += budgetMerge.pushed + goalMerge.pushed + billMerge.pushed;
+    pulled += budgetMerge.pulled + goalMerge.pulled + billMerge.pulled;
+
+    // Push planning after accounts/transactions (budgets reference
+    // categories only; goals/bills reference nothing).
+    Future<String?> budgetCategoryId(Budget budget) async {
+      final category = budget.category;
+      if (category == null) return null;
+      final kind = budgetCategoryKind(category);
+      final existing = categories.idFor(category, kind);
+      if (existing != null) return existing;
+      final created = await _remote.createCategory(
+        userId: userId,
+        name: category,
+        kind: kind,
+      );
+      categories.add(created);
+      return created['id'] as String;
+    }
+
+    final budgetRowsToPush = <Row>[];
+    for (final budget in budgetMerge.toPush) {
+      if (budget.amountMinor < 0) continue;
+      budgetRowsToPush.add(
+        budgetToRow(
+          budget,
+          userId: userId,
+          currencyCode: currency,
+          categoryId: await budgetCategoryId(budget),
+        ),
+      );
+    }
+    for (final (budget, deletedAt) in budgetMerge.tombstonesToPush) {
+      budgetRowsToPush.add(
+        budgetToRow(
+          budget,
+          userId: userId,
+          currencyCode: currency,
+          categoryId: await budgetCategoryId(budget),
+          deletedAt: deletedAt,
+        ),
+      );
+    }
+    if (budgetRowsToPush.isNotEmpty) {
+      await _remote.upsertBudgets(budgetRowsToPush);
+    }
+    final goalRowsToPush = <Row>[
+      for (final goal in goalMerge.toPush)
+        if (goal.targetMinor > 0 && goal.name.trim().isNotEmpty)
+          goalToRow(goal, userId: userId, currencyCode: currency),
+      for (final (goal, deletedAt) in goalMerge.tombstonesToPush)
+        goalToRow(
+          goal,
+          userId: userId,
+          currencyCode: currency,
+          deletedAt: deletedAt,
+        ),
+    ];
+    if (goalRowsToPush.isNotEmpty) {
+      await _remote.upsertGoals(goalRowsToPush);
+    }
+    final billRowsToPush = <Row>[
+      for (final bill in billMerge.toPush)
+        if (bill.amountMinor > 0 && bill.name.trim().isNotEmpty)
+          billToRow(bill, userId: userId, currencyCode: currency),
+      for (final (bill, deletedAt) in billMerge.tombstonesToPush)
+        billToRow(
+          bill,
+          userId: userId,
+          currencyCode: currency,
+          deletedAt: deletedAt,
+        ),
+    ];
+    if (billRowsToPush.isNotEmpty) {
+      await _remote.upsertBills(billRowsToPush);
+    }
+
     // ---- Preferences ----
     var settings = local.settings;
     final remotePrefsUpdated = _parseTime(remotePrefs?['updated_at']) ?? _epoch;
@@ -814,12 +1441,44 @@ class SyncEngine {
     meta.knownTransactionIds
       ..clear()
       ..addAll(resultTxs.keys);
+    meta.knownBudgetIds
+      ..clear()
+      ..addAll(budgetMerge.result.keys);
+    meta.knownGoalIds
+      ..clear()
+      ..addAll(goalMerge.result.keys);
+    meta.knownBillIds
+      ..clear()
+      ..addAll(billMerge.result.keys);
     meta.lastSyncedAt = now;
+
+    List<T> orderedPlanning<T>(
+      List<T> localItems,
+      Map<String, T> result,
+      String Function(T) idOf,
+    ) {
+      final localIds = localItems.map(idOf).toSet();
+      return [
+        for (final item in localItems)
+          if (result.containsKey(idOf(item))) result[idOf(item)]!,
+        // Adopted budget ids are not in the local list; they and
+        // cloud-only records append here.
+        for (final entry in result.entries)
+          if (!localIds.contains(entry.key)) entry.value,
+      ];
+    }
 
     return SyncOutcome(
       data: local.copyWith(
         accounts: orderedAccounts,
         transactions: orderedTxs,
+        budgets: orderedPlanning(
+          local.budgets,
+          budgetMerge.result,
+          (b) => b.id,
+        ),
+        goals: orderedPlanning(local.goals, goalMerge.result, (g) => g.id),
+        bills: orderedPlanning(local.bills, billMerge.result, (b) => b.id),
         settings: settings,
       ),
       pushed: pushed,

@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../app/config/app_config.dart';
 import '../../app/theme.dart';
 import '../../core/app_state.dart';
+import '../../shared/google_logo.dart';
 import '../../shared/widgets.dart';
 import 'auth_providers.dart';
 import 'auth_service.dart';
@@ -74,12 +75,11 @@ class WelcomeScreen extends ConsumerWidget {
               Text(
                 ref.watch(authServiceProvider).isConnected
                     ? 'Guest mode keeps everything on this device. '
-                          'Create an account to secure your sign-in; '
-                          'cloud sync of your records arrives in a '
-                          'later phase.'
+                          'Create an account and your records sync '
+                          'securely to the cloud.'
                     : 'Guest mode keeps everything on this device. '
-                          'Accounts with cloud sync arrive in a later '
-                          'phase.',
+                          'Account sync is not connected in this '
+                          'build.',
                 style: context.text.bodySmall,
                 textAlign: TextAlign.center,
               ),
@@ -126,6 +126,70 @@ void _signedIn(BuildContext context, AuthSuccess result) {
     context,
   ).showSnackBar(SnackBar(content: Text('Signed in as ${result.user.email}')));
   Navigator.of(context).popUntil((route) => route.isFirst);
+}
+
+/// "or" divider between the email form and Google sign-in.
+class _OrDivider extends StatelessWidget {
+  const _OrDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
+      child: Row(
+        children: [
+          Expanded(child: Divider()),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            child: Text('or'),
+          ),
+          Expanded(child: Divider()),
+        ],
+      ),
+    );
+  }
+}
+
+/// Continue with Google, below the email form (Ahmed, 2026-12-27),
+/// with the original multicolor Google "G". Follows Google's
+/// sign-in button basics: light button with dark text in light
+/// theme, dark variant in dark theme, G on the left.
+class _GoogleButton extends StatelessWidget {
+  const _GoogleButton({required this.onPressed});
+
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = context.isDark;
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: dark ? const Color(0xFF131314) : Colors.white,
+        foregroundColor: dark
+            ? const Color(0xFFE3E3E3)
+            : const Color(0xFF1F1F1F),
+        side: BorderSide(
+          color: dark ? const Color(0xFF8E918F) : const Color(0xFF747775),
+        ),
+      ),
+      child: const Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GoogleLogo(size: 20),
+          SizedBox(width: AppSpacing.md),
+          Flexible(
+            child: Text(
+              'Continue with Google',
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Password field with a show/hide eye toggle (Ahmed, 2026-12-25).
@@ -240,36 +304,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               style: context.text.bodySmall,
             ),
             const SizedBox(height: AppSpacing.xl),
-            OutlinedButton.icon(
-              onPressed: _loading ? null : () => _run(_auth.signInWithGoogle),
-              icon: const Icon(Icons.g_mobiledata, size: 26),
-              label: const Text('Continue with Google'),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            OutlinedButton.icon(
-              onPressed: _loading
-                  ? null
-                  : () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const PhoneAuthScreen(),
-                      ),
-                    ),
-              icon: const Icon(Icons.phone_outlined),
-              label: const Text('Continue with phone number'),
-            ),
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
-              child: Row(
-                children: [
-                  Expanded(child: Divider()),
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                    child: Text('or'),
-                  ),
-                  Expanded(child: Divider()),
-                ],
-              ),
-            ),
             TextFormField(
               controller: _emailController,
               keyboardType: TextInputType.emailAddress,
@@ -319,6 +353,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Text('Log in'),
+            ),
+            const _OrDivider(),
+            _GoogleButton(
+              onPressed: _loading ? null : () => _run(_auth.signInWithGoogle),
             ),
             const SizedBox(height: AppSpacing.md),
             TextButton(
@@ -413,36 +451,6 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
               style: context.text.bodySmall,
             ),
             const SizedBox(height: AppSpacing.xl),
-            OutlinedButton.icon(
-              onPressed: _loading ? null : () => _run(_auth.signInWithGoogle),
-              icon: const Icon(Icons.g_mobiledata, size: 26),
-              label: const Text('Continue with Google'),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            OutlinedButton.icon(
-              onPressed: _loading
-                  ? null
-                  : () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const PhoneAuthScreen(),
-                      ),
-                    ),
-              icon: const Icon(Icons.phone_outlined),
-              label: const Text('Continue with phone number'),
-            ),
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
-              child: Row(
-                children: [
-                  Expanded(child: Divider()),
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                    child: Text('or'),
-                  ),
-                  Expanded(child: Divider()),
-                ],
-              ),
-            ),
             TextFormField(
               controller: _nameController,
               textCapitalization: TextCapitalization.words,
@@ -519,6 +527,10 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                     )
                   : const Text('Create account'),
             ),
+            const _OrDivider(),
+            _GoogleButton(
+              onPressed: _loading ? null : () => _run(_auth.signInWithGoogle),
+            ),
             const SizedBox(height: AppSpacing.md),
             TextButton(
               onPressed: () => Navigator.of(context).pushReplacement(
@@ -592,157 +604,6 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   }
 }
 
-class PhoneAuthScreen extends ConsumerStatefulWidget {
-  const PhoneAuthScreen({super.key});
-
-  @override
-  ConsumerState<PhoneAuthScreen> createState() => _PhoneAuthScreenState();
-}
-
-class _PhoneAuthScreenState extends ConsumerState<PhoneAuthScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _phoneController = TextEditingController();
-  final _otpController = TextEditingController();
-  AuthService get _auth => ref.read(authServiceProvider);
-  String _countryCode = '+92';
-  bool _otpSent = false;
-  int _resendCooldown = 0;
-  Timer? _timer;
-
-  static const _countryCodes = ['+92', '+1', '+44', '+971', '+966', '+91'];
-
-  @override
-  void dispose() {
-    _phoneController.dispose();
-    _otpController.dispose();
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  void _startCooldown() {
-    setState(() => _resendCooldown = 30);
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      setState(() {
-        _resendCooldown -= 1;
-        if (_resendCooldown <= 0) timer.cancel();
-      });
-    });
-  }
-
-  Future<void> _requestOtp() async {
-    if (!_formKey.currentState!.validate()) return;
-    final result = await _auth.requestPhoneOtp(
-      '$_countryCode${_phoneController.text.trim()}',
-    );
-    if (!mounted) return;
-    // Show the OTP entry state so the full flow can be reviewed, then
-    // be honest that no SMS provider is connected yet.
-    setState(() => _otpSent = true);
-    _startCooldown();
-    await _handleAuthResult(context, result);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Phone sign-in')),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          children: [
-            Text(
-              'We will text you a one-time code. Codes expire after a '
-              'few minutes and resends are rate-limited.',
-              style: context.text.bodyMedium,
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 110,
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _countryCode,
-                    decoration: const InputDecoration(labelText: 'Country'),
-                    items: _countryCodes
-                        .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                        .toList(),
-                    onChanged: (value) =>
-                        setState(() => _countryCode = value ?? '+92'),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: TextFormField(
-                    controller: _phoneController,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Phone number',
-                    ),
-                    validator: (value) =>
-                        (value == null || value.trim().length < 7)
-                        ? 'Enter a valid phone number'
-                        : null,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            FilledButton(
-              onPressed: _resendCooldown > 0 ? null : _requestOtp,
-              child: Text(
-                _otpSent
-                    ? (_resendCooldown > 0
-                          ? 'Resend code in ${_resendCooldown}s'
-                          : 'Resend code')
-                    : 'Send code',
-              ),
-            ),
-            if (_otpSent) ...[
-              const SizedBox(height: AppSpacing.xl),
-              TextFormField(
-                controller: _otpController,
-                keyboardType: TextInputType.number,
-                maxLength: 6,
-                decoration: const InputDecoration(
-                  labelText: 'One-time code',
-                  helperText: '6 digits, expires after a few minutes',
-                ),
-                validator: (value) =>
-                    (value == null || value.trim().length != 6)
-                    ? 'Enter the 6-digit code'
-                    : null,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              FilledButton(
-                onPressed: () async {
-                  if (!_formKey.currentState!.validate()) return;
-                  final result = await _auth.verifyPhoneOtp(
-                    '$_countryCode${_phoneController.text.trim()}',
-                    _otpController.text.trim(),
-                  );
-                  if (!context.mounted) return;
-                  await _handleAuthResult(context, result);
-                },
-                child: const Text('Verify and continue'),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Shown after sign-up (or an unverified sign-in attempt). The
-/// verification link opens the app via deep link; resend is
-/// rate-limited with a visible cooldown.
 class VerifyEmailScreen extends ConsumerStatefulWidget {
   const VerifyEmailScreen({super.key, required this.email});
 
@@ -1102,9 +963,8 @@ class _DateOfBirthCompletionScreenState
     if (result is AuthInfo) {
       // Refresh the gate; metadata now carries the date of birth.
       ref.invalidate(dobCompletionProvider);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(result.message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(result.message)));
     } else {
       await _handleAuthResult(context, result);
     }
@@ -1140,10 +1000,7 @@ class _DateOfBirthCompletionScreenState
               errorText: _error,
               suffixIcon: IconButton(
                 tooltip: 'Select date of birth',
-                constraints: const BoxConstraints(
-                  minWidth: 48,
-                  minHeight: 48,
-                ),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 icon: const Icon(Icons.calendar_today_outlined),
                 onPressed: _pick,
               ),

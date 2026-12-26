@@ -261,15 +261,13 @@ class PlanScreen extends ConsumerWidget {
       useSafeArea: true,
       builder: (context) => StatefulBuilder(
         builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
-          ),
+          padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(
+            padding: EdgeInsets.fromLTRB(
               AppSpacing.lg,
               AppSpacing.sm,
               AppSpacing.lg,
-              AppSpacing.xl,
+              sheetBottomPadding(context),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -374,15 +372,13 @@ class PlanScreen extends ConsumerWidget {
       useSafeArea: true,
       builder: (context) => StatefulBuilder(
         builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
-          ),
+          padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(
+            padding: EdgeInsets.fromLTRB(
               AppSpacing.lg,
               AppSpacing.sm,
               AppSpacing.lg,
-              AppSpacing.xl,
+              sheetBottomPadding(context),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -518,15 +514,13 @@ class PlanScreen extends ConsumerWidget {
       useSafeArea: true,
       builder: (context) => StatefulBuilder(
         builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
-          ),
+          padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(
+            padding: EdgeInsets.fromLTRB(
               AppSpacing.lg,
               AppSpacing.sm,
               AppSpacing.lg,
-              AppSpacing.xl,
+              sheetBottomPadding(context),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,

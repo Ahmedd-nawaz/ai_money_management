@@ -234,7 +234,7 @@ class _BottomNav extends StatelessWidget {
       ),
       padding: EdgeInsets.only(bottom: bottomInset),
       child: SizedBox(
-        height: 64,
+        height: 68,
         child: Semantics(
           container: true,
           label: 'Main navigation',

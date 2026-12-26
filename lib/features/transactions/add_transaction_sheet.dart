@@ -5,6 +5,7 @@ import '../../app/theme.dart';
 import '../../core/app_state.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
+import '../../shared/widgets.dart';
 
 /// Opens the Add Transaction bottom sheet. [initialType] preselects
 /// expense/income from Home's clear entry points.
@@ -77,19 +78,17 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
           .where((t) => t.isNotEmpty)
           .toList(),
     );
-    ref.read(appDataProvider.notifier).addTransaction(transaction);
-    Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('${_type.label} added'),
-        action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () => ref
-              .read(appDataProvider.notifier)
-              .deleteTransaction(transaction.id),
-        ),
-      ),
+    // Capture the controller and show the snackbar BEFORE popping:
+    // after pop this sheet (and its ref) is disposed, which is why
+    // Undo used to throw and do nothing.
+    final controller = ref.read(appDataProvider.notifier);
+    controller.addTransaction(transaction);
+    showUndoSnackBar(
+      context,
+      message: '${_type.label} added',
+      onUndo: () => controller.deleteTransaction(transaction.id),
     );
+    Navigator.of(context).pop();
   }
 
   @override
@@ -99,16 +98,15 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
     final (accounts, currency) = ref.watch(
       appDataProvider.select((d) => (d.accounts, d.settings.currencyCode)),
     );
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
-
     return Padding(
-      padding: EdgeInsets.only(bottom: bottomInset),
+      padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
+        padding: EdgeInsets.fromLTRB(
           AppSpacing.lg,
           AppSpacing.sm,
           AppSpacing.lg,
-          AppSpacing.xl,
+          // Clear of Android's system navigation buttons.
+          sheetBottomPadding(context),
         ),
         child: Form(
           key: _formKey,
