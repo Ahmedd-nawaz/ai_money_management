@@ -4,6 +4,8 @@
 /// financial arithmetic is exact. Never store money as a double.
 library;
 
+import 'package:uuid/uuid.dart';
+
 enum TxType { income, expense, transfer, refund }
 
 enum TxStatus { posted, pending }
@@ -34,8 +36,34 @@ extension AccountTypeLabel on AccountType {
   };
 }
 
-String newId() =>
-    '${DateTime.now().microsecondsSinceEpoch}-${DateTime.now().hashCode.abs()}';
+const Uuid _uuid = Uuid();
+
+/// New records get random UUIDs (Phase 6A) so they can sync to the
+/// Supabase tables, whose primary keys are uuid. Pre-6A records have
+/// timestamp-based ids; those are remapped on first upload (below).
+String newId() => _uuid.v4();
+
+final RegExp _uuidPattern = RegExp(
+  r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+);
+
+bool isUuid(String id) => _uuidPattern.hasMatch(id);
+
+/// Deterministic UUID for a pre-6A local record, derived from the
+/// owning user + record kind + old local id (UUIDv5). The same guest
+/// record always remaps to the same cloud id for the same user, so
+/// re-login, retry after a failed upload, or re-merging the same
+/// guest data upserts the same row instead of duplicating it. The
+/// user id is part of the input because the table primary key is the
+/// id alone: two users whose devices generated the same legacy id
+/// must not collide.
+String deterministicSyncId({
+  required String userId,
+  required String kind,
+  required String legacyId,
+}) => isUuid(legacyId)
+    ? legacyId
+    : _uuid.v5(Namespace.url.value, 'ai-money:$userId:$kind:$legacyId');
 
 class Account {
   const Account({
@@ -44,6 +72,7 @@ class Account {
     required this.type,
     this.openingBalanceMinor = 0,
     this.includedInOverview = true,
+    this.updatedAt,
   });
 
   final String id;
@@ -52,17 +81,24 @@ class Account {
   final int openingBalanceMinor;
   final bool includedInOverview;
 
+  /// Last local edit (Phase 6A sync last-write-wins). Null for
+  /// records created before sync existed.
+  final DateTime? updatedAt;
+
   Account copyWith({
+    String? id,
     String? name,
     AccountType? type,
     int? openingBalanceMinor,
     bool? includedInOverview,
+    DateTime? updatedAt,
   }) => Account(
-    id: id,
+    id: id ?? this.id,
     name: name ?? this.name,
     type: type ?? this.type,
     openingBalanceMinor: openingBalanceMinor ?? this.openingBalanceMinor,
     includedInOverview: includedInOverview ?? this.includedInOverview,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
 
   Map<String, dynamic> toJson() => {
@@ -71,6 +107,7 @@ class Account {
     'type': type.name,
     'openingBalanceMinor': openingBalanceMinor,
     'includedInOverview': includedInOverview,
+    'updatedAt': updatedAt?.toIso8601String(),
   };
 
   factory Account.fromJson(Map<String, dynamic> json) => Account(
@@ -79,6 +116,9 @@ class Account {
     type: AccountType.values.byName(json['type'] as String),
     openingBalanceMinor: (json['openingBalanceMinor'] as num?)?.toInt() ?? 0,
     includedInOverview: json['includedInOverview'] as bool? ?? true,
+    updatedAt: json['updatedAt'] == null
+        ? null
+        : DateTime.parse(json['updatedAt'] as String),
   );
 }
 
@@ -96,6 +136,7 @@ class Transaction {
     this.note = '',
     this.tags = const [],
     this.source = 'manual',
+    this.updatedAt,
   });
 
   final String id;
@@ -119,6 +160,10 @@ class Transaction {
   /// 'manual' in Phase 0. Later: 'bank_sync', 'ai_quick_add', etc.
   final String source;
 
+  /// Last local edit (Phase 6A sync last-write-wins). Null for
+  /// records created before sync existed.
+  final DateTime? updatedAt;
+
   /// Signed effect on the owning account, in minor units.
   int get signedMinor => switch (type) {
     TxType.income => amountMinor,
@@ -128,6 +173,7 @@ class Transaction {
   };
 
   Transaction copyWith({
+    String? id,
     String? name,
     int? amountMinor,
     TxType? type,
@@ -138,8 +184,9 @@ class Transaction {
     TxStatus? status,
     String? note,
     List<String>? tags,
+    DateTime? updatedAt,
   }) => Transaction(
-    id: id,
+    id: id ?? this.id,
     name: name ?? this.name,
     amountMinor: amountMinor ?? this.amountMinor,
     type: type ?? this.type,
@@ -151,6 +198,7 @@ class Transaction {
     note: note ?? this.note,
     tags: tags ?? this.tags,
     source: source,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
 
   Map<String, dynamic> toJson() => {
@@ -166,6 +214,7 @@ class Transaction {
     'note': note,
     'tags': tags,
     'source': source,
+    'updatedAt': updatedAt?.toIso8601String(),
   };
 
   factory Transaction.fromJson(Map<String, dynamic> json) => Transaction(
@@ -181,6 +230,9 @@ class Transaction {
     note: json['note'] as String? ?? '',
     tags: ((json['tags'] as List?) ?? const []).cast<String>(),
     source: json['source'] as String? ?? 'manual',
+    updatedAt: json['updatedAt'] == null
+        ? null
+        : DateTime.parse(json['updatedAt'] as String),
   );
 }
 

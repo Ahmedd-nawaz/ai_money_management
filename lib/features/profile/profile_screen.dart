@@ -13,6 +13,7 @@ import '../auth/auth_providers.dart';
 import '../auth/auth_screens.dart';
 import '../auth/auth_service.dart';
 import '../subscription/subscription_screen.dart';
+import '../sync/sync_coordinator.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -54,12 +55,11 @@ class ProfileScreen extends ConsumerWidget {
                   subtitle: Text(
                     authUser == null
                         ? (authConnected
-                              ? 'Data is stored on this device. Log in '
-                                    'or create an account to secure '
-                                    'your sign-in.'
+                              ? 'Guest data stays on this device. Log '
+                                    'in to sync it to your account.'
                               : 'Data is stored on this device. '
-                                    'Accounts and cloud sync arrive in '
-                                    'a later phase.')
+                                    'Cloud sync is not connected in '
+                                    'this build.')
                         : '${authUser.email} · '
                               '${authUser.emailConfirmed ? 'Email verified' : 'Email not verified yet'}',
                   ),
@@ -185,6 +185,14 @@ class ProfileScreen extends ConsumerWidget {
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+
+          // Cloud sync (Phase 6A) ---------------------------------------
+          const SectionHeader(title: 'Cloud sync'),
+          SectionCard(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+            child: _SyncStatusTile(signedIn: authUser != null),
           ),
           const SizedBox(height: AppSpacing.xl),
 
@@ -964,5 +972,81 @@ class HelpScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Subtle sync status (Phase 6A): state, last synced time, pending
+/// count, and a manual Sync now. Errors show their real cause.
+class _SyncStatusTile extends ConsumerWidget {
+  const _SyncStatusTile({required this.signedIn});
+  final bool signedIn;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(syncStatusProvider);
+    final (icon, title, subtitle) = switch (status.state) {
+      SyncState.guest => (
+        Icons.cloud_off_outlined,
+        'On this device only',
+        signedIn
+            ? 'Preparing sync…'
+            : 'Log in to back up accounts and transactions '
+                  'to your account.',
+      ),
+      SyncState.notConnected => (
+        Icons.cloud_off_outlined,
+        'Cloud sync not connected',
+        'This build has no backend configuration.',
+      ),
+      SyncState.syncing => (
+        Icons.sync_outlined,
+        'Syncing…',
+        'Accounts, transactions and preferences.',
+      ),
+      SyncState.synced => (
+        Icons.cloud_done_outlined,
+        'Synced',
+        status.lastSyncedAt == null
+            ? 'Accounts, transactions and preferences are backed up.'
+            : 'Last synced ${_timeLabel(status.lastSyncedAt!)}'
+                  '${status.pendingCount > 0 ? ' · ${status.pendingCount} pending' : ''}',
+      ),
+      SyncState.offline => (
+        Icons.cloud_off_outlined,
+        'Offline — will sync later',
+        status.message ??
+            'Changes are saved on this device and will sync '
+                'when you are back online.',
+      ),
+      SyncState.error => (
+        Icons.cloud_off_outlined,
+        'Sync needs attention',
+        status.message ?? 'Your data is safe on this device.',
+      ),
+    };
+    return ListTile(
+      leading: CircleAvatar(
+        radius: 19,
+        backgroundColor: context.scheme.surfaceContainerHighest,
+        child: Icon(icon, size: 19, color: context.secondaryText),
+      ),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      trailing: signedIn && status.state != SyncState.syncing
+          ? TextButton(
+              onPressed: () => ref.read(syncCoordinatorProvider).syncNow(),
+              child: const Text('Sync now'),
+            )
+          : null,
+    );
+  }
+
+  String _timeLabel(DateTime time) {
+    final now = DateTime.now();
+    final hh = time.hour.toString().padLeft(2, '0');
+    final mm = time.minute.toString().padLeft(2, '0');
+    final sameDay =
+        time.year == now.year && time.month == now.month && time.day == now.day;
+    return sameDay ? 'today $hh:$mm' : '${time.day}/${time.month} $hh:$mm';
   }
 }

@@ -9,6 +9,7 @@ import '../features/home/home_screen.dart';
 import '../features/insights/insights_screen.dart';
 import '../features/plan/plan_screen.dart';
 import '../features/profile/profile_screen.dart';
+import '../features/sync/sync_coordinator.dart';
 import '../features/transactions/add_transaction_sheet.dart';
 import 'config/app_config.dart';
 import 'theme.dart';
@@ -60,6 +61,8 @@ class _RootState extends ConsumerState<_Root> {
 
   @override
   Widget build(BuildContext context) {
+    // Phase 6A: starts owner-cache switching + sync on sign-in/out.
+    ref.watch(syncCoordinatorProvider);
     // Phase 4 age gate: a Google account with no date of birth on
     // file completes it once before entering the app. Unknown
     // profile status never gates (see needsDateOfBirthCompletion).

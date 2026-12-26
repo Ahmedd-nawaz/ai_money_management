@@ -9,6 +9,9 @@ import 'core/app_state.dart';
 import 'features/auth/auth_providers.dart';
 import 'features/auth/auth_service.dart';
 import 'features/auth/supabase_auth_service.dart';
+import 'features/sync/supabase_remote_store.dart';
+import 'features/sync/sync_coordinator.dart';
+import 'features/sync/sync_engine.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,6 +22,7 @@ Future<void> main() async {
   // --dart-define. Any failure (bad values, offline first run) falls
   // back to honest guest mode instead of blocking app start.
   AuthService authService = const NotConnectedAuthService();
+  RemoteStore? remoteStore;
   if (AppConfig.isSupabaseConfigured) {
     try {
       await Supabase.initialize(
@@ -26,6 +30,8 @@ Future<void> main() async {
         publishableKey: AppConfig.supabaseAnonKey,
       );
       authService = SupabaseAuthService(Supabase.instance.client);
+      // Phase 6A: same client backs core data sync.
+      remoteStore = SupabaseRemoteStore(Supabase.instance.client);
     } catch (e) {
       debugPrint('Supabase init failed, continuing as guest: $e');
     }
@@ -37,6 +43,7 @@ Future<void> main() async {
         initialDataProvider.overrideWithValue(initialData),
         sharedPreferencesProvider.overrideWithValue(prefs),
         authServiceProvider.overrideWithValue(authService),
+        remoteStoreProvider.overrideWithValue(remoteStore),
       ],
       child: const MoneyApp(),
     ),

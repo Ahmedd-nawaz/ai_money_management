@@ -4,16 +4,29 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../features/sync/sync_engine.dart';
 import 'models.dart';
 
-/// Local persistence (Phase 0). The whole [AppData] document is stored
-/// as JSON in shared_preferences. Later phases replace this with
-/// Supabase repositories behind the same controller interface.
+/// Local persistence. The whole [AppData] document is stored as JSON
+/// in shared_preferences, one document per owner (Phase 6A): the
+/// guest document keeps the original Phase 0 key, and each signed-in
+/// user gets their own cache key, so sign-out/account switching can
+/// never show another user's data. The signed-in cache is what sync
+/// pushes/pulls; the UI always reads the current owner's cache.
 abstract final class LocalStore {
-  static const String _key = 'app_data_v1';
+  static const String guestKey = 'app_data_v1';
 
-  static Future<AppData> load(SharedPreferences prefs) async {
-    final raw = prefs.getString(_key);
+  static String keyFor(String? ownerId) =>
+      ownerId == null ? guestKey : 'app_data_user_$ownerId';
+
+  static bool hasData(SharedPreferences prefs, String? ownerId) =>
+      prefs.containsKey(keyFor(ownerId));
+
+  static Future<AppData> load(
+    SharedPreferences prefs, {
+    String? ownerId,
+  }) async {
+    final raw = prefs.getString(keyFor(ownerId));
     if (raw == null) return AppData.initial();
     try {
       return AppData.fromJson(jsonDecode(raw) as Map<String, dynamic>);
@@ -23,8 +36,11 @@ abstract final class LocalStore {
     }
   }
 
-  static Future<void> save(SharedPreferences prefs, AppData data) =>
-      prefs.setString(_key, jsonEncode(data.toJson()));
+  static Future<void> save(
+    SharedPreferences prefs,
+    AppData data, {
+    String? ownerId,
+  }) => prefs.setString(keyFor(ownerId), jsonEncode(data.toJson()));
 }
 
 /// Overridden in main() with the loaded data and preferences instance.
@@ -40,6 +56,35 @@ class AppDataController extends Notifier<AppData> {
   Timer? _saveTimer;
   AppData? _pendingSave;
   SharedPreferences? _prefs;
+
+  /// Null = guest. Set by the sync coordinator on sign-in/out.
+  String? _ownerId;
+  String? get ownerId => _ownerId;
+
+  /// Set by the sync coordinator; called after core mutations so
+  /// dirty records/tombstones can be recorded for the next sync.
+  /// Null in guest-only builds and tests: behavior is unchanged.
+  void Function(CoreChange change)? onCoreChange;
+
+  void _emit(CoreChange change) => onCoreChange?.call(change);
+
+  /// Switches the visible cache to [ownerId]'s document (null =
+  /// guest), flushing any pending save for the previous owner first.
+  void switchOwner(String? ownerId, AppData data) {
+    _flushSave();
+    _ownerId = ownerId;
+    state = data;
+    _pendingSave = data;
+    _flushSave();
+  }
+
+  /// Applies a sync outcome to the current owner's cache without
+  /// re-marking records dirty.
+  void replaceFromSync(AppData data) {
+    state = data;
+    _pendingSave = data;
+    _flushSave();
+  }
 
   @override
   AppData build() {
@@ -69,53 +114,80 @@ class AppDataController extends Notifier<AppData> {
     final prefs = _prefs;
     if (pending != null && prefs != null) {
       // Fire-and-forget local save; the in-memory state is the truth.
-      LocalStore.save(prefs, pending);
+      LocalStore.save(prefs, pending, ownerId: _ownerId);
     }
   }
 
   // ---- Settings -------------------------------------------------------
-  void updateSettings(AppSettings settings) =>
-      _update(state.copyWith(settings: settings));
+  void updateSettings(AppSettings settings) {
+    _update(state.copyWith(settings: settings));
+    _emit(const CoreChange(preferencesChanged: true));
+  }
 
   void completeOnboarding() =>
       updateSettings(state.settings.copyWith(onboarded: true));
 
   // ---- Transactions ---------------------------------------------------
-  void addTransaction(Transaction transaction) => _update(
-    state.copyWith(transactions: [transaction, ...state.transactions]),
-  );
+  void addTransaction(Transaction transaction) {
+    final stamped = transaction.copyWith(updatedAt: DateTime.now());
+    _update(state.copyWith(transactions: [stamped, ...state.transactions]));
+    _emit(CoreChange(transactionIds: {stamped.id}));
+  }
 
-  void updateTransaction(Transaction transaction) => _update(
-    state.copyWith(
-      transactions: [
-        for (final t in state.transactions)
-          if (t.id == transaction.id) transaction else t,
-      ],
-    ),
-  );
+  void updateTransaction(Transaction transaction) {
+    final stamped = transaction.copyWith(updatedAt: DateTime.now());
+    _update(
+      state.copyWith(
+        transactions: [
+          for (final t in state.transactions)
+            if (t.id == stamped.id) stamped else t,
+        ],
+      ),
+    );
+    _emit(CoreChange(transactionIds: {stamped.id}));
+  }
 
-  void deleteTransaction(String id) => _update(
-    state.copyWith(
-      transactions: state.transactions.where((t) => t.id != id).toList(),
-    ),
-  );
+  void deleteTransaction(String id) {
+    final deleted = state.transactions.where((t) => t.id == id).toList();
+    _update(
+      state.copyWith(
+        transactions: state.transactions.where((t) => t.id != id).toList(),
+      ),
+    );
+    // Tombstone so the delete propagates on sync; Undo re-adds the
+    // same id, which clears the tombstone again.
+    _emit(CoreChange(deletedTransactions: deleted));
+  }
 
   // ---- Accounts -------------------------------------------------------
-  void addAccount(Account account) =>
-      _update(state.copyWith(accounts: [...state.accounts, account]));
+  void addAccount(Account account) {
+    final stamped = account.copyWith(updatedAt: DateTime.now());
+    _update(state.copyWith(accounts: [...state.accounts, stamped]));
+    _emit(CoreChange(accountIds: {stamped.id}));
+  }
 
-  void updateAccount(Account account) => _update(
-    state.copyWith(
-      accounts: [
-        for (final a in state.accounts)
-          if (a.id == account.id) account else a,
-      ],
-    ),
-  );
+  void updateAccount(Account account) {
+    final stamped = account.copyWith(updatedAt: DateTime.now());
+    _update(
+      state.copyWith(
+        accounts: [
+          for (final a in state.accounts)
+            if (a.id == stamped.id) stamped else a,
+        ],
+      ),
+    );
+    _emit(CoreChange(accountIds: {stamped.id}));
+  }
 
-  void deleteAccount(String id) => _update(
-    state.copyWith(accounts: state.accounts.where((a) => a.id != id).toList()),
-  );
+  void deleteAccount(String id) {
+    final deleted = state.accounts.where((a) => a.id == id).toList();
+    _update(
+      state.copyWith(
+        accounts: state.accounts.where((a) => a.id != id).toList(),
+      ),
+    );
+    _emit(CoreChange(deletedAccounts: deleted));
+  }
 
   // ---- Budgets --------------------------------------------------------
   void upsertBudget(Budget budget) {
@@ -197,12 +269,15 @@ class AppDataController extends Notifier<AppData> {
         transactions: [transaction, ...state.transactions],
       ),
     );
+    _emit(CoreChange(transactionIds: {transaction.id}));
   }
 
   /// Deletes all local financial data and returns to first-run state,
   /// keeping appearance/currency preferences.
   void deleteAllData() {
     final fresh = AppData.initial();
+    final deletedAccounts = state.accounts;
+    final deletedTransactions = state.transactions;
     _update(
       fresh.copyWith(
         settings: state.settings.copyWith(
@@ -210,6 +285,16 @@ class AppDataController extends Notifier<AppData> {
           bufferMinor: 0,
           onboarded: true,
         ),
+      ),
+    );
+    // Signed in, the wipe must propagate (soft deletes) or the next
+    // pull would resurrect everything.
+    _emit(
+      CoreChange(
+        accountIds: fresh.accounts.map((a) => a.id).toSet(),
+        deletedAccounts: deletedAccounts,
+        deletedTransactions: deletedTransactions,
+        preferencesChanged: true,
       ),
     );
   }

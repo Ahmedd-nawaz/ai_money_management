@@ -1,0 +1,319 @@
+/// Phase 6A sync coordinator: owns per-user cache switching,
+/// guest-data claiming, the offline queue (persisted [SyncMeta]),
+/// and when syncs run (sign-in, app start with a restored session,
+/// debounced after edits, app resume, manual "Sync now", and a
+/// retry timer after an offline failure).
+///
+/// Sign-out switches the visible cache back to the guest document,
+/// so a signed-in user's data is never visible to the next user or
+/// guest on the device. Their cache + pending queue stay stored
+/// under their own keys and resume on next sign-in.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../core/app_state.dart';
+import '../../core/models.dart';
+import '../auth/auth_providers.dart';
+import '../auth/auth_service.dart';
+import 'sync_engine.dart';
+
+/// Overridden in main() when Supabase is configured.
+final remoteStoreProvider = Provider<RemoteStore?>((ref) => null);
+
+enum SyncState { guest, notConnected, syncing, synced, offline, error }
+
+class SyncStatusInfo {
+  const SyncStatusInfo({
+    required this.state,
+    this.message,
+    this.lastSyncedAt,
+    this.pendingCount = 0,
+  });
+  final SyncState state;
+  final String? message;
+  final DateTime? lastSyncedAt;
+  final int pendingCount;
+}
+
+class SyncStatusNotifier extends Notifier<SyncStatusInfo> {
+  @override
+  SyncStatusInfo build() => const SyncStatusInfo(state: SyncState.guest);
+  void set(SyncStatusInfo info) => state = info;
+}
+
+final syncStatusProvider = NotifierProvider<SyncStatusNotifier, SyncStatusInfo>(
+  SyncStatusNotifier.new,
+);
+
+final syncCoordinatorProvider = Provider<SyncCoordinator>((ref) {
+  final coordinator = SyncCoordinator(ref);
+  ref.onDispose(coordinator.dispose);
+  coordinator.start();
+  return coordinator;
+});
+
+class SyncCoordinator {
+  SyncCoordinator(this._ref);
+
+  final Ref _ref;
+  SyncMeta _meta = SyncMeta();
+  Timer? _debounce;
+  Timer? _retry;
+  AppLifecycleListener? _lifecycle;
+  bool _syncing = false;
+  bool _rerunRequested = false;
+  Future<void> _chain = Future.value();
+
+  AppDataController get _controller => _ref.read(appDataProvider.notifier);
+  SharedPreferences? get _prefs => _ref.read(sharedPreferencesProvider);
+  RemoteStore? get _remote => _ref.read(remoteStoreProvider);
+
+  void start() {
+    _controller.onCoreChange = _onCoreChange;
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (_controller.ownerId != null) syncNow();
+      },
+    );
+    _ref.listen<AsyncValue<AuthUserInfo?>>(authUserProvider, (previous, next) {
+      final user = next.value;
+      // Serialize owner switches so a fast sign-out/in cannot race.
+      _chain = _chain.then((_) => _onAuthChanged(user));
+    }, fireImmediately: true);
+  }
+
+  void dispose() {
+    _debounce?.cancel();
+    _retry?.cancel();
+    _lifecycle?.dispose();
+    try {
+      if (_controller.onCoreChange == _onCoreChange) {
+        _controller.onCoreChange = null;
+      }
+    } catch (_) {
+      // Container already tearing down; nothing to unregister.
+    }
+  }
+
+  // ---- Owner switching / guest claim ------------------------------------
+
+  Future<void> _onAuthChanged(AuthUserInfo? user) async {
+    final prefs = _prefs;
+    if (user == null) {
+      if (_controller.ownerId != null) {
+        final guest = prefs == null
+            ? AppData.initial()
+            : await LocalStore.load(prefs);
+        _controller.switchOwner(null, guest);
+        _meta = SyncMeta();
+      }
+      _setStatus(const SyncStatusInfo(state: SyncState.guest));
+      return;
+    }
+    if (_controller.ownerId == user.id) return;
+    if (prefs == null) return;
+
+    _meta = _loadMeta(prefs, user.id);
+    final existing = LocalStore.hasData(prefs, user.id)
+        ? await LocalStore.load(prefs, ownerId: user.id)
+        : null;
+    // Guest document: current state when coming from guest mode,
+    // otherwise whatever is stored under the guest key.
+    final guest = _controller.ownerId == null
+        ? _ref.read(appDataProvider)
+        : await LocalStore.load(prefs);
+    final merge = mergeGuestIntoUser(
+      guest: guest,
+      existing: existing,
+      userId: user.id,
+    );
+    _meta.dirtyAccountIds.addAll(merge.dirtyAccountIds);
+    _meta.dirtyTransactionIds.addAll(merge.dirtyTransactionIds);
+    if (merge.preferencesDirty) {
+      _meta.preferencesDirty = true;
+      _meta.preferencesUpdatedAt ??= DateTime.now();
+    }
+    if (merge.guestHadData) _meta.guestClaimPending = true;
+    _controller.switchOwner(user.id, merge.data);
+    _saveMeta();
+    await syncNow();
+  }
+
+  // ---- Local changes ------------------------------------------------------
+
+  void _onCoreChange(CoreChange change) {
+    final ownerId = _controller.ownerId;
+    if (ownerId == null) return; // guest edits stay guest-local
+    final now = DateTime.now();
+    for (final id in change.accountIds) {
+      _meta.accountTombstones.remove(id); // undo of a delete
+      _meta.dirtyAccountIds.add(id);
+    }
+    for (final id in change.transactionIds) {
+      _meta.transactionTombstones.remove(id);
+      _meta.dirtyTransactionIds.add(id);
+    }
+    for (final account in change.deletedAccounts) {
+      _meta.dirtyAccountIds.remove(account.id);
+      _meta.accountTombstones[account.id] = AccountTombstone(
+        account: account,
+        deletedAt: now,
+      );
+    }
+    for (final tx in change.deletedTransactions) {
+      _meta.dirtyTransactionIds.remove(tx.id);
+      _meta.transactionTombstones[tx.id] = TransactionTombstone(
+        transaction: tx,
+        deletedAt: now,
+      );
+    }
+    if (change.preferencesChanged) {
+      _meta.preferencesDirty = true;
+      _meta.preferencesUpdatedAt = now;
+    }
+    _saveMeta();
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(seconds: 2), syncNow);
+  }
+
+  // ---- Sync ----------------------------------------------------------------
+
+  Future<void> syncNow() async {
+    final ownerId = _controller.ownerId;
+    if (ownerId == null) return;
+    final remote = _remote;
+    if (remote == null) {
+      _setStatus(const SyncStatusInfo(state: SyncState.notConnected));
+      return;
+    }
+    if (_syncing) {
+      _rerunRequested = true;
+      return;
+    }
+    _syncing = true;
+    _setStatus(
+      SyncStatusInfo(
+        state: SyncState.syncing,
+        lastSyncedAt: _meta.lastSyncedAt,
+        pendingCount: _pendingCount,
+      ),
+    );
+    final localBefore = _ref.read(appDataProvider);
+    // Work on a copy: if sync fails, the persisted queue is intact.
+    final metaCopy = SyncMeta.fromJson(_meta.toJson());
+    try {
+      final outcome = await SyncEngine(remote).sync(
+        local: localBefore,
+        meta: metaCopy,
+        userId: ownerId,
+        now: DateTime.now(),
+      );
+      final editedDuringSync = !identical(
+        _ref.read(appDataProvider),
+        localBefore,
+      );
+      if (editedDuringSync) {
+        // Keep the user's in-flight edits and their dirty marks;
+        // pulled changes arrive on the rerun below.
+        _meta.knownAccountIds
+          ..clear()
+          ..addAll(metaCopy.knownAccountIds);
+        _meta.knownTransactionIds
+          ..clear()
+          ..addAll(metaCopy.knownTransactionIds);
+        _meta.lastSyncedAt = metaCopy.lastSyncedAt;
+        _rerunRequested = true;
+      } else {
+        _meta = metaCopy;
+        _controller.replaceFromSync(outcome.data);
+      }
+      _saveMeta();
+      await _clearClaimedGuestCopy(ownerId);
+      _setStatus(
+        SyncStatusInfo(
+          state: SyncState.synced,
+          lastSyncedAt: _meta.lastSyncedAt,
+          pendingCount: _pendingCount,
+        ),
+      );
+    } on SyncException catch (e) {
+      _setStatus(
+        SyncStatusInfo(
+          state: e.kind == SyncErrorKind.offline
+              ? SyncState.offline
+              : SyncState.error,
+          message: e.message,
+          lastSyncedAt: _meta.lastSyncedAt,
+          pendingCount: _pendingCount,
+        ),
+      );
+      if (e.kind == SyncErrorKind.offline) {
+        _retry?.cancel();
+        _retry = Timer(const Duration(seconds: 30), syncNow);
+      }
+    } finally {
+      _syncing = false;
+      if (_rerunRequested) {
+        _rerunRequested = false;
+        unawaited(syncNow());
+      }
+    }
+  }
+
+  int get _pendingCount =>
+      _meta.dirtyAccountIds.length +
+      _meta.dirtyTransactionIds.length +
+      _meta.accountTombstones.length +
+      _meta.transactionTombstones.length +
+      (_meta.preferencesDirty ? 1 : 0);
+
+  /// After guest data has been claimed AND uploaded, clear the guest
+  /// copy so signing out shows a clean guest mode instead of a stale
+  /// duplicate of the account's data. Appearance/currency carry over.
+  Future<void> _clearClaimedGuestCopy(String ownerId) async {
+    if (!_meta.guestClaimPending) return;
+    final prefs = _prefs;
+    if (prefs == null) return;
+    final settings = _ref.read(appDataProvider).settings;
+    final fresh = AppData.initial().copyWith(
+      settings: AppSettings(
+        currencyCode: settings.currencyCode,
+        appearance: settings.appearance,
+        onboarded: true,
+      ),
+    );
+    await LocalStore.save(prefs, fresh);
+    _meta.guestClaimPending = false;
+    _saveMeta();
+  }
+
+  // ---- Meta persistence -----------------------------------------------------
+
+  String _metaKey(String userId) => 'sync_meta_$userId';
+
+  SyncMeta _loadMeta(SharedPreferences prefs, String userId) {
+    final raw = prefs.getString(_metaKey(userId));
+    if (raw == null) return SyncMeta();
+    try {
+      return SyncMeta.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return SyncMeta();
+    }
+  }
+
+  void _saveMeta() {
+    final prefs = _prefs;
+    final ownerId = _controller.ownerId;
+    if (prefs == null || ownerId == null) return;
+    prefs.setString(_metaKey(ownerId), jsonEncode(_meta.toJson()));
+  }
+
+  void _setStatus(SyncStatusInfo info) =>
+      _ref.read(syncStatusProvider.notifier).set(info);
+}
