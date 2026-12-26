@@ -60,6 +60,13 @@ class _RootState extends ConsumerState<_Root> {
 
   @override
   Widget build(BuildContext context) {
+    // Phase 4 age gate: a Google account with no date of birth on
+    // file completes it once before entering the app. Unknown
+    // profile status never gates (see needsDateOfBirthCompletion).
+    final needsDob = ref.watch(dobCompletionProvider);
+    if (needsDob.value == true) {
+      return const DateOfBirthCompletionScreen();
+    }
     final onboarded = ref.watch(
       appDataProvider.select((d) => d.settings.onboarded),
     );

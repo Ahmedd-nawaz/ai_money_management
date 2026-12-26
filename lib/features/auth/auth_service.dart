@@ -5,8 +5,9 @@
 /// Supabase is configured at build time via --dart-define (see
 /// lib/app/config/app_config.dart). Otherwise [NotConnectedAuthService]
 /// keeps every flow honest instead of faking a successful sign-in, and
-/// guest/manual mode stays fully working. Google (Phase 4) and phone
-/// OTP (Phase 5) remain not-connected.
+/// guest/manual mode stays fully working. Google sign-in (Phase 4)
+/// activates with its own build-time client ID; phone OTP (Phase 5)
+/// remains not-connected.
 ///
 /// Passwords are handled only by Supabase Auth and are never stored,
 /// logged, or persisted by the app in any phase.
@@ -20,6 +21,8 @@ class AuthUserInfo {
     required this.emailConfirmed,
     this.displayName,
     this.dateOfBirth,
+    this.providers = const [],
+    this.avatarUrl,
   });
 
   final String id;
@@ -30,6 +33,35 @@ class AuthUserInfo {
   /// Self-declared date of birth from sign-up (18+ age gate), when
   /// known. Sensitive: never log or display it.
   final DateTime? dateOfBirth;
+
+  /// Linked identity providers, e.g. ['email', 'google'].
+  final List<String> providers;
+
+  final String? avatarUrl;
+
+  bool get hasGoogle => providers.contains('google');
+}
+
+/// Whether the profiles row holds a date of birth. [unknown] means
+/// the check could not run (offline, migration 08 not applied yet):
+/// the app must not lock the user out on an unknown.
+enum ProfileDobStatus { known, missing, unknown }
+
+/// Pure decision for the one-time date-of-birth completion gate
+/// (Phase 4): Google supplies no date of birth, so a signed-in user
+/// with a Google identity and no known date of birth must complete
+/// it once. Email-only users are never gated here (they declared it
+/// at sign-up; a missing value for them means migration 08 timing,
+/// not an unverified age), and an [ProfileDobStatus.unknown] check
+/// never traps anyone.
+bool needsDateOfBirthCompletion({
+  required List<String> providers,
+  required DateTime? metadataDateOfBirth,
+  required ProfileDobStatus profileStatus,
+}) {
+  if (!providers.contains('google')) return false;
+  if (metadataDateOfBirth != null) return false;
+  return profileStatus == ProfileDobStatus.missing;
 }
 
 sealed class AuthResult {
@@ -76,6 +108,12 @@ class AuthInfo extends AuthResult {
   final String message;
 }
 
+/// The user dismissed a provider flow (e.g. closed the Google
+/// account chooser). UI returns silently — no error dialog.
+class AuthCancelled extends AuthResult {
+  const AuthCancelled();
+}
+
 class AuthFailure extends AuthResult {
   const AuthFailure(this.message, {this.emailNotConfirmed = false});
 
@@ -101,6 +139,21 @@ abstract interface class AuthService {
   Stream<void> get passwordRecoveryEvents;
 
   Future<AuthResult> signInWithGoogle();
+
+  /// Link a Google identity to the signed-in account (manual
+  /// linking; must be enabled in the Supabase dashboard).
+  Future<AuthResult> linkGoogle();
+
+  /// Remove the Google identity. Only offered when another identity
+  /// remains, so the account can never lose its last sign-in method.
+  Future<AuthResult> unlinkGoogle();
+
+  /// Whether the profiles row already holds a date of birth.
+  Future<ProfileDobStatus> profileDobStatus();
+
+  /// Store the self-declared date of birth (18+ gate completion for
+  /// Google accounts). Validates age before saving.
+  Future<AuthResult> completeDateOfBirth(DateTime dateOfBirth);
   Future<AuthResult> requestPhoneOtp(String phoneNumber);
   Future<AuthResult> verifyPhoneOtp(String phoneNumber, String code);
   Future<AuthResult> signInWithEmail(String email, String password);
@@ -154,6 +207,22 @@ class NotConnectedAuthService implements AuthService {
   @override
   Future<AuthResult> signInWithGoogle() async =>
       const AuthNotConnected('Google sign-in');
+
+  @override
+  Future<AuthResult> linkGoogle() async =>
+      const AuthNotConnected('Google sign-in');
+
+  @override
+  Future<AuthResult> unlinkGoogle() async =>
+      const AuthNotConnected('Google sign-in');
+
+  @override
+  Future<ProfileDobStatus> profileDobStatus() async =>
+      ProfileDobStatus.unknown;
+
+  @override
+  Future<AuthResult> completeDateOfBirth(DateTime dateOfBirth) async =>
+      const AuthNotConnected('Account setup');
 
   @override
   Future<AuthResult> requestPhoneOtp(String phoneNumber) async =>

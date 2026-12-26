@@ -92,7 +92,11 @@ class WelcomeScreen extends ConsumerWidget {
 }
 
 Future<void> _handleAuthResult(BuildContext context, AuthResult result) async {
-  if (result is AuthNotConnected) {
+  if (result is AuthCancelled) {
+    // User dismissed the provider flow (e.g. Google chooser):
+    // return silently, no dialog.
+    return;
+  } else if (result is AuthNotConnected) {
     await showNotConnectedDialog(
       context,
       title: '${result.provider} not connected yet',
@@ -1025,4 +1029,146 @@ String? _validateEmail(String? value) {
   final email = value?.trim() ?? '';
   final valid = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email);
   return valid ? null : 'Enter a valid email address';
+}
+
+/// One-time date-of-birth completion for Google accounts (Phase 4).
+/// Google supplies no date of birth, so the 18+ gate is completed
+/// here after first Google sign-in. Shown by the root gate in
+/// app.dart only when the profile has no date of birth on file.
+class DateOfBirthCompletionScreen extends ConsumerStatefulWidget {
+  const DateOfBirthCompletionScreen({super.key});
+
+  @override
+  ConsumerState<DateOfBirthCompletionScreen> createState() =>
+      _DateOfBirthCompletionScreenState();
+}
+
+class _DateOfBirthCompletionScreenState
+    extends ConsumerState<DateOfBirthCompletionScreen> {
+  final _controller = TextEditingController();
+  DateTime? _dateOfBirth;
+  String? _error;
+  bool _loading = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      helpText: 'Select your date of birth',
+      initialDate: _dateOfBirth ?? DateTime(now.year - 25, now.month, now.day),
+      firstDate: DateTime(now.year - maximumPlausibleAge, now.month, now.day),
+      lastDate: now,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _dateOfBirth = picked;
+      _controller.text = DateFormat('d MMM yyyy').format(picked);
+      if (_error != null) _error = validateDateOfBirth(picked);
+    });
+  }
+
+  Future<void> _submit() async {
+    final error = validateDateOfBirth(_dateOfBirth);
+    setState(() => _error = error);
+    if (error != null) {
+      if (_dateOfBirth != null &&
+          ageOn(_dateOfBirth!, DateTime.now()) < minimumAccountAge) {
+        // Under 18: sign out (account is not deleted automatically)
+        // and explain plainly.
+        await showNotConnectedDialog(
+          context,
+          title: 'You must be 18 or older',
+          message:
+              'This app is for adults aged 18 or older, so we have '
+              'signed you out. Your account has not been deleted; '
+              'contact support if you believe this is a mistake.',
+        );
+        await ref.read(authServiceProvider).signOut();
+      }
+      return;
+    }
+    setState(() => _loading = true);
+    final result = await ref
+        .read(authServiceProvider)
+        .completeDateOfBirth(_dateOfBirth!);
+    if (!mounted) return;
+    setState(() => _loading = false);
+    if (result is AuthInfo) {
+      // Refresh the gate; metadata now carries the date of birth.
+      ref.invalidate(dobCompletionProvider);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(result.message)));
+    } else {
+      await _handleAuthResult(context, result);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('One last step')),
+      body: ListView(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        children: [
+          Text('Confirm your age', style: context.text.headlineSmall),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'Google does not share your date of birth with us. '
+            'This app is for adults, so please confirm you are '
+            '18 or older. This is asked once and never shown '
+            'publicly.',
+            style: context.text.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          TextFormField(
+            readOnly: true,
+            onTap: _pick,
+            controller: _controller,
+            decoration: InputDecoration(
+              labelText: 'Date of birth',
+              hintText: 'Select date',
+              helperText:
+                  'Used only to confirm you are 18 or older. '
+                  'Never shown publicly.',
+              errorText: _error,
+              suffixIcon: IconButton(
+                tooltip: 'Select date of birth',
+                constraints: const BoxConstraints(
+                  minWidth: 48,
+                  minHeight: 48,
+                ),
+                icon: const Icon(Icons.calendar_today_outlined),
+                onPressed: _pick,
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          FilledButton(
+            onPressed: _loading ? null : _submit,
+            child: _loading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('Continue'),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          TextButton(
+            onPressed: _loading
+                ? null
+                : () => ref.read(authServiceProvider).signOut(),
+            child: const Text('Sign out instead'),
+          ),
+        ],
+      ),
+    );
+  }
 }

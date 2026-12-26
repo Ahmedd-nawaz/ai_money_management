@@ -160,7 +160,9 @@ class ProfileScreen extends ConsumerWidget {
                   subtitle: Text(
                     authUser == null
                         ? 'Google, phone, email'
-                        : 'Email connected · Google and phone later',
+                        : authUser.hasGoogle
+                        ? 'Google connected'
+                        : 'Email connected · link Google',
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(
@@ -702,9 +704,9 @@ class ConnectedMethodsScreen extends ConsumerWidget {
       context,
       title: '$provider not connected yet',
       message:
-          'This sign-in method arrives in a later phase. You '
-          'will be able to link Google, phone, and email to one '
-          'account without duplicate profiles.',
+          'This sign-in method arrives in a later phase. Google '
+          'and email already link to one account without '
+          'duplicate profiles.',
     );
 
     return Scaffold(
@@ -719,11 +721,66 @@ class ConnectedMethodsScreen extends ConsumerWidget {
                 ListTile(
                   leading: const Icon(Icons.g_mobiledata, size: 28),
                   title: const Text('Google'),
-                  subtitle: const Text('Not connected'),
-                  trailing: TextButton(
-                    onPressed: () => notConnected('Google sign-in'),
-                    child: const Text('Connect'),
+                  subtitle: Text(
+                    authUser?.hasGoogle == true
+                        ? 'Connected · ${authUser!.email}'
+                        : authUser != null
+                        ? 'Link Google to this account'
+                        : auth.isConnected
+                        ? 'Available — log in with Google'
+                        : 'Not connected',
                   ),
+                  trailing: authUser?.hasGoogle == true
+                      ? ((authUser!.providers.length > 1)
+                            ? TextButton(
+                                onPressed: () async {
+                                  final result = await auth.unlinkGoogle();
+                                  if (!context.mounted) return;
+                                  if (result is AuthInfo) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(result.message)),
+                                    );
+                                  } else if (result is AuthFailure) {
+                                    await showNotConnectedDialog(
+                                      context,
+                                      title: 'Something went wrong',
+                                      message: result.message,
+                                    );
+                                  }
+                                },
+                                child: const Text('Disconnect'),
+                              )
+                            : const Icon(Icons.check_circle_outline))
+                      : TextButton(
+                          onPressed: () async {
+                            if (!auth.isConnected) {
+                              await notConnected('Google sign-in');
+                              return;
+                            }
+                            final result = authUser != null
+                                ? await auth.linkGoogle()
+                                : await auth.signInWithGoogle();
+                            if (!context.mounted) return;
+                            if (result is AuthSuccess) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Google connected'),
+                                ),
+                              );
+                            } else if (result is AuthCancelled) {
+                              return;
+                            } else if (result is AuthNotConnected) {
+                              await notConnected('Google sign-in');
+                            } else if (result is AuthFailure) {
+                              await showNotConnectedDialog(
+                                context,
+                                title: 'Something went wrong',
+                                message: result.message,
+                              );
+                            }
+                          },
+                          child: const Text('Connect'),
+                        ),
                 ),
                 const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
                 ListTile(

@@ -12,6 +12,7 @@ import 'package:ai_money_management/features/auth/auth_service.dart';
 import 'package:ai_money_management/features/auth/auth_validation.dart';
 import 'package:ai_money_management/features/auth/supabase_auth_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -57,6 +58,24 @@ void main() {
       // Tests run without --dart-define, so this must be false here.
       expect(AppConfig.isSupabaseConfigured, isFalse);
       expect(AppConfig.emailAuthEnabled, isFalse);
+      expect(AppConfig.googleSignInEnabled, isFalse);
+    });
+
+    test('Google client ID validation rejects placeholders', () {
+      expect(
+        AppConfig.isValidGoogleClientId(
+          '1234567890-abcdefghijklmnop.apps.googleusercontent.com',
+        ),
+        isTrue,
+      );
+      expect(
+        AppConfig.isValidGoogleClientId(
+          'YOUR-WEB-CLIENT-ID.apps.googleusercontent.com',
+        ),
+        isFalse,
+      );
+      expect(AppConfig.isValidGoogleClientId(''), isFalse);
+      expect(AppConfig.isValidGoogleClientId('not-a-client-id'), isFalse);
     });
   });
 
@@ -371,6 +390,106 @@ void main() {
 
     expect(find.text('Enter your name'), findsOneWidget);
     expect(find.text('Enter your date of birth'), findsOneWidget);
+  });
+
+  group('Google sign-in (Phase 4)', () {
+    test('cancellation is silent, misconfiguration is accurate', () {
+      expect(
+        mapGoogleSignInError(
+          const GoogleSignInException(
+            code: GoogleSignInExceptionCode.canceled,
+          ),
+        ),
+        isA<AuthCancelled>(),
+      );
+      final failure = mapGoogleSignInError(
+        const GoogleSignInException(
+          code: GoogleSignInExceptionCode.clientConfigurationError,
+          description: 'DEVELOPER_ERROR',
+        ),
+      );
+      expect(failure, isA<AuthFailure>());
+      expect(
+        (failure as AuthFailure).message,
+        contains('SHA-1'),
+      );
+      expect(failure.message, isNot(contains('connection')));
+    });
+
+    test('manual linking disabled maps to dashboard guidance', () {
+      final failure = mapAuthError(
+        const AuthException(
+          'Manual linking is disabled',
+          code: 'manual_linking_disabled',
+        ),
+        includeDebugCode: false,
+      );
+      expect(failure.message, contains('manual linking'));
+    });
+
+    test('DOB completion gate decision', () {
+      // New Google account, no DOB anywhere: gate.
+      expect(
+        needsDateOfBirthCompletion(
+          providers: const ['google'],
+          metadataDateOfBirth: null,
+          profileStatus: ProfileDobStatus.missing,
+        ),
+        isTrue,
+      );
+      // Linked email account with DOB on profile: no gate.
+      expect(
+        needsDateOfBirthCompletion(
+          providers: const ['email', 'google'],
+          metadataDateOfBirth: null,
+          profileStatus: ProfileDobStatus.known,
+        ),
+        isFalse,
+      );
+      // DOB in metadata: no gate.
+      expect(
+        needsDateOfBirthCompletion(
+          providers: const ['google'],
+          metadataDateOfBirth: DateTime(1990, 6, 5),
+          profileStatus: ProfileDobStatus.missing,
+        ),
+        isFalse,
+      );
+      // Unknown profile status never traps the user.
+      expect(
+        needsDateOfBirthCompletion(
+          providers: const ['google'],
+          metadataDateOfBirth: null,
+          profileStatus: ProfileDobStatus.unknown,
+        ),
+        isFalse,
+      );
+      // Email-only users are never gated here.
+      expect(
+        needsDateOfBirthCompletion(
+          providers: const ['email'],
+          metadataDateOfBirth: null,
+          profileStatus: ProfileDobStatus.missing,
+        ),
+        isFalse,
+      );
+    });
+  });
+
+  testWidgets('unconfigured Google button shows honest state', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(home: LoginScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final googleButton = find.text('Continue with Google');
+    expect(googleButton, findsOneWidget);
+    await tester.tap(googleButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Google sign-in not connected yet'), findsOneWidget);
   });
 }
 

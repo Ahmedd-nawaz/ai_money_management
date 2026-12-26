@@ -28,3 +28,18 @@ final authUserProvider = StreamProvider<AuthUserInfo?>((ref) async* {
 final passwordRecoveryProvider = StreamProvider<void>((ref) {
   return ref.watch(authServiceProvider).passwordRecoveryEvents;
 });
+
+/// One-time date-of-birth completion gate (Phase 4): true only for a
+/// signed-in Google account with no known date of birth. Unknown
+/// profile status (offline / migration 08 pending) never gates.
+final dobCompletionProvider = FutureProvider<bool>((ref) async {
+  final user = ref.watch(authUserProvider).value;
+  if (user == null) return false;
+  if (!user.hasGoogle || user.dateOfBirth != null) return false;
+  final status = await ref.read(authServiceProvider).profileDobStatus();
+  return needsDateOfBirthCompletion(
+    providers: user.providers,
+    metadataDateOfBirth: user.dateOfBirth,
+    profileStatus: status,
+  );
+});

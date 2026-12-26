@@ -1,1 +1,8 @@
 #include "Generated.xcconfig"
+
+// Phase 4 Google sign-in (iOS). Replace BOTH placeholders with the
+// iOS OAuth client values from Google Cloud Console before testing
+// Google login on iOS (docs/PHASE_4_SETUP.md). Client IDs are
+// identifiers, not secrets; the client SECRET never goes in the app.
+GOOGLE_IOS_CLIENT_ID = YOUR-IOS-CLIENT-ID.apps.googleusercontent.com
+GOOGLE_IOS_REVERSED_CLIENT_ID = com.googleusercontent.apps.YOUR-IOS-CLIENT-ID

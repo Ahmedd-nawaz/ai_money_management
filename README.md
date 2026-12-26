@@ -1,14 +1,16 @@
 # AI Money Management
 
 A premium, calm, local-first AI money management app built with Flutter.
-Phase 3: complete local features plus real Supabase email/password
+Phase 4: complete local features plus real Supabase email/password
 auth (required name, 18+ date-of-birth age gate at sign-up,
-verification, reset, change email/password, show/hide password) that
-activates when configured via --dart-define — see
-docs/PHASE_3_SETUP.md. The age gate is self-declared date of birth,
+verification, reset, change email/password, show/hide password) and
+native Google sign-in with account linking and a one-time
+date-of-birth completion for Google accounts — both activate when
+configured via --dart-define. See docs/PHASE_3_SETUP.md and
+docs/PHASE_4_SETUP.md. The age gate is self-declared date of birth,
 not identity/KYC verification; date of birth is stored only on the
 user's own profile row and never shown publicly. Without
-configuration the app runs in honest guest mode. Google, phone OTP,
+configuration the app runs in honest guest mode. Phone OTP,
 cloud sync, and billing arrive in later phases.
 
 ## Phase 0 scope
@@ -42,8 +44,8 @@ cloud sync, and billing arrive in later phases.
 
 **Honest limitations (by design, not bugs):**
 
-- Email auth is real when Supabase is configured (Phase 3); Google and
-  phone OTP still end in clear "not connected yet" states. Passwords
+- Email and Google auth are real when configured (Phases 3-4);
+  phone OTP still ends in a clear "not connected yet" state. Passwords
   are handled only by Supabase Auth, never stored by the app. Guest /
   manual mode is fully usable, and signing in does not yet sync local
   records (data layer is a later phase).
