@@ -72,6 +72,31 @@ class AppDataController extends Notifier<AppData> {
 
   void _emit(CoreChange change) => onCoreChange?.call(change);
 
+  /// 30-day trash (Phase 13): deleted records stay restorable
+  /// locally for 30 days. Sync tombstones still propagate; a
+  /// restore re-adds the same id, clearing the tombstone.
+  List<TrashItem> _trashWith(TrashItem item) {
+    final cutoff = DateTime.now().subtract(const Duration(days: 30));
+    return [
+      item,
+      ...state.trash.where(
+        (e) => e.id != item.id && e.deletedAt.isAfter(cutoff),
+      ),
+    ];
+  }
+
+  TrashItem _trashItem(
+    String kind,
+    String title,
+    Map<String, dynamic> payload,
+  ) => TrashItem(
+    id: newId(),
+    kind: kind,
+    title: title,
+    payload: payload,
+    deletedAt: DateTime.now(),
+  );
+
   /// Switches the visible cache to [ownerId]'s document (null =
   /// guest), flushing any pending save for the previous owner first.
   void switchOwner(String? ownerId, AppData data) {
@@ -216,6 +241,18 @@ class AppDataController extends Notifier<AppData> {
         khataEntries: state.khataEntries
             .where((e) => e.transactionId != id)
             .toList(),
+        trash: deleted.isEmpty
+            ? state.trash
+            : _trashWith(
+                linkedEntries.isEmpty
+                    ? _trashItem('transaction', deleted.first.name, {
+                        'transaction': deleted.first.toJson(),
+                      })
+                    : _trashItem('khataEntry', deleted.first.name, {
+                        'entry': linkedEntries.first.toJson(),
+                        'transaction': deleted.first.toJson(),
+                      }),
+              ),
       ),
     );
     // Tombstone so the delete propagates on sync; Undo re-adds the
@@ -288,7 +325,18 @@ class AppDataController extends Notifier<AppData> {
   void deleteBudget(String id) {
     final deleted = state.budgets.where((b) => b.id == id).toList();
     _update(
-      state.copyWith(budgets: state.budgets.where((b) => b.id != id).toList()),
+      state.copyWith(
+        budgets: state.budgets.where((b) => b.id != id).toList(),
+        trash: deleted.isEmpty
+            ? state.trash
+            : _trashWith(
+                _trashItem(
+                  'budget',
+                  deleted.first.category ?? 'Overall budget',
+                  {'record': deleted.first.toJson()},
+                ),
+              ),
+      ),
     );
     _emit(CoreChange(deletedBudgets: deleted));
   }
@@ -313,7 +361,16 @@ class AppDataController extends Notifier<AppData> {
   void deleteGoal(String id) {
     final deleted = state.goals.where((g) => g.id == id).toList();
     _update(
-      state.copyWith(goals: state.goals.where((g) => g.id != id).toList()),
+      state.copyWith(
+        goals: state.goals.where((g) => g.id != id).toList(),
+        trash: deleted.isEmpty
+            ? state.trash
+            : _trashWith(
+                _trashItem('goal', deleted.first.name, {
+                  'record': deleted.first.toJson(),
+                }),
+              ),
+      ),
     );
     _emit(CoreChange(deletedGoals: deleted));
   }
@@ -338,7 +395,16 @@ class AppDataController extends Notifier<AppData> {
   void deleteBill(String id) {
     final deleted = state.bills.where((b) => b.id == id).toList();
     _update(
-      state.copyWith(bills: state.bills.where((b) => b.id != id).toList()),
+      state.copyWith(
+        bills: state.bills.where((b) => b.id != id).toList(),
+        trash: deleted.isEmpty
+            ? state.trash
+            : _trashWith(
+                _trashItem('bill', deleted.first.name, {
+                  'record': deleted.first.toJson(),
+                }),
+              ),
+      ),
     );
     _emit(CoreChange(deletedBills: deleted));
   }
@@ -549,6 +615,20 @@ class AppDataController extends Notifier<AppData> {
         transactions: state.transactions
             .where((t) => !linkedTxIds.contains(t.id))
             .toList(),
+        trash: deleted.isEmpty
+            ? state.trash
+            : _trashWith(
+                _trashItem(
+                  'khataEntry',
+                  deletedTxs.isEmpty ? 'Udhar entry' : deletedTxs.first.name,
+                  {
+                    'entry': deleted.first.toJson(),
+                    'transaction': deletedTxs.isEmpty
+                        ? null
+                        : deletedTxs.first.toJson(),
+                  },
+                ),
+              ),
       ),
     );
     _emit(
@@ -569,8 +649,14 @@ class AppDataController extends Notifier<AppData> {
     final deletedTxs = state.transactions
         .where((t) => linkedTxIds.contains(t.id))
         .toList();
+    final deletedCommitments = state.khataCommitments
+        .where((c) => c.personId == id)
+        .toList();
     _update(
       state.copyWith(
+        khataCommitments: state.khataCommitments
+            .where((c) => c.personId != id)
+            .toList(),
         khataPeople: state.khataPeople.where((p) => p.id != id).toList(),
         khataEntries: state.khataEntries
             .where((e) => e.personId != id)
@@ -585,7 +671,375 @@ class AppDataController extends Notifier<AppData> {
         deletedKhataPeople: deletedPeople,
         deletedKhataEntries: deletedEntries,
         deletedTransactions: deletedTxs,
+        deletedRecords: [
+          for (final c in deletedCommitments)
+            Phase13Deleted('commitment', c.toJson()),
+        ],
       ),
+    );
+  }
+
+  // ---- Phase 13: commitments, committee, zakat, trash ----
+  KhataCommitment addKhataCommitment({
+    required String personName,
+    required CommitmentDirection direction,
+    required int amountMinor,
+    required DateTime dueAt,
+    String note = '',
+  }) {
+    final existing = khataPersonByName(personName);
+    final person =
+        existing ??
+        KhataPerson(
+          id: newId(),
+          name: personName.trim(),
+          updatedAt: DateTime.now(),
+        );
+    final commitment = KhataCommitment(
+      id: newId(),
+      personId: person.id,
+      direction: direction,
+      amountMinor: amountMinor,
+      dueAt: dueAt,
+      note: note,
+      updatedAt: DateTime.now(),
+    );
+    _update(
+      state.copyWith(
+        khataPeople: existing == null
+            ? [...state.khataPeople, person]
+            : state.khataPeople,
+        khataCommitments: [commitment, ...state.khataCommitments],
+      ),
+    );
+    _emit(
+      CoreChange(
+        khataPersonIds: existing == null ? {person.id} : const {},
+        recordIds: {'commitment:${commitment.id}'},
+      ),
+    );
+    return commitment;
+  }
+
+  void upsertKhataCommitment(KhataCommitment commitment) {
+    final stamped = commitment.copyWith(updatedAt: DateTime.now());
+    final exists = state.khataCommitments.any((c) => c.id == stamped.id);
+    _update(
+      state.copyWith(
+        khataCommitments: exists
+            ? [
+                for (final c in state.khataCommitments)
+                  if (c.id == stamped.id) stamped else c,
+              ]
+            : [stamped, ...state.khataCommitments],
+      ),
+    );
+    _emit(CoreChange(recordIds: {'commitment:${stamped.id}'}));
+  }
+
+  void deleteKhataCommitment(String id) {
+    final deleted = state.khataCommitments.where((c) => c.id == id).toList();
+    _update(
+      state.copyWith(
+        khataCommitments: state.khataCommitments
+            .where((c) => c.id != id)
+            .toList(),
+      ),
+    );
+    _emit(
+      CoreChange(
+        deletedRecords: [
+          for (final c in deleted) Phase13Deleted('commitment', c.toJson()),
+        ],
+      ),
+    );
+  }
+
+  /// Mark paid: NOW the real entry + linked transaction are
+  /// created and the balance moves. Pay = repaidGiven when I owe,
+  /// else lent; receive = repaidReceived when they owe, else
+  /// borrowed. Returns the created entry.
+  KhataEntry? markCommitmentPaid(String id, {String? accountId}) {
+    final commitment = state.khataCommitments
+        .where((c) => c.id == id)
+        .firstOrNull;
+    if (commitment == null || !commitment.isPending) return null;
+    final person = state.khataPeople
+        .where((p) => p.id == commitment.personId)
+        .firstOrNull;
+    if (person == null) return null;
+    var balance = 0;
+    for (final e in state.khataEntries.where((e) => e.personId == person.id)) {
+      balance += e.signedBalanceMinor;
+    }
+    final kind = switch (commitment.direction) {
+      CommitmentDirection.pay =>
+        balance > 0 ? KhataKind.repaidGiven : KhataKind.lent,
+      CommitmentDirection.receive =>
+        balance < 0 ? KhataKind.repaidReceived : KhataKind.borrowed,
+    };
+    final entry = addKhataEntry(
+      personName: person.name,
+      kind: kind,
+      amountMinor: commitment.amountMinor,
+      note: commitment.note,
+      accountId: accountId,
+      source: 'khata_commitment',
+    );
+    upsertKhataCommitment(
+      commitment.copyWith(status: CommitmentStatus.paid, paidEntryId: entry.id),
+    );
+    return entry;
+  }
+
+  void upsertCommittee(Committee committee) {
+    final stamped = committee.copyWith(updatedAt: DateTime.now());
+    final exists = state.committees.any((c) => c.id == stamped.id);
+    _update(
+      state.copyWith(
+        committees: exists
+            ? [
+                for (final c in state.committees)
+                  if (c.id == stamped.id) stamped else c,
+              ]
+            : [...state.committees, stamped],
+      ),
+    );
+    _emit(CoreChange(recordIds: {'committee:${stamped.id}'}));
+  }
+
+  void deleteCommittee(String id) {
+    final deleted = state.committees.where((c) => c.id == id).toList();
+    final payments = state.committeePayments
+        .where((p) => p.committeeId == id)
+        .toList();
+    final txIds = payments
+        .map((p) => p.transactionId)
+        .whereType<String>()
+        .toSet();
+    final deletedTxs = state.transactions
+        .where((t) => txIds.contains(t.id))
+        .toList();
+    _update(
+      state.copyWith(
+        committees: state.committees.where((c) => c.id != id).toList(),
+        committeePayments: state.committeePayments
+            .where((p) => p.committeeId != id)
+            .toList(),
+        transactions: state.transactions
+            .where((t) => !txIds.contains(t.id))
+            .toList(),
+        trash: deleted.isEmpty
+            ? state.trash
+            : _trashWith(
+                _trashItem('committee', deleted.first.name, {
+                  'committee': deleted.first.toJson(),
+                  'payments': payments.map((p) => p.toJson()).toList(),
+                  'transactions': deletedTxs.map((t) => t.toJson()).toList(),
+                }),
+              ),
+      ),
+    );
+    _emit(
+      CoreChange(
+        deletedTransactions: deletedTxs,
+        deletedRecords: [
+          for (final p in payments)
+            Phase13Deleted('committeePayment', p.toJson()),
+          for (final c in deleted) Phase13Deleted('committee', c.toJson()),
+        ],
+      ),
+    );
+  }
+
+  /// Marks an instalment paid (or pot received) with a linked
+  /// Committee-category transaction: savings-like, excluded from
+  /// income/spending reports, balance moves.
+  CommitteePayment? markCommitteePayment(
+    String committeeId, {
+    required int monthIndex,
+    required CommitteePaymentKind kind,
+    String? accountId,
+    DateTime? paidAt,
+  }) {
+    final committee = state.committees
+        .where((c) => c.id == committeeId)
+        .firstOrNull;
+    if (committee == null) return null;
+    final existing = state.committeePayments
+        .where(
+          (p) =>
+              p.committeeId == committeeId &&
+              p.monthIndex == monthIndex &&
+              p.kind == kind,
+        )
+        .firstOrNull;
+    if (existing != null) return existing;
+    final amount = kind == CommitteePaymentKind.pot
+        ? committee.potMinor
+        : committee.installmentMinor;
+    final when = paidAt ?? DateTime.now();
+    final transaction = Transaction(
+      id: newId(),
+      name: kind == CommitteePaymentKind.pot
+          ? 'Committee pot mili — ${committee.name}'
+          : 'Committee qist — ${committee.name} (month $monthIndex)',
+      amountMinor: amount,
+      type: kind == CommitteePaymentKind.pot ? TxType.income : TxType.expense,
+      category: kCommitteeCategory,
+      accountId:
+          accountId ?? (state.accounts.isEmpty ? '' : state.accounts.first.id),
+      date: when,
+      tags: ['committee:$committeeId'],
+      source: 'committee',
+      updatedAt: DateTime.now(),
+    );
+    final payment = CommitteePayment(
+      id: newId(),
+      committeeId: committeeId,
+      monthIndex: monthIndex,
+      kind: kind,
+      amountMinor: amount,
+      paidAt: when,
+      accountId: transaction.accountId,
+      transactionId: transaction.id,
+      updatedAt: DateTime.now(),
+    );
+    _update(
+      state.copyWith(
+        committeePayments: [...state.committeePayments, payment],
+        transactions: [transaction, ...state.transactions],
+      ),
+    );
+    _emit(
+      CoreChange(
+        transactionIds: {transaction.id},
+        recordIds: {'committeePayment:${payment.id}'},
+      ),
+    );
+    return payment;
+  }
+
+  void deleteCommitteePayment(String id) {
+    final deleted = state.committeePayments.where((p) => p.id == id).toList();
+    final txIds = deleted
+        .map((p) => p.transactionId)
+        .whereType<String>()
+        .toSet();
+    final deletedTxs = state.transactions
+        .where((t) => txIds.contains(t.id))
+        .toList();
+    _update(
+      state.copyWith(
+        committeePayments: state.committeePayments
+            .where((p) => p.id != id)
+            .toList(),
+        transactions: state.transactions
+            .where((t) => !txIds.contains(t.id))
+            .toList(),
+      ),
+    );
+    _emit(
+      CoreChange(
+        deletedTransactions: deletedTxs,
+        deletedRecords: [
+          for (final p in deleted)
+            Phase13Deleted('committeePayment', p.toJson()),
+        ],
+      ),
+    );
+  }
+
+  void upsertZakatRecord(ZakatRecord record) {
+    final stamped = record.copyWith(updatedAt: DateTime.now());
+    final exists = state.zakatRecords.any((z) => z.id == stamped.id);
+    _update(
+      state.copyWith(
+        zakatRecords: exists
+            ? [
+                for (final z in state.zakatRecords)
+                  if (z.id == stamped.id) stamped else z,
+              ]
+            : [stamped, ...state.zakatRecords],
+      ),
+    );
+    _emit(CoreChange(recordIds: {'zakat:${stamped.id}'}));
+  }
+
+  void deleteZakatRecord(String id) {
+    final deleted = state.zakatRecords.where((z) => z.id == id).toList();
+    _update(
+      state.copyWith(
+        zakatRecords: state.zakatRecords.where((z) => z.id != id).toList(),
+      ),
+    );
+    _emit(
+      CoreChange(
+        deletedRecords: [
+          for (final z in deleted) Phase13Deleted('zakat', z.toJson()),
+        ],
+      ),
+    );
+  }
+
+  void restoreTrash(String trashId) {
+    final item = state.trash.where((e) => e.id == trashId).firstOrNull;
+    if (item == null) return;
+    _update(
+      state.copyWith(trash: state.trash.where((e) => e.id != trashId).toList()),
+    );
+    final payload = item.payload;
+    switch (item.kind) {
+      case 'transaction':
+        addTransaction(
+          Transaction.fromJson(payload['transaction'] as Map<String, dynamic>),
+        );
+      case 'khataEntry':
+        restoreKhataEntry(
+          KhataEntry.fromJson(payload['entry'] as Map<String, dynamic>),
+          payload['transaction'] == null
+              ? null
+              : Transaction.fromJson(
+                  payload['transaction'] as Map<String, dynamic>,
+                ),
+        );
+      case 'budget':
+        upsertBudget(
+          Budget.fromJson(payload['record'] as Map<String, dynamic>),
+        );
+      case 'goal':
+        upsertGoal(
+          SavingsGoal.fromJson(payload['record'] as Map<String, dynamic>),
+        );
+      case 'bill':
+        upsertBill(Bill.fromJson(payload['record'] as Map<String, dynamic>));
+      case 'committee':
+        upsertCommittee(
+          Committee.fromJson(payload['committee'] as Map<String, dynamic>),
+        );
+        for (final tx in (payload['transactions'] as List? ?? const [])) {
+          addTransaction(Transaction.fromJson(tx as Map<String, dynamic>));
+        }
+        final payments = [
+          for (final pay in (payload['payments'] as List? ?? const []))
+            CommitteePayment.fromJson(pay as Map<String, dynamic>),
+        ];
+        _update(
+          state.copyWith(
+            committeePayments: [...state.committeePayments, ...payments],
+          ),
+        );
+        _emit(
+          CoreChange(
+            recordIds: payments.map((p) => 'committeePayment:${p.id}').toSet(),
+          ),
+        );
+    }
+  }
+
+  void deleteTrashItem(String trashId) {
+    _update(
+      state.copyWith(trash: state.trash.where((e) => e.id != trashId).toList()),
     );
   }
 

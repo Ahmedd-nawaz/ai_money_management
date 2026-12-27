@@ -8,6 +8,7 @@ import '../../core/models.dart';
 import '../../core/money.dart';
 import '../../shared/widgets.dart';
 import '../khata/khata_screens.dart';
+import 'committee_zakat_screens.dart';
 
 class PlanScreen extends ConsumerWidget {
   const PlanScreen({super.key});
@@ -25,6 +26,10 @@ class PlanScreen extends ConsumerWidget {
           d.bills,
           d.khataPeople,
           d.khataEntries,
+          d.khataCommitments,
+          d.committees,
+          d.committeePayments,
+          d.zakatRecords,
           d.settings.currencyCode,
           d.settings.startingBalanceMinor,
         ),
@@ -184,6 +189,12 @@ class PlanScreen extends ConsumerWidget {
 
           // Udhar Khata (Phase 9) ---------------------------------------
           const KhataSection(),
+          const SizedBox(height: AppSpacing.xl),
+
+          // Committee + Zakat (Phase 13) --------------------------------
+          const CommitteeSection(),
+          const SizedBox(height: AppSpacing.xl),
+          const ZakatSection(),
           const SizedBox(height: AppSpacing.xl),
 
           // Cash-flow estimate ------------------------------------------

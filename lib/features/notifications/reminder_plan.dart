@@ -49,7 +49,7 @@ import '../../core/calculations.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
 
-enum ReminderKind { bill, khata, budget, goal }
+enum ReminderKind { bill, khata, budget, goal, commitment, committee, zakat }
 
 class PlannedNotification {
   const PlannedNotification({
@@ -241,6 +241,142 @@ ReminderPlan buildReminderPlan(AppData data, DateTime now) {
           ),
         );
       }
+    }
+  }
+
+  // ---- Phase 13 commitments (independent of current balance) ----
+  if (settings.notifyKhata) {
+    for (final c in data.khataCommitments.where((c) => c.isPending)) {
+      final person = data.khataPeople
+          .where((p) => p.id == c.personId)
+          .firstOrNull;
+      if (person == null) continue;
+      final amount = Money.format(c.amountMinor, currency);
+      final pay = c.direction == CommitmentDirection.pay;
+      final slots = _dueSlots(c.dueAt, now);
+      for (final (:slot, :at) in slots) {
+        scheduled.add(
+          PlannedNotification(
+            id: reminderId('commitment:${c.id}:$slot'),
+            kind: ReminderKind.commitment,
+            title: 'Udhar yaad dehani',
+            body: switch ((slot, pay)) {
+              ('before', true) =>
+                'Kal (${_shortDate(c.dueAt)}) ${person.name} ko $amount dene hain.',
+              ('before', false) =>
+                'Kal (${_shortDate(c.dueAt)}) ${person.name} se $amount lene hain.',
+              (_, true) => 'Aaj ${person.name} ko $amount dene hain.',
+              (_, false) => 'Aaj ${person.name} se $amount lene hain.',
+            },
+            payload: 'commitment:${c.id}',
+            scheduledAt: at,
+          ),
+        );
+      }
+      if (slots.isEmpty && !_day(c.dueAt).isAfter(_day(now))) {
+        scheduled.add(
+          PlannedNotification(
+            id: reminderId('commitment:${c.id}:overdue'),
+            kind: ReminderKind.commitment,
+            title: 'Udhar overdue hai',
+            body: pay
+                ? '${person.name} ko $amount ${_shortDate(c.dueAt)} ko dene thay — overdue hai.'
+                : '${person.name} se $amount ${_shortDate(c.dueAt)} ko lene thay — overdue hai.',
+            payload: 'commitment:${c.id}',
+            scheduledAt: _nextNineAm(now),
+          ),
+        );
+      }
+    }
+  }
+
+  // ---- Phase 13 committee ----
+  if (settings.notifyCommittee) {
+    for (final committee in data.committees) {
+      final next = Calc.committeeNextMonth(data, committee);
+      if (next != null) {
+        final due = committee.dueDateForMonth(next);
+        final amount = Money.format(committee.installmentMinor, currency);
+        final slots = _dueSlots(due, now);
+        for (final (:slot, :at) in slots) {
+          scheduled.add(
+            PlannedNotification(
+              id: reminderId('committee:${committee.id}:$next:$slot'),
+              kind: ReminderKind.committee,
+              title: slot == 'before'
+                  ? 'Committee qist kal hai'
+                  : 'Committee qist aaj hai',
+              body:
+                  '${committee.name} month $next qist $amount ${slot == 'before' ? 'kal (${_shortDate(due)})' : 'aaj'} deni hai.',
+              payload: 'committee:${committee.id}',
+              scheduledAt: at,
+            ),
+          );
+        }
+        if (slots.isEmpty && !_day(due).isAfter(_day(now))) {
+          scheduled.add(
+            PlannedNotification(
+              id: reminderId('committee:${committee.id}:$next:overdue'),
+              kind: ReminderKind.committee,
+              title: 'Committee qist overdue hai',
+              body:
+                  '${committee.name} month $next qist ${Money.format(committee.installmentMinor, currency)} ${_shortDate(due)} ko deni thi.',
+              payload: 'committee:${committee.id}',
+              scheduledAt: _nextNineAm(now),
+            ),
+          );
+        }
+      }
+      if (!Calc.committeePotReceived(data, committee.id)) {
+        final turn = committee.turnDate;
+        for (final (:slot, :at) in _dueSlots(turn, now)) {
+          scheduled.add(
+            PlannedNotification(
+              id: reminderId('committee:${committee.id}:turn:$slot'),
+              kind: ReminderKind.committee,
+              title: 'Committee ki bari!',
+              body: slot == 'before'
+                  ? 'Kal (${_shortDate(turn)}) ${committee.name} mein aapki bari hai — pot ${Money.format(committee.potMinor, currency)} milega.'
+                  : 'Aaj ${committee.name} mein aapki bari hai — pot ${Money.format(committee.potMinor, currency)} milega.',
+              payload: 'committee:${committee.id}',
+              scheduledAt: at,
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  // ---- Phase 13 zakat anniversary ----
+  final zakat = data.zakatRecords
+      .where((z) => z.anniversary != null)
+      .firstOrNull;
+  if (zakat != null) {
+    var anniversary = DateTime(
+      now.year,
+      zakat.anniversary!.month,
+      zakat.anniversary!.day,
+    );
+    if (_day(anniversary).isBefore(_day(now))) {
+      anniversary = DateTime(
+        now.year + 1,
+        zakat.anniversary!.month,
+        zakat.anniversary!.day,
+      );
+    }
+    for (final (:slot, :at) in _dueSlots(anniversary, now)) {
+      scheduled.add(
+        PlannedNotification(
+          id: reminderId('zakat:${zakat.id}:$slot:${anniversary.year}'),
+          kind: ReminderKind.zakat,
+          title: 'Zakat ka waqt qareeb hai',
+          body: slot == 'before'
+              ? 'Kal (${_shortDate(anniversary)}) aapki zakat anniversary hai — calculator se hisaab kar lein.'
+              : 'Aaj aapki zakat anniversary hai — calculator se hisaab kar lein.',
+          payload: 'zakat:${zakat.id}',
+          scheduledAt: at,
+        ),
+      );
     }
   }
 

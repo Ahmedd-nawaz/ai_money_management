@@ -210,6 +210,25 @@ class SupabaseRemoteStore implements RemoteStore {
       _upsertWithPhase12Fallback('upsertKhataEntries', 'khata_entries', rows);
 
   @override
+  Future<List<Row>> fetchPhase13(String table, String userId) async {
+    try {
+      final rows = await _client.from(table).select().eq('user_id', userId);
+      return rows.map((r) => Map<String, dynamic>.from(r)).toList();
+    } catch (e) {
+      throw mapSyncError(e);
+    }
+  }
+
+  @override
+  Future<void> upsertPhase13(String table, List<Row> rows) async {
+    try {
+      await _client.from(table).upsert(rows);
+    } catch (e) {
+      throw mapSyncError(e);
+    }
+  }
+
+  @override
   Future<Row?> fetchPreferences(String userId) => _guard(
     'fetchPreferences',
     () async => _client

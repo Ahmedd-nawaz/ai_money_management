@@ -359,6 +359,16 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                 ),
                 SwitchListTile(
+                  title: const Text('Committee qist reminders'),
+                  subtitle: const Text(
+                    'Qist aur apni bari se pehle yaad dilayenge',
+                  ),
+                  value: settings.notifyCommittee,
+                  onChanged: (value) => controller.updateSettings(
+                    settings.copyWith(notifyCommittee: value),
+                  ),
+                ),
+                SwitchListTile(
                   title: const Text('Quiet hours'),
                   value: settings.quietHours,
                   onChanged: (value) => controller.updateSettings(
@@ -400,6 +410,20 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _showExportSheet(context, ref, data),
+                ),
+                const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
+                ListTile(
+                  leading: const Icon(Icons.delete_sweep_outlined),
+                  title: const Text('Trash (30 days)'),
+                  subtitle: Text(
+                    data.trash.isEmpty
+                        ? 'Deleted cheezein 30 din tak yahan se wapas aa sakti hain'
+                        : '${data.trash.length} deleted item(s) — restore kar sakte hain',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const TrashScreen()),
+                  ),
                 ),
                 const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
                 ListTile(
@@ -1350,5 +1374,87 @@ class _SyncStatusTile extends ConsumerWidget {
     final sameDay =
         time.year == now.year && time.month == now.month && time.day == now.day;
     return sameDay ? 'today $hh:$mm' : '${time.day}/${time.month} $hh:$mm';
+  }
+}
+
+/// 30-day trash (Phase 13): restore deleted transactions, khata
+/// entries, budgets, goals, bills and committees.
+class TrashScreen extends ConsumerWidget {
+  const TrashScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final data = ref.watch(appDataProvider);
+    final cutoff = DateTime.now().subtract(const Duration(days: 30));
+    final items = data.trash.where((e) => e.deletedAt.isAfter(cutoff)).toList();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Trash (30 days)')),
+      body: items.isEmpty
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(AppSpacing.xl),
+                child: Text(
+                  'Trash khaali hai. Delete ki hui cheezein 30 din tak '
+                  'yahan rehti hain, phir khud saaf ho jati hain.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              children: [
+                SectionCard(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < items.length; i++) ...[
+                        if (i > 0)
+                          const Divider(
+                            height: 1,
+                            indent: AppSpacing.lg,
+                            endIndent: AppSpacing.lg,
+                          ),
+                        ListTile(
+                          title: Text(
+                            items[i].title.isEmpty
+                                ? items[i].kind
+                                : items[i].title,
+                          ),
+                          subtitle: Text(
+                            '${items[i].kind} · deleted ${formatDate(items[i].deletedAt)}',
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextButton(
+                                onPressed: () {
+                                  ref
+                                      .read(appDataProvider.notifier)
+                                      .restoreTrash(items[i].id);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Restore kar diya ✅'),
+                                    ),
+                                  );
+                                },
+                                child: const Text('Restore'),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.delete_forever_outlined),
+                                tooltip: 'Delete forever',
+                                onPressed: () => ref
+                                    .read(appDataProvider.notifier)
+                                    .deleteTrashItem(items[i].id),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+    );
   }
 }

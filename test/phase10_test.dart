@@ -178,6 +178,10 @@ void main() {
         'bills': 1,
         'khataPeople': 1,
         'khataEntries': 1,
+        'khataCommitments': 0,
+        'committees': 0,
+        'committeePayments': 0,
+        'zakatRecords': 0,
       });
       for (final key in [
         'accounts',

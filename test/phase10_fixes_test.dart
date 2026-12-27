@@ -258,7 +258,7 @@ void main() {
       expect(at('transactions'), lessThan(at('accounts')));
       expect(at('accounts'), lessThan(at('categories')));
       expect(accountDeletionTableOrder.last, 'profiles');
-      expect(accountDeletionTableOrder.toSet(), hasLength(20));
+      expect(accountDeletionTableOrder.toSet(), hasLength(24));
     });
   });
 }

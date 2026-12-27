@@ -43,6 +43,9 @@ class _ChatMessage {
     this.planBudgetIds = const [],
     this.planBillIds = const [],
     this.planRestores = const [],
+    this.commitmentIds = const [],
+    this.committeeIds = const [],
+    this.committeePaymentIds = const [],
     this.undone = false,
   });
 
@@ -64,6 +67,9 @@ class _ChatMessage {
   /// duplicate-category budget), restored on Undo instead of
   /// deleting something that existed before.
   final List<Map<String, dynamic>> planRestores;
+  final List<String> commitmentIds;
+  final List<String> committeeIds;
+  final List<String> committeePaymentIds;
   bool undone;
 
   Map<String, dynamic> toJson() => {
@@ -77,6 +83,9 @@ class _ChatMessage {
     'planBudgetIds': planBudgetIds,
     'planBillIds': planBillIds,
     'planRestores': planRestores,
+    'commitmentIds': commitmentIds,
+    'committeeIds': committeeIds,
+    'committeePaymentIds': committeePaymentIds,
     'undone': undone,
   };
 
@@ -96,6 +105,11 @@ class _ChatMessage {
     planRestores: ((json['planRestores'] as List?) ?? const [])
         .map((e) => (e as Map).cast<String, dynamic>())
         .toList(),
+    commitmentIds: ((json['commitmentIds'] as List?) ?? const [])
+        .cast<String>(),
+    committeeIds: ((json['committeeIds'] as List?) ?? const []).cast<String>(),
+    committeePaymentIds: ((json['committeePaymentIds'] as List?) ?? const [])
+        .cast<String>(),
     undone: json['undone'] as bool? ?? false,
   );
 }
@@ -368,6 +382,17 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     // message ("10000, dec 2027 tak") instead of being forgotten.
     if (_pending?.hasPendingPlan == true) {
       if (await _completePendingPlan(text, now)) return;
+    }
+
+    // Phase 13 committee + zakat intents first.
+    final committeeIntent = parseCommitteeIntent(text);
+    if (committeeIntent != null && _pending == null) {
+      _handleCommittee(committeeIntent, text);
+      return;
+    }
+    if (text.toLowerCase().contains('zakat') && _pending == null) {
+      await _answerQuestion(text, data, now);
+      return;
     }
 
     // Local plan intent first when plan cues are present: a plan
@@ -791,7 +816,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       final moneyIn =
           merged.khataAction == 'borrowed' ||
           merged.khataAction == 'repaid_received' ||
-          merged.khataAction == 'received';
+          merged.khataAction == 'received' ||
+          merged.khataAction == 'commitment_receive';
       return AiParseResult(
         transactions: [
           AiParsedTransaction(
@@ -847,6 +873,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final summary = <String>[];
     final txIds = <String>[];
     final entryIds = <String>[];
+    final commitmentIds = <String>[];
     String? personId;
 
     for (final parsed in parsedList) {
@@ -856,7 +883,40 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           : controller.khataPersonByName(parsed.personName!);
       final balance = person == null ? 0 : Calc.khataBalance(data, person.id);
       final kind = resolveKhataKind(parsed.khataAction, balance);
-      if (kind != null && parsed.personName != null) {
+      if ((parsed.khataAction == 'commitment_pay' ||
+              parsed.khataAction == 'commitment_receive') &&
+          parsed.personName != null) {
+        if (parsed.dueAt == null) {
+          summary.add(
+            '${parsed.personName} ko kab ${parsed.khataAction == 'commitment_pay' ? 'dene' : 'lene'} hain dost? '
+            'Date bata dein (e.g. "30 dec") — abhi kuch add nahi kiya.',
+          );
+          continue;
+        }
+        final commitment = controller.addKhataCommitment(
+          personName: parsed.personName!,
+          direction: parsed.khataAction == 'commitment_pay'
+              ? CommitmentDirection.pay
+              : CommitmentDirection.receive,
+          amountMinor: parsed.amountMinor,
+          dueAt: parsed.dueAt!,
+          note: parsed.note,
+        );
+        commitmentIds.add(commitment.id);
+        personId = commitment.personId;
+        final dateLabel = formatDate(parsed.dueAt!);
+        summary.add(
+          parsed.khataAction == 'commitment_pay'
+              ? 'Note kar liya dost, $dateLabel ko ${parsed.personName} ko '
+                    '${Money.format(parsed.amountMinor, currency)} dene hain, '
+                    'yaad dila dunga. Abhi balance wahi hai: '
+                    '${khataBalanceLabel(balance, currency)}.'
+              : 'Note kar liya dost, $dateLabel ko ${parsed.personName} se '
+                    '${Money.format(parsed.amountMinor, currency)} lene hain, '
+                    'yaad dila dunga. Abhi balance wahi hai: '
+                    '${khataBalanceLabel(balance, currency)}.',
+        );
+      } else if (kind != null && parsed.personName != null) {
         final entry = controller.addKhataEntry(
           personName: parsed.personName!,
           kind: kind,
@@ -931,6 +991,89 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         transactionIds: txIds,
         khataEntryIds: entryIds,
         khataPersonId: personId,
+        commitmentIds: commitmentIds,
+      ),
+    );
+  }
+
+  void _handleCommittee(CommitteeIntent intent, String text) {
+    final controller = ref.read(appDataProvider.notifier);
+    final data = ref.read(appDataProvider);
+    final currency = data.settings.currencyCode;
+    if (intent.isPayment) {
+      if (data.committees.isEmpty) {
+        _addMessage(
+          _ChatMessage(
+            isUser: false,
+            text: 'Dost, abhi koi committee record nahi hai. Pehle committee bana lein — Plan tab se, ya likhein "committee shuru ki hai 10 banday hain har mahine 5000 meri bari 6th month hai". Kuch add nahi kiya.',
+          ),
+        );
+        return;
+      }
+      final committee = data.committees.first;
+      final next = Calc.committeeNextMonth(data, committee);
+      if (next == null) {
+        _addMessage(
+          _ChatMessage(
+            isUser: false,
+            text:
+                '${committee.name} ki saari qistein di ja chuki hain, dost! 🎉',
+          ),
+        );
+        return;
+      }
+      final payment = controller.markCommitteePayment(
+        committee.id,
+        monthIndex: next,
+        kind: CommitteePaymentKind.instalment,
+      );
+      final paid = Calc.committeePaidCount(
+        ref.read(appDataProvider),
+        committee.id,
+      );
+      _addMessage(
+        _ChatMessage(
+          isUser: false,
+          text: 'Ho gaya dost! Committee ki qist note kar li ✅',
+          addedSummary: [
+            '${committee.name} month $next qist: ${Money.format(committee.installmentMinor, currency)} · $paid/${committee.members} qistein ho gayin. Pot ${Money.format(committee.potMinor, currency)} month ${committee.myTurn} mein milega.',
+          ],
+          committeePaymentIds: payment == null ? const [] : [payment.id],
+          transactionIds: payment?.transactionId == null
+              ? const []
+              : [payment!.transactionId!],
+        ),
+      );
+      return;
+    }
+    if (!intent.isCompleteCreate) {
+      _addMessage(
+        _ChatMessage(
+          isUser: false,
+          text: 'Committee bana deta hun dost! Kitne banday hain aur har mahine kitni qist hai? E.g. "committee shuru ki hai 10 banday hain har mahine 5000 meri bari 6th month hai". Abhi kuch add nahi kiya.',
+        ),
+      );
+      return;
+    }
+    final now = DateTime.now();
+    final committee = Committee(
+      id: newId(),
+      name: 'Committee ${data.committees.length + 1}',
+      members: intent.members!,
+      installmentMinor: intent.installmentMinor!,
+      startDate: DateTime(now.year, now.month),
+      paymentDay: now.day,
+      myTurn: (intent.myTurn ?? 1).clamp(1, intent.members!),
+    );
+    controller.upsertCommittee(committee);
+    _addMessage(
+      _ChatMessage(
+        isUser: false,
+        text: 'Ho gaya dost! Committee bana di 🎉',
+        addedSummary: [
+          '${committee.members} banday · har mahine ${Money.format(committee.installmentMinor, currency)} · pot ${Money.format(committee.potMinor, currency)} · aapki bari month ${committee.myTurn} (${formatDate(committee.turnDate)}). Har qist se pehle yaad dila dunga!',
+        ],
+        committeeIds: [committee.id],
       ),
     );
   }
@@ -1012,6 +1155,15 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     for (final entryId in message.khataEntryIds) {
       controller.deleteKhataEntry(entryId);
     }
+    for (final id in message.commitmentIds) {
+      controller.deleteKhataCommitment(id);
+    }
+    for (final id in message.committeePaymentIds) {
+      controller.deleteCommitteePayment(id);
+    }
+    for (final id in message.committeeIds) {
+      controller.deleteCommittee(id);
+    }
     final khataTxIds = ref
         .read(appDataProvider)
         .khataEntries
@@ -1029,7 +1181,18 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   }
 
   void _edit(_ChatMessage message) {
-    if (message.planGoalIds.isNotEmpty ||
+    if (message.committeeIds.isNotEmpty ||
+        message.committeePaymentIds.isNotEmpty) {
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.of(context).pop();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Plan tab mein Committee section se edit kar lein, dost!',
+          ),
+        ),
+      );
+    } else if (message.planGoalIds.isNotEmpty ||
         message.planBudgetIds.isNotEmpty ||
         message.planBillIds.isNotEmpty ||
         message.planRestores.isNotEmpty) {

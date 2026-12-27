@@ -79,6 +79,11 @@ abstract interface class RemoteStore {
   Future<void> upsertKhataPeople(List<Row> rows);
   Future<List<Row>> fetchKhataEntries(String userId);
   Future<void> upsertKhataEntries(List<Row> rows);
+
+  /// Phase 13 tables: khata_commitments, committees,
+  /// committee_payments, zakat_records (migration 13).
+  Future<List<Row>> fetchPhase13(String table, String userId);
+  Future<void> upsertPhase13(String table, List<Row> rows);
   Future<Row?> fetchPreferences(String userId);
   Future<void> upsertPreferences(Row row);
   Future<Row?> fetchProfile(String userId);
@@ -118,6 +123,8 @@ class CoreChange {
     this.khataEntryIds = const {},
     this.deletedKhataPeople = const [],
     this.deletedKhataEntries = const [],
+    this.recordIds = const {},
+    this.deletedRecords = const [],
     this.preferencesChanged = false,
   });
 
@@ -135,6 +142,11 @@ class CoreChange {
   final Set<String> khataEntryIds;
   final List<KhataPerson> deletedKhataPeople;
   final List<KhataEntry> deletedKhataEntries;
+
+  /// Phase 13 records, encoded 'kind:id' (commitment|committee|
+  /// committeePayment|zakat).
+  final Set<String> recordIds;
+  final List<Phase13Deleted> deletedRecords;
   final bool preferencesChanged;
 }
 
@@ -246,6 +258,34 @@ class KhataEntryTombstone {
       );
 }
 
+class Phase13Deleted {
+  const Phase13Deleted(this.kind, this.payload);
+  final String kind;
+  final Map<String, dynamic> payload;
+}
+
+class RecordTombstone {
+  const RecordTombstone({
+    required this.kind,
+    required this.payload,
+    required this.deletedAt,
+  });
+  final String kind;
+  final Map<String, dynamic> payload;
+  final DateTime deletedAt;
+  Map<String, dynamic> toJson() => {
+    'kind': kind,
+    'payload': payload,
+    'deletedAt': deletedAt.toIso8601String(),
+  };
+  factory RecordTombstone.fromJson(Map<String, dynamic> json) =>
+      RecordTombstone(
+        kind: json['kind'] as String,
+        payload: (json['payload'] as Map).cast<String, dynamic>(),
+        deletedAt: DateTime.parse(json['deletedAt'] as String),
+      );
+}
+
 /// Persisted per-user sync bookkeeping (the offline queue).
 class SyncMeta {
   SyncMeta({
@@ -270,6 +310,9 @@ class SyncMeta {
     Map<String, KhataEntryTombstone>? khataEntryTombstones,
     Set<String>? knownKhataPersonIds,
     Set<String>? knownKhataEntryIds,
+    Set<String>? dirtyRecordIds,
+    Map<String, RecordTombstone>? recordTombstones,
+    Set<String>? knownRecordIds,
     this.preferencesDirty = false,
     this.preferencesUpdatedAt,
     this.lastSyncedAt,
@@ -294,7 +337,10 @@ class SyncMeta {
        khataPersonTombstones = khataPersonTombstones ?? {},
        khataEntryTombstones = khataEntryTombstones ?? {},
        knownKhataPersonIds = knownKhataPersonIds ?? {},
-       knownKhataEntryIds = knownKhataEntryIds ?? {};
+       knownKhataEntryIds = knownKhataEntryIds ?? {},
+       dirtyRecordIds = dirtyRecordIds ?? {},
+       recordTombstones = recordTombstones ?? {},
+       knownRecordIds = knownRecordIds ?? {};
 
   final Set<String> dirtyAccountIds;
   final Set<String> dirtyTransactionIds;
@@ -320,6 +366,9 @@ class SyncMeta {
   final Map<String, KhataEntryTombstone> khataEntryTombstones;
   final Set<String> knownKhataPersonIds;
   final Set<String> knownKhataEntryIds;
+  final Set<String> dirtyRecordIds;
+  final Map<String, RecordTombstone> recordTombstones;
+  final Set<String> knownRecordIds;
   bool preferencesDirty;
   DateTime? preferencesUpdatedAt;
   DateTime? lastSyncedAt;
@@ -343,6 +392,8 @@ class SyncMeta {
       dirtyKhataEntryIds.isNotEmpty ||
       khataPersonTombstones.isNotEmpty ||
       khataEntryTombstones.isNotEmpty ||
+      dirtyRecordIds.isNotEmpty ||
+      recordTombstones.isNotEmpty ||
       preferencesDirty;
 
   Map<String, dynamic> toJson() => {
@@ -381,6 +432,11 @@ class SyncMeta {
     },
     'knownKhataPersonIds': knownKhataPersonIds.toList(),
     'knownKhataEntryIds': knownKhataEntryIds.toList(),
+    'dirtyRecordIds': dirtyRecordIds.toList(),
+    'recordTombstones': {
+      for (final e in recordTombstones.entries) e.key: e.value.toJson(),
+    },
+    'knownRecordIds': knownRecordIds.toList(),
     'preferencesDirty': preferencesDirty,
     'preferencesUpdatedAt': preferencesUpdatedAt?.toIso8601String(),
     'lastSyncedAt': lastSyncedAt?.toIso8601String(),
@@ -473,6 +529,18 @@ class SyncMeta {
         .cast<String>()
         .toSet(),
     knownKhataEntryIds: ((json['knownKhataEntryIds'] as List?) ?? const [])
+        .cast<String>()
+        .toSet(),
+    dirtyRecordIds: ((json['dirtyRecordIds'] as List?) ?? const [])
+        .cast<String>()
+        .toSet(),
+    recordTombstones: {
+      for (final e
+          in ((json['recordTombstones'] as Map<String, dynamic>?) ?? const {})
+              .entries)
+        e.key: RecordTombstone.fromJson(e.value as Map<String, dynamic>),
+    },
+    knownRecordIds: ((json['knownRecordIds'] as List?) ?? const [])
         .cast<String>()
         .toSet(),
     preferencesDirty: json['preferencesDirty'] as bool? ?? false,
@@ -828,6 +896,157 @@ KhataEntry khataEntryFromRow(Row row) => KhataEntry(
   updatedAt: _parseTime(row['updated_at']),
 );
 
+Row commitmentToRow(
+  KhataCommitment c, {
+  required String userId,
+  required String currencyCode,
+  required bool personInCloud,
+  DateTime? deletedAt,
+}) => {
+  'id': c.id,
+  'user_id': userId,
+  'person_id': personInCloud ? c.personId : null,
+  'direction': c.direction.name,
+  'amount_minor': c.amountMinor,
+  'currency': currencyCode,
+  'due_at': c.dueAt.toUtc().toIso8601String(),
+  'status': c.status.name,
+  'note': c.note,
+  'paid_entry_id': c.paidEntryId,
+  'deleted_at': deletedAt?.toUtc().toIso8601String(),
+};
+KhataCommitment commitmentFromRow(Row r) => KhataCommitment(
+  id: r['id'] as String,
+  personId: r['person_id'] as String? ?? '',
+  direction: CommitmentDirection.values.byName(
+    r['direction'] as String? ?? 'pay',
+  ),
+  amountMinor: (r['amount_minor'] as num).toInt(),
+  dueAt: DateTime.parse(r['due_at'] as String).toLocal(),
+  status: CommitmentStatus.values.byName(r['status'] as String? ?? 'pending'),
+  note: r['note'] as String? ?? '',
+  paidEntryId: r['paid_entry_id'] as String?,
+  updatedAt: _parseTime(r['updated_at']),
+);
+
+Row committeeToRow(
+  Committee c, {
+  required String userId,
+  required String currencyCode,
+  DateTime? deletedAt,
+}) => {
+  'id': c.id,
+  'user_id': userId,
+  'name': c.name,
+  'members': c.members,
+  'installment_minor': c.installmentMinor,
+  'currency': currencyCode,
+  'start_date': _dateOnly(c.startDate),
+  'payment_day': c.paymentDay,
+  'my_turn': c.myTurn,
+  'organizer': c.organizer,
+  'deleted_at': deletedAt?.toUtc().toIso8601String(),
+};
+Committee committeeFromRow(Row r) => Committee(
+  id: r['id'] as String,
+  name: r['name'] as String,
+  members: (r['members'] as num).toInt(),
+  installmentMinor: (r['installment_minor'] as num).toInt(),
+  startDate: DateTime.parse(r['start_date'] as String),
+  paymentDay: (r['payment_day'] as num?)?.toInt() ?? 1,
+  myTurn: (r['my_turn'] as num?)?.toInt() ?? 1,
+  organizer: r['organizer'] as String? ?? '',
+  updatedAt: _parseTime(r['updated_at']),
+);
+
+Row committeePaymentToRow(
+  CommitteePayment p, {
+  required String userId,
+  required String currencyCode,
+  required bool committeeInCloud,
+  required bool transactionInCloud,
+  required bool accountInCloud,
+  DateTime? deletedAt,
+}) => {
+  'id': p.id,
+  'user_id': userId,
+  'committee_id': committeeInCloud ? p.committeeId : null,
+  'month_index': p.monthIndex,
+  'kind': p.kind.name,
+  'amount_minor': p.amountMinor,
+  'currency': currencyCode,
+  'paid_at': p.paidAt.toUtc().toIso8601String(),
+  'account_id': accountInCloud ? p.accountId : null,
+  'transaction_id': transactionInCloud ? p.transactionId : null,
+  'note': p.note,
+  'deleted_at': deletedAt?.toUtc().toIso8601String(),
+};
+CommitteePayment committeePaymentFromRow(Row r) => CommitteePayment(
+  id: r['id'] as String,
+  committeeId: r['committee_id'] as String? ?? '',
+  monthIndex: (r['month_index'] as num).toInt(),
+  kind: CommitteePaymentKind.values.byName(
+    r['kind'] as String? ?? 'instalment',
+  ),
+  amountMinor: (r['amount_minor'] as num).toInt(),
+  paidAt: DateTime.parse(r['paid_at'] as String).toLocal(),
+  accountId: r['account_id'] as String?,
+  transactionId: r['transaction_id'] as String?,
+  note: r['note'] as String? ?? '',
+  updatedAt: _parseTime(r['updated_at']),
+);
+
+Row zakatToRow(
+  ZakatRecord z, {
+  required String userId,
+  required String currencyCode,
+  DateTime? deletedAt,
+}) => {
+  'id': z.id,
+  'user_id': userId,
+  'currency': currencyCode,
+  'cash_minor': z.cashMinor,
+  'bank_minor': z.bankMinor,
+  'gold_grams': z.goldGrams,
+  'gold_rate_minor_per_gram': z.goldRateMinorPerGram,
+  'silver_grams': z.silverGrams,
+  'silver_rate_minor_per_gram': z.silverRateMinorPerGram,
+  'inventory_minor': z.inventoryMinor,
+  'receivables_minor': z.receivablesMinor,
+  'investments_minor': z.investmentsMinor,
+  'debts_minor': z.debtsMinor,
+  'basis': z.basis,
+  'net_minor': z.netMinor,
+  'nisab_minor': z.nisabMinor,
+  'zakat_minor': z.zakatMinor,
+  'anniversary': z.anniversary == null ? null : _dateOnly(z.anniversary!),
+  'calculated_at': z.createdAt.toUtc().toIso8601String(),
+  'deleted_at': deletedAt?.toUtc().toIso8601String(),
+};
+ZakatRecord zakatFromRow(Row r) => ZakatRecord(
+  id: r['id'] as String,
+  createdAt: DateTime.parse(r['calculated_at'] as String).toLocal(),
+  cashMinor: (r['cash_minor'] as num?)?.toInt() ?? 0,
+  bankMinor: (r['bank_minor'] as num?)?.toInt() ?? 0,
+  goldGrams: (r['gold_grams'] as num?)?.toDouble() ?? 0,
+  goldRateMinorPerGram: (r['gold_rate_minor_per_gram'] as num?)?.toInt() ?? 0,
+  silverGrams: (r['silver_grams'] as num?)?.toDouble() ?? 0,
+  silverRateMinorPerGram:
+      (r['silver_rate_minor_per_gram'] as num?)?.toInt() ?? 0,
+  inventoryMinor: (r['inventory_minor'] as num?)?.toInt() ?? 0,
+  receivablesMinor: (r['receivables_minor'] as num?)?.toInt() ?? 0,
+  investmentsMinor: (r['investments_minor'] as num?)?.toInt() ?? 0,
+  debtsMinor: (r['debts_minor'] as num?)?.toInt() ?? 0,
+  basis: r['basis'] as String? ?? 'silver',
+  netMinor: (r['net_minor'] as num?)?.toInt() ?? 0,
+  nisabMinor: (r['nisab_minor'] as num?)?.toInt() ?? 0,
+  zakatMinor: (r['zakat_minor'] as num?)?.toInt() ?? 0,
+  anniversary: r['anniversary'] == null
+      ? null
+      : DateTime.parse(r['anniversary'] as String),
+  updatedAt: _parseTime(r['updated_at']),
+);
+
 final DateTime _epoch = DateTime.fromMillisecondsSinceEpoch(0);
 
 /// See the clock-skew note at the top of this file.
@@ -854,6 +1073,7 @@ class GuestMergeResult {
     this.dirtyBillIds = const {},
     this.dirtyKhataPersonIds = const {},
     this.dirtyKhataEntryIds = const {},
+    this.dirtyRecordIds = const {},
     required this.preferencesDirty,
     required this.guestHadData,
   });
@@ -865,6 +1085,7 @@ class GuestMergeResult {
   final Set<String> dirtyBillIds;
   final Set<String> dirtyKhataPersonIds;
   final Set<String> dirtyKhataEntryIds;
+  final Set<String> dirtyRecordIds;
   final bool preferencesDirty;
   final bool guestHadData;
 }
@@ -944,6 +1165,45 @@ GuestMergeResult mergeGuestIntoUser({
       ),
   ];
 
+  String remap13(String kind, String id) =>
+      deterministicSyncId(userId: userId, kind: kind, legacyId: id);
+  final guestCommitments = [
+    for (final c in guest.khataCommitments)
+      c.copyWith(
+        id: remap13('khata_commitment', c.id),
+        personId:
+            guestPersonIdByOld[c.personId] ?? remapKhataPerson(c.personId),
+        paidEntryId: c.paidEntryId == null
+            ? null
+            : remapKhataEntry(c.paidEntryId!),
+      ),
+  ];
+  final guestCommittees = [
+    for (final c in guest.committees)
+      c.copyWith(id: remap13('committee', c.id)),
+  ];
+  final guestCommitteeIdByOld = {
+    for (final c in guest.committees) c.id: remap13('committee', c.id),
+  };
+  final guestCommitteePayments = [
+    for (final pay in guest.committeePayments)
+      pay.copyWith(
+        id: remap13('committee_payment', pay.id),
+        committeeId:
+            guestCommitteeIdByOld[pay.committeeId] ??
+            remap13('committee', pay.committeeId),
+        accountId: pay.accountId == null ? null : remapAccount(pay.accountId!),
+        transactionId: pay.transactionId == null
+            ? null
+            : remapTx(pay.transactionId!),
+      ),
+  ];
+  final guestZakat = [
+    for (final z in guest.zakatRecords) z.copyWith(id: remap13('zakat', z.id)),
+  ];
+  Set<String> recordKeys(String kind, Iterable<String> ids) =>
+      ids.map((id) => '$kind:$id').toSet();
+
   final guestHadData =
       guestTxs.isNotEmpty ||
       guestAccounts.any((a) => !_isUntouchedDefaultCash(a, guestTxs)) ||
@@ -951,6 +1211,9 @@ GuestMergeResult mergeGuestIntoUser({
       guest.goals.isNotEmpty ||
       guest.bills.isNotEmpty ||
       guest.khataEntries.isNotEmpty ||
+      guest.khataCommitments.isNotEmpty ||
+      guest.committees.isNotEmpty ||
+      guest.zakatRecords.isNotEmpty ||
       guest.settings.currencyCode != 'PKR' ||
       guest.settings.startingBalanceMinor != 0 ||
       guest.settings.bufferMinor != 0;
@@ -965,6 +1228,11 @@ GuestMergeResult mergeGuestIntoUser({
         bills: guestBills,
         khataPeople: guestPeople,
         khataEntries: guestEntries,
+        khataCommitments: guestCommitments,
+        committees: guestCommittees,
+        committeePayments: guestCommitteePayments,
+        zakatRecords: guestZakat,
+        trash: guest.trash,
       ),
       dirtyAccountIds: guestAccounts.map((a) => a.id).toSet(),
       dirtyTransactionIds: guestTxs.map((t) => t.id).toSet(),
@@ -973,6 +1241,15 @@ GuestMergeResult mergeGuestIntoUser({
       dirtyBillIds: guestBills.map((b) => b.id).toSet(),
       dirtyKhataPersonIds: guestPeople.map((p) => p.id).toSet(),
       dirtyKhataEntryIds: guestEntries.map((e) => e.id).toSet(),
+      dirtyRecordIds: {
+        ...recordKeys('commitment', guestCommitments.map((e) => e.id)),
+        ...recordKeys('committee', guestCommittees.map((e) => e.id)),
+        ...recordKeys(
+          'committeePayment',
+          guestCommitteePayments.map((e) => e.id),
+        ),
+        ...recordKeys('zakat', guestZakat.map((e) => e.id)),
+      },
       // Only claim preferences when the guest actually changed them,
       // so a fresh guest doc does not overwrite cloud preferences.
       preferencesDirty: guestHadData,
@@ -1047,6 +1324,26 @@ GuestMergeResult mergeGuestIntoUser({
     guestEntries,
     (e) => e.id,
   );
+  final (commitments, dirtyCommitments) = unionPlanning(
+    existing.khataCommitments,
+    guestCommitments,
+    (e) => e.id,
+  );
+  final (committees, dirtyCommittees) = unionPlanning(
+    existing.committees,
+    guestCommittees,
+    (e) => e.id,
+  );
+  final (committeePayments, dirtyCommitteePayments) = unionPlanning(
+    existing.committeePayments,
+    guestCommitteePayments,
+    (e) => e.id,
+  );
+  final (zakatRecords, dirtyZakat) = unionPlanning(
+    existing.zakatRecords,
+    guestZakat,
+    (e) => e.id,
+  );
 
   return GuestMergeResult(
     data: existing.copyWith(
@@ -1057,6 +1354,11 @@ GuestMergeResult mergeGuestIntoUser({
       bills: bills,
       khataPeople: people,
       khataEntries: entries,
+      khataCommitments: commitments,
+      committees: committees,
+      committeePayments: committeePayments,
+      zakatRecords: zakatRecords,
+      trash: existing.trash,
     ),
     dirtyAccountIds: dirtyAccounts,
     dirtyTransactionIds: dirtyTxs,
@@ -1065,6 +1367,12 @@ GuestMergeResult mergeGuestIntoUser({
     dirtyBillIds: dirtyBills,
     dirtyKhataPersonIds: dirtyPeople,
     dirtyKhataEntryIds: dirtyEntries,
+    dirtyRecordIds: {
+      ...recordKeys('commitment', dirtyCommitments),
+      ...recordKeys('committee', dirtyCommittees),
+      ...recordKeys('committeePayment', dirtyCommitteePayments),
+      ...recordKeys('zakat', dirtyZakat),
+    },
     preferencesDirty: false,
     guestHadData: guestHadData,
   );
@@ -1244,6 +1552,21 @@ class SyncEngine {
     final remoteEntryRows = pausedSections.contains('khata')
         ? null
         : await fetchSection('khata', () => _remote.fetchKhataEntries(userId));
+
+    final phase13Rows = <String, List<Row>?>{};
+    for (final table in const [
+      'khata_commitments',
+      'committees',
+      'committee_payments',
+      'zakat_records',
+    ]) {
+      phase13Rows[table] = pausedSections.contains('phase13')
+          ? null
+          : await fetchSection(
+              'phase13',
+              () => _remote.fetchPhase13(table, userId),
+            );
+    }
 
     var pushed = 0;
     var pulled = 0;
@@ -1480,6 +1803,12 @@ class SyncEngine {
     var resultBills = {for (final b in local.bills) b.id: b};
     var resultPeople = {for (final p in local.khataPeople) p.id: p};
     var resultEntries = {for (final e in local.khataEntries) e.id: e};
+    var resultCommitments = {for (final e in local.khataCommitments) e.id: e};
+    var resultCommittees = {for (final e in local.committees) e.id: e};
+    var resultCommitteePayments = {
+      for (final e in local.committeePayments) e.id: e,
+    };
+    var resultZakat = {for (final e in local.zakatRecords) e.id: e};
 
     // Snapshot section queues: if a push hits a schema error after
     // the merge consumed dirty marks, restore them so nothing is
@@ -1810,6 +2139,208 @@ class SyncEngine {
       }
     }
 
+    // ---- Phase 13 records (commitments/committee/zakat) ----
+    if (phase13Rows.values.every((r) => r != null)) {
+      final recordSnapshot = (
+        dirty: {...meta.dirtyRecordIds},
+        tombstones: {...meta.recordTombstones},
+      );
+      Set<String> dirtyFor(String kind) => meta.dirtyRecordIds
+          .where((k) => k.startsWith('$kind:'))
+          .map((k) => k.substring(kind.length + 1))
+          .toSet();
+      Set<String> knownFor(String kind) => meta.knownRecordIds
+          .where((k) => k.startsWith('$kind:'))
+          .map((k) => k.substring(kind.length + 1))
+          .toSet();
+      void writeDirty(String kind, Set<String> ids) {
+        meta.dirtyRecordIds.removeWhere((k) => k.startsWith('$kind:'));
+        meta.dirtyRecordIds.addAll(ids.map((id) => '$kind:$id'));
+      }
+
+      try {
+        _PlanningMerge<T> merge13<T>(
+          String kind,
+          List<T> localItems,
+          List<Row> rows,
+          T Function(Row) fromRow,
+          T Function(Map<String, dynamic>) fromPayload,
+          String Function(T) idOf,
+          DateTime? Function(T) updatedAtOf,
+        ) {
+          final dirty = dirtyFor(kind);
+          final merge = _mergePlanning<T>(
+            localItems: localItems,
+            remoteRows: rows,
+            dirtyIds: dirty,
+            knownIds: knownFor(kind),
+            idOf: idOf,
+            updatedAtOf: updatedAtOf,
+            fromRow: fromRow,
+            tombstoneOf: (id) {
+              final tomb = meta.recordTombstones['$kind:$id'];
+              return tomb == null
+                  ? null
+                  : (fromPayload(tomb.payload), tomb.deletedAt);
+            },
+            clearTombstone: (id) => meta.recordTombstones.remove('$kind:$id'),
+            tombstoneIds: meta.recordTombstones.keys
+                .where((k) => k.startsWith('$kind:'))
+                .map((k) => k.substring(kind.length + 1)),
+          );
+          writeDirty(kind, dirty);
+          pushed += merge.pushed;
+          pulled += merge.pulled;
+          return merge;
+        }
+
+        final commitmentMerge = merge13<KhataCommitment>(
+          'commitment',
+          local.khataCommitments,
+          phase13Rows['khata_commitments']!,
+          commitmentFromRow,
+          KhataCommitment.fromJson,
+          (e) => e.id,
+          (e) => e.updatedAt,
+        );
+        final committeeMerge = merge13<Committee>(
+          'committee',
+          local.committees,
+          phase13Rows['committees']!,
+          committeeFromRow,
+          Committee.fromJson,
+          (e) => e.id,
+          (e) => e.updatedAt,
+        );
+        final paymentMerge = merge13<CommitteePayment>(
+          'committeePayment',
+          local.committeePayments,
+          phase13Rows['committee_payments']!,
+          committeePaymentFromRow,
+          CommitteePayment.fromJson,
+          (e) => e.id,
+          (e) => e.updatedAt,
+        );
+        final zakatMerge = merge13<ZakatRecord>(
+          'zakat',
+          local.zakatRecords,
+          phase13Rows['zakat_records']!,
+          zakatFromRow,
+          ZakatRecord.fromJson,
+          (e) => e.id,
+          (e) => e.updatedAt,
+        );
+        resultCommitments = commitmentMerge.result;
+        resultCommittees = committeeMerge.result;
+        resultCommitteePayments = paymentMerge.result;
+        resultZakat = zakatMerge.result;
+
+        final cloudPersonIds = {
+          ...resultPeople.keys,
+          for (final r in remotePeopleRows ?? const <Row>[]) r['id'] as String,
+        };
+        final cloudCommitteeIds = {
+          ...resultCommittees.keys,
+          for (final r in phase13Rows['committees']!) r['id'] as String,
+        };
+        final cloudTxIds13 = {...resultTxs.keys, ...remoteTxs.keys};
+
+        Future<void> push13(String table, List<Row> rows) async {
+          if (rows.isNotEmpty) await _remote.upsertPhase13(table, rows);
+        }
+
+        await push13('khata_commitments', [
+          for (final c in commitmentMerge.toPush)
+            if (c.amountMinor > 0 && cloudPersonIds.contains(c.personId))
+              commitmentToRow(
+                c,
+                userId: userId,
+                currencyCode: currency,
+                personInCloud: true,
+              ),
+          for (final (c, deletedAt) in commitmentMerge.tombstonesToPush)
+            if (cloudPersonIds.contains(c.personId))
+              commitmentToRow(
+                c,
+                userId: userId,
+                currencyCode: currency,
+                personInCloud: true,
+                deletedAt: deletedAt,
+              ),
+        ]);
+        await push13('committees', [
+          for (final c in committeeMerge.toPush)
+            if (c.members > 0 && c.installmentMinor > 0)
+              committeeToRow(c, userId: userId, currencyCode: currency),
+          for (final (c, deletedAt) in committeeMerge.tombstonesToPush)
+            committeeToRow(
+              c,
+              userId: userId,
+              currencyCode: currency,
+              deletedAt: deletedAt,
+            ),
+        ]);
+        await push13('committee_payments', [
+          for (final pay in paymentMerge.toPush)
+            if (pay.amountMinor > 0 &&
+                cloudCommitteeIds.contains(pay.committeeId))
+              committeePaymentToRow(
+                pay,
+                userId: userId,
+                currencyCode: currency,
+                committeeInCloud: true,
+                transactionInCloud:
+                    pay.transactionId != null &&
+                    cloudTxIds13.contains(pay.transactionId),
+                accountInCloud:
+                    pay.accountId != null &&
+                    pushableAccountIds.contains(pay.accountId),
+              ),
+          for (final (pay, deletedAt) in paymentMerge.tombstonesToPush)
+            if (cloudCommitteeIds.contains(pay.committeeId))
+              committeePaymentToRow(
+                pay,
+                userId: userId,
+                currencyCode: currency,
+                committeeInCloud: true,
+                transactionInCloud:
+                    pay.transactionId != null &&
+                    cloudTxIds13.contains(pay.transactionId),
+                accountInCloud:
+                    pay.accountId != null &&
+                    pushableAccountIds.contains(pay.accountId),
+                deletedAt: deletedAt,
+              ),
+        ]);
+        await push13('zakat_records', [
+          for (final z in zakatMerge.toPush)
+            zakatToRow(z, userId: userId, currencyCode: currency),
+          for (final (z, deletedAt) in zakatMerge.tombstonesToPush)
+            zakatToRow(
+              z,
+              userId: userId,
+              currencyCode: currency,
+              deletedAt: deletedAt,
+            ),
+        ]);
+      } on SyncException catch (e) {
+        if (e.kind != SyncErrorKind.schema) rethrow;
+        pausedSections.add('phase13');
+        meta.dirtyRecordIds
+          ..clear()
+          ..addAll(recordSnapshot.dirty);
+        meta.recordTombstones
+          ..clear()
+          ..addAll(recordSnapshot.tombstones);
+        resultCommitments = {for (final e in local.khataCommitments) e.id: e};
+        resultCommittees = {for (final e in local.committees) e.id: e};
+        resultCommitteePayments = {
+          for (final e in local.committeePayments) e.id: e,
+        };
+        resultZakat = {for (final e in local.zakatRecords) e.id: e};
+      }
+    }
+
     // ---- Preferences ----
     var settings = local.settings;
     final remotePrefsUpdated = _parseTime(remotePrefs?['updated_at']) ?? _epoch;
@@ -1825,6 +2356,7 @@ class SyncEngine {
         'notify_goals': settings.notifyGoals,
         // Phase 12 (migration 12); stripped on retry if missing.
         'notify_khata': settings.notifyKhata,
+        'notify_committee': settings.notifyCommittee,
         'quiet_hours': settings.quietHours,
         'starting_balance_minor': settings.startingBalanceMinor,
         'buffer_minor': settings.bufferMinor,
@@ -1855,6 +2387,9 @@ class SyncEngine {
             remotePrefs['notify_goals'] as bool? ?? settings.notifyGoals,
         notifyKhata:
             remotePrefs['notify_khata'] as bool? ?? settings.notifyKhata,
+        notifyCommittee:
+            remotePrefs['notify_committee'] as bool? ??
+            settings.notifyCommittee,
         quietHours: remotePrefs['quiet_hours'] as bool? ?? settings.quietHours,
         onboarded:
             settings.onboarded ||
@@ -1899,6 +2434,16 @@ class SyncEngine {
         ..clear()
         ..addAll(resultEntries.keys);
     }
+    if (!pausedSections.contains('phase13')) {
+      meta.knownRecordIds
+        ..clear()
+        ..addAll(resultCommitments.keys.map((id) => 'commitment:$id'))
+        ..addAll(resultCommittees.keys.map((id) => 'committee:$id'))
+        ..addAll(
+          resultCommitteePayments.keys.map((id) => 'committeePayment:$id'),
+        )
+        ..addAll(resultZakat.keys.map((id) => 'zakat:$id'));
+    }
     meta.lastSyncedAt = now;
 
     List<T> orderedPlanning<T>(
@@ -1932,6 +2477,26 @@ class SyncEngine {
         khataEntries: orderedPlanning(
           local.khataEntries,
           resultEntries,
+          (e) => e.id,
+        ),
+        khataCommitments: orderedPlanning(
+          local.khataCommitments,
+          resultCommitments,
+          (e) => e.id,
+        ),
+        committees: orderedPlanning(
+          local.committees,
+          resultCommittees,
+          (e) => e.id,
+        ),
+        committeePayments: orderedPlanning(
+          local.committeePayments,
+          resultCommitteePayments,
+          (e) => e.id,
+        ),
+        zakatRecords: orderedPlanning(
+          local.zakatRecords,
+          resultZakat,
           (e) => e.id,
         ),
         settings: settings,

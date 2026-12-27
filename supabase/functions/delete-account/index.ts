@@ -58,6 +58,10 @@ function secretKey(): string | undefined {
 // whose FK is ON DELETE SET NULL (they would otherwise survive
 // anonymized). A missing table (migration not applied) is skipped.
 const OWNED_TABLES: Array<[string, string]> = [
+  ["committee_payments", "user_id"],
+  ["khata_commitments", "user_id"],
+  ["committees", "user_id"],
+  ["zakat_records", "user_id"],
   ["khata_entries", "user_id"],
   ["khata_people", "user_id"],
   ["goal_contributions", "user_id"],

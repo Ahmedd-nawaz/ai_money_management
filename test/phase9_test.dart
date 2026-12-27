@@ -178,6 +178,24 @@ class _FakeRemote implements RemoteStore {
     await _upsert(khataEntries, rows);
   }
 
+  final Map<String, Map<String, Row>> phase13 = {};
+  @override
+  Future<List<Row>> fetchPhase13(String table, String userId) async =>
+      (phase13[table] ?? {}).values
+          .where((r) => r['user_id'] == userId)
+          .map((r) => {...r})
+          .toList();
+  @override
+  Future<void> upsertPhase13(String table, List<Row> rows) async {
+    final store = phase13.putIfAbsent(table, () => {});
+    for (final row in rows) {
+      store[row['id'] as String] = {
+        ...row,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      };
+    }
+  }
+
   @override
   Future<Row?> fetchPreferences(String userId) async =>
       preferences == null ? null : {...preferences!};

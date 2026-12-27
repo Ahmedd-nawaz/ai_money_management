@@ -17,7 +17,8 @@ import 'models.dart';
 abstract final class Calc {
   static bool _posted(Transaction t) => t.status == TxStatus.posted;
 
-  static bool _isKhata(Transaction t) => t.category == kUdharCategory;
+  static bool _isKhata(Transaction t) =>
+      t.category == kUdharCategory || t.category == kCommitteeCategory;
 
   static bool _inRange(DateTime date, DateTime start, DateTime end) =>
       !date.isBefore(start) && date.isBefore(end);
@@ -464,6 +465,104 @@ abstract final class Calc {
       ..sort((a, b) => b.dateTime.compareTo(a.dateTime));
   }
 
+  /// Pending future commitments for a person (Phase 13), soonest first.
+  static List<KhataCommitment> commitmentsFor(AppData data, String personId) =>
+      data.khataCommitments
+          .where((c) => c.personId == personId && c.isPending)
+          .toList()
+        ..sort((a, b) => a.dueAt.compareTo(b.dueAt));
+
+  static List<CommitteePayment> committeePaymentsFor(
+    AppData data,
+    String committeeId,
+  ) =>
+      data.committeePayments.where((p) => p.committeeId == committeeId).toList()
+        ..sort((a, b) => a.monthIndex.compareTo(b.monthIndex));
+
+  static int committeePaidCount(AppData data, String committeeId) => data
+      .committeePayments
+      .where(
+        (p) =>
+            p.committeeId == committeeId &&
+            p.kind == CommitteePaymentKind.instalment,
+      )
+      .length;
+
+  static int committeePaidMinor(AppData data, String committeeId) => data
+      .committeePayments
+      .where(
+        (p) =>
+            p.committeeId == committeeId &&
+            p.kind == CommitteePaymentKind.instalment,
+      )
+      .fold(0, (s, p) => s + p.amountMinor);
+
+  static bool committeePotReceived(AppData data, String committeeId) =>
+      data.committeePayments.any(
+        (p) =>
+            p.committeeId == committeeId && p.kind == CommitteePaymentKind.pot,
+      );
+
+  /// Next unpaid instalment month (1-based), null when complete.
+  static int? committeeNextMonth(AppData data, Committee committee) {
+    final paid = data.committeePayments
+        .where(
+          (p) =>
+              p.committeeId == committee.id &&
+              p.kind == CommitteePaymentKind.instalment,
+        )
+        .map((p) => p.monthIndex)
+        .toSet();
+    for (var m = 1; m <= committee.members; m++) {
+      if (!paid.contains(m)) return m;
+    }
+    return null;
+  }
+
+  /// Zakat (Phase 13). Nisab: silver 612.36g / gold 87.48g
+  /// (Pakistani tola standard 52.5 / 7.5 tola). 2.5% of whole net
+  /// when net >= nisab. Rates are manual (minor per gram); a zero
+  /// rate for the chosen basis yields nisab 0 = cannot decide, so
+  /// zakat is reported 0 and UI asks for the rate.
+  static ZakatResult zakat({
+    required int cashMinor,
+    required int bankMinor,
+    required double goldGrams,
+    required int goldRateMinorPerGram,
+    required double silverGrams,
+    required int silverRateMinorPerGram,
+    required int inventoryMinor,
+    required int receivablesMinor,
+    required int investmentsMinor,
+    required int debtsMinor,
+    required String basis,
+  }) {
+    final goldValue = (goldGrams * goldRateMinorPerGram).round();
+    final silverValue = (silverGrams * silverRateMinorPerGram).round();
+    final gross =
+        cashMinor +
+        bankMinor +
+        goldValue +
+        silverValue +
+        inventoryMinor +
+        receivablesMinor +
+        investmentsMinor;
+    final net = (gross - debtsMinor).clamp(0, gross);
+    final nisab = basis == 'gold'
+        ? (87.48 * goldRateMinorPerGram).round()
+        : (612.36 * silverRateMinorPerGram).round();
+    final eligible = nisab > 0 && net >= nisab;
+    return ZakatResult(
+      grossMinor: gross,
+      netMinor: net,
+      nisabMinor: nisab,
+      zakatMinor: eligible ? (net * 25 / 1000).round() : 0,
+      eligible: eligible,
+      goldValueMinor: goldValue,
+      silverValueMinor: silverValue,
+    );
+  }
+
   /// CSV export of all transactions (newest first).
   static String transactionsCsv(AppData data) {
     final accountNames = {for (final a in data.accounts) a.id: a.name};
@@ -547,4 +646,23 @@ class NextAction {
   final String title;
   final String detail;
   final int? amountMinor;
+}
+
+class ZakatResult {
+  const ZakatResult({
+    required this.grossMinor,
+    required this.netMinor,
+    required this.nisabMinor,
+    required this.zakatMinor,
+    required this.eligible,
+    required this.goldValueMinor,
+    required this.silverValueMinor,
+  });
+  final int grossMinor;
+  final int netMinor;
+  final int nisabMinor;
+  final int zakatMinor;
+  final bool eligible;
+  final int goldValueMinor;
+  final int silverValueMinor;
 }

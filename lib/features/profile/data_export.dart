@@ -48,6 +48,10 @@ Map<String, dynamic> buildExportJson(
     'bills': data.bills.length,
     'khataPeople': data.khataPeople.length,
     'khataEntries': data.khataEntries.length,
+    'khataCommitments': data.khataCommitments.length,
+    'committees': data.committees.length,
+    'committeePayments': data.committeePayments.length,
+    'zakatRecords': data.zakatRecords.length,
   },
   'accounts': data.accounts.map((e) => e.toJson()).toList(),
   'transactions': data.transactions.map((e) => e.toJson()).toList(),
@@ -56,6 +60,10 @@ Map<String, dynamic> buildExportJson(
   'bills': data.bills.map((e) => e.toJson()).toList(),
   'khataPeople': data.khataPeople.map((e) => e.toJson()).toList(),
   'khataEntries': data.khataEntries.map((e) => e.toJson()).toList(),
+  'khataCommitments': data.khataCommitments.map((e) => e.toJson()).toList(),
+  'committees': data.committees.map((e) => e.toJson()).toList(),
+  'committeePayments': data.committeePayments.map((e) => e.toJson()).toList(),
+  'zakatRecords': data.zakatRecords.map((e) => e.toJson()).toList(),
   'preferences': data.settings.toJson(),
 };
 

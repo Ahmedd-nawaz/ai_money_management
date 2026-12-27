@@ -51,6 +51,10 @@ extension KhataKindLabel on KhataKind {
 /// while account balances still move.
 const String kUdharCategory = 'Udhar';
 
+/// Committee instalments/pot (Phase 13): savings-like, excluded
+/// from income/spending reports like udhar principal.
+const String kCommitteeCategory = 'Committee';
+
 extension TxTypeLabel on TxType {
   String get label => switch (this) {
     TxType.income => 'Income',
@@ -598,6 +602,401 @@ class KhataEntry {
   );
 }
 
+/// Phase 13 future khata obligation: money TO BE paid/received on
+/// a future date. Not an entry yet — balance and account do not
+/// move until Mark paid creates the real khata entry.
+enum CommitmentDirection { pay, receive }
+
+enum CommitmentStatus { pending, paid, cancelled }
+
+class KhataCommitment {
+  const KhataCommitment({
+    required this.id,
+    required this.personId,
+    required this.direction,
+    required this.amountMinor,
+    required this.dueAt,
+    this.status = CommitmentStatus.pending,
+    this.note = '',
+    this.paidEntryId,
+    this.updatedAt,
+  });
+  final String id;
+  final String personId;
+  final CommitmentDirection direction;
+  final int amountMinor;
+  final DateTime dueAt;
+  final CommitmentStatus status;
+  final String note;
+  final String? paidEntryId;
+  final DateTime? updatedAt;
+  bool get isPending => status == CommitmentStatus.pending;
+  KhataCommitment copyWith({
+    String? id,
+    String? personId,
+    CommitmentDirection? direction,
+    int? amountMinor,
+    DateTime? dueAt,
+    CommitmentStatus? status,
+    String? note,
+    String? paidEntryId,
+    DateTime? updatedAt,
+  }) => KhataCommitment(
+    id: id ?? this.id,
+    personId: personId ?? this.personId,
+    direction: direction ?? this.direction,
+    amountMinor: amountMinor ?? this.amountMinor,
+    dueAt: dueAt ?? this.dueAt,
+    status: status ?? this.status,
+    note: note ?? this.note,
+    paidEntryId: paidEntryId ?? this.paidEntryId,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'personId': personId,
+    'direction': direction.name,
+    'amountMinor': amountMinor,
+    'dueAt': dueAt.toIso8601String(),
+    'status': status.name,
+    'note': note,
+    'paidEntryId': paidEntryId,
+    'updatedAt': updatedAt?.toIso8601String(),
+  };
+  factory KhataCommitment.fromJson(Map<String, dynamic> j) => KhataCommitment(
+    id: j['id'] as String,
+    personId: j['personId'] as String,
+    direction: CommitmentDirection.values.byName(
+      j['direction'] as String? ?? 'pay',
+    ),
+    amountMinor: (j['amountMinor'] as num).toInt(),
+    dueAt: DateTime.parse(j['dueAt'] as String),
+    status: CommitmentStatus.values.byName(j['status'] as String? ?? 'pending'),
+    note: j['note'] as String? ?? '',
+    paidEntryId: j['paidEntryId'] as String?,
+    updatedAt: j['updatedAt'] == null
+        ? null
+        : DateTime.parse(j['updatedAt'] as String),
+  );
+}
+
+/// Committee / BC (Phase 13): rotating savings. Duration in
+/// months equals members; pot = members x instalment.
+class Committee {
+  const Committee({
+    required this.id,
+    required this.name,
+    required this.members,
+    required this.installmentMinor,
+    required this.startDate,
+    this.paymentDay = 1,
+    this.myTurn = 1,
+    this.organizer = '',
+    this.updatedAt,
+  });
+  final String id;
+  final String name;
+  final int members;
+  final int installmentMinor;
+  final DateTime startDate;
+  final int paymentDay;
+  final int myTurn;
+  final String organizer;
+  final DateTime? updatedAt;
+  int get durationMonths => members;
+  int get potMinor => members * installmentMinor;
+  DateTime dueDateForMonth(int monthIndex) {
+    // 1-based
+    final base = DateTime(startDate.year, startDate.month + monthIndex - 1);
+    final last = DateTime(base.year, base.month + 1, 0).day;
+    return DateTime(base.year, base.month, paymentDay.clamp(1, last));
+  }
+
+  DateTime get turnDate => dueDateForMonth(myTurn.clamp(1, members));
+  DateTime get endDate => dueDateForMonth(members);
+  Committee copyWith({
+    String? id,
+    String? name,
+    int? members,
+    int? installmentMinor,
+    DateTime? startDate,
+    int? paymentDay,
+    int? myTurn,
+    String? organizer,
+    DateTime? updatedAt,
+  }) => Committee(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    members: members ?? this.members,
+    installmentMinor: installmentMinor ?? this.installmentMinor,
+    startDate: startDate ?? this.startDate,
+    paymentDay: paymentDay ?? this.paymentDay,
+    myTurn: myTurn ?? this.myTurn,
+    organizer: organizer ?? this.organizer,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'members': members,
+    'installmentMinor': installmentMinor,
+    'startDate': startDate.toIso8601String(),
+    'paymentDay': paymentDay,
+    'myTurn': myTurn,
+    'organizer': organizer,
+    'updatedAt': updatedAt?.toIso8601String(),
+  };
+  factory Committee.fromJson(Map<String, dynamic> j) => Committee(
+    id: j['id'] as String,
+    name: j['name'] as String,
+    members: (j['members'] as num).toInt(),
+    installmentMinor: (j['installmentMinor'] as num).toInt(),
+    startDate: DateTime.parse(j['startDate'] as String),
+    paymentDay: (j['paymentDay'] as num?)?.toInt() ?? 1,
+    myTurn: (j['myTurn'] as num?)?.toInt() ?? 1,
+    organizer: j['organizer'] as String? ?? '',
+    updatedAt: j['updatedAt'] == null
+        ? null
+        : DateTime.parse(j['updatedAt'] as String),
+  );
+}
+
+enum CommitteePaymentKind { instalment, pot }
+
+class CommitteePayment {
+  const CommitteePayment({
+    required this.id,
+    required this.committeeId,
+    required this.monthIndex,
+    required this.kind,
+    required this.amountMinor,
+    required this.paidAt,
+    this.accountId,
+    this.transactionId,
+    this.note = '',
+    this.updatedAt,
+  });
+  final String id;
+  final String committeeId;
+  final int monthIndex;
+  final CommitteePaymentKind kind;
+  final int amountMinor;
+  final DateTime paidAt;
+  final String? accountId;
+  final String? transactionId;
+  final String note;
+  final DateTime? updatedAt;
+  CommitteePayment copyWith({
+    String? id,
+    String? committeeId,
+    int? monthIndex,
+    CommitteePaymentKind? kind,
+    int? amountMinor,
+    DateTime? paidAt,
+    String? accountId,
+    String? transactionId,
+    String? note,
+    DateTime? updatedAt,
+  }) => CommitteePayment(
+    id: id ?? this.id,
+    committeeId: committeeId ?? this.committeeId,
+    monthIndex: monthIndex ?? this.monthIndex,
+    kind: kind ?? this.kind,
+    amountMinor: amountMinor ?? this.amountMinor,
+    paidAt: paidAt ?? this.paidAt,
+    accountId: accountId ?? this.accountId,
+    transactionId: transactionId ?? this.transactionId,
+    note: note ?? this.note,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'committeeId': committeeId,
+    'monthIndex': monthIndex,
+    'kind': kind.name,
+    'amountMinor': amountMinor,
+    'paidAt': paidAt.toIso8601String(),
+    'accountId': accountId,
+    'transactionId': transactionId,
+    'note': note,
+    'updatedAt': updatedAt?.toIso8601String(),
+  };
+  factory CommitteePayment.fromJson(Map<String, dynamic> j) => CommitteePayment(
+    id: j['id'] as String,
+    committeeId: j['committeeId'] as String,
+    monthIndex: (j['monthIndex'] as num).toInt(),
+    kind: CommitteePaymentKind.values.byName(
+      j['kind'] as String? ?? 'instalment',
+    ),
+    amountMinor: (j['amountMinor'] as num).toInt(),
+    paidAt: DateTime.parse(j['paidAt'] as String),
+    accountId: j['accountId'] as String?,
+    transactionId: j['transactionId'] as String?,
+    note: j['note'] as String? ?? '',
+    updatedAt: j['updatedAt'] == null
+        ? null
+        : DateTime.parse(j['updatedAt'] as String),
+  );
+}
+
+/// Saved zakat calculation (Phase 13). Amounts minor units;
+/// weights grams, rates minor-per-gram. Manual rates only.
+class ZakatRecord {
+  const ZakatRecord({
+    required this.id,
+    required this.createdAt,
+    this.cashMinor = 0,
+    this.bankMinor = 0,
+    this.goldGrams = 0,
+    this.goldRateMinorPerGram = 0,
+    this.silverGrams = 0,
+    this.silverRateMinorPerGram = 0,
+    this.inventoryMinor = 0,
+    this.receivablesMinor = 0,
+    this.investmentsMinor = 0,
+    this.debtsMinor = 0,
+    this.basis = 'silver',
+    this.netMinor = 0,
+    this.nisabMinor = 0,
+    this.zakatMinor = 0,
+    this.anniversary,
+    this.updatedAt,
+  });
+  final String id;
+  final DateTime createdAt;
+  final int cashMinor;
+  final int bankMinor;
+  final double goldGrams;
+  final int goldRateMinorPerGram;
+  final double silverGrams;
+  final int silverRateMinorPerGram;
+  final int inventoryMinor;
+  final int receivablesMinor;
+  final int investmentsMinor;
+  final int debtsMinor;
+  final String basis;
+  final int netMinor;
+  final int nisabMinor;
+  final int zakatMinor;
+  final DateTime? anniversary;
+  final DateTime? updatedAt;
+  ZakatRecord copyWith({
+    String? id,
+    DateTime? createdAt,
+    int? cashMinor,
+    int? bankMinor,
+    double? goldGrams,
+    int? goldRateMinorPerGram,
+    double? silverGrams,
+    int? silverRateMinorPerGram,
+    int? inventoryMinor,
+    int? receivablesMinor,
+    int? investmentsMinor,
+    int? debtsMinor,
+    String? basis,
+    int? netMinor,
+    int? nisabMinor,
+    int? zakatMinor,
+    DateTime? anniversary,
+    DateTime? updatedAt,
+  }) => ZakatRecord(
+    id: id ?? this.id,
+    createdAt: createdAt ?? this.createdAt,
+    cashMinor: cashMinor ?? this.cashMinor,
+    bankMinor: bankMinor ?? this.bankMinor,
+    goldGrams: goldGrams ?? this.goldGrams,
+    goldRateMinorPerGram: goldRateMinorPerGram ?? this.goldRateMinorPerGram,
+    silverGrams: silverGrams ?? this.silverGrams,
+    silverRateMinorPerGram:
+        silverRateMinorPerGram ?? this.silverRateMinorPerGram,
+    inventoryMinor: inventoryMinor ?? this.inventoryMinor,
+    receivablesMinor: receivablesMinor ?? this.receivablesMinor,
+    investmentsMinor: investmentsMinor ?? this.investmentsMinor,
+    debtsMinor: debtsMinor ?? this.debtsMinor,
+    basis: basis ?? this.basis,
+    netMinor: netMinor ?? this.netMinor,
+    nisabMinor: nisabMinor ?? this.nisabMinor,
+    zakatMinor: zakatMinor ?? this.zakatMinor,
+    anniversary: anniversary ?? this.anniversary,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'createdAt': createdAt.toIso8601String(),
+    'cashMinor': cashMinor,
+    'bankMinor': bankMinor,
+    'goldGrams': goldGrams,
+    'goldRateMinorPerGram': goldRateMinorPerGram,
+    'silverGrams': silverGrams,
+    'silverRateMinorPerGram': silverRateMinorPerGram,
+    'inventoryMinor': inventoryMinor,
+    'receivablesMinor': receivablesMinor,
+    'investmentsMinor': investmentsMinor,
+    'debtsMinor': debtsMinor,
+    'basis': basis,
+    'netMinor': netMinor,
+    'nisabMinor': nisabMinor,
+    'zakatMinor': zakatMinor,
+    'anniversary': anniversary?.toIso8601String(),
+    'updatedAt': updatedAt?.toIso8601String(),
+  };
+  factory ZakatRecord.fromJson(Map<String, dynamic> j) => ZakatRecord(
+    id: j['id'] as String,
+    createdAt: DateTime.parse(j['createdAt'] as String),
+    cashMinor: (j['cashMinor'] as num?)?.toInt() ?? 0,
+    bankMinor: (j['bankMinor'] as num?)?.toInt() ?? 0,
+    goldGrams: (j['goldGrams'] as num?)?.toDouble() ?? 0,
+    goldRateMinorPerGram: (j['goldRateMinorPerGram'] as num?)?.toInt() ?? 0,
+    silverGrams: (j['silverGrams'] as num?)?.toDouble() ?? 0,
+    silverRateMinorPerGram: (j['silverRateMinorPerGram'] as num?)?.toInt() ?? 0,
+    inventoryMinor: (j['inventoryMinor'] as num?)?.toInt() ?? 0,
+    receivablesMinor: (j['receivablesMinor'] as num?)?.toInt() ?? 0,
+    investmentsMinor: (j['investmentsMinor'] as num?)?.toInt() ?? 0,
+    debtsMinor: (j['debtsMinor'] as num?)?.toInt() ?? 0,
+    basis: j['basis'] as String? ?? 'silver',
+    netMinor: (j['netMinor'] as num?)?.toInt() ?? 0,
+    nisabMinor: (j['nisabMinor'] as num?)?.toInt() ?? 0,
+    zakatMinor: (j['zakatMinor'] as num?)?.toInt() ?? 0,
+    anniversary: j['anniversary'] == null
+        ? null
+        : DateTime.parse(j['anniversary'] as String),
+    updatedAt: j['updatedAt'] == null
+        ? null
+        : DateTime.parse(j['updatedAt'] as String),
+  );
+}
+
+/// 30-day trash item (Phase 13, local): payload is the deleted
+/// record JSON (plus linked records where needed).
+class TrashItem {
+  const TrashItem({
+    required this.id,
+    required this.kind,
+    required this.title,
+    required this.payload,
+    required this.deletedAt,
+  });
+  final String id;
+  final String kind;
+  final String title;
+  final Map<String, dynamic> payload;
+  final DateTime deletedAt;
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'kind': kind,
+    'title': title,
+    'payload': payload,
+    'deletedAt': deletedAt.toIso8601String(),
+  };
+  factory TrashItem.fromJson(Map<String, dynamic> j) => TrashItem(
+    id: j['id'] as String,
+    kind: j['kind'] as String,
+    title: j['title'] as String? ?? '',
+    payload: (j['payload'] as Map).cast<String, dynamic>(),
+    deletedAt: DateTime.parse(j['deletedAt'] as String),
+  );
+}
+
 class AppSettings {
   const AppSettings({
     this.currencyCode = 'PKR',
@@ -609,6 +1008,7 @@ class AppSettings {
     this.notifyBudgets = true,
     this.notifyGoals = false,
     this.notifyKhata = true,
+    this.notifyCommittee = true,
     this.quietHours = false,
   });
 
@@ -630,6 +1030,7 @@ class AppSettings {
   final bool notifyBudgets;
   final bool notifyGoals;
   final bool notifyKhata;
+  final bool notifyCommittee;
   final bool quietHours;
 
   AppSettings copyWith({
@@ -642,6 +1043,7 @@ class AppSettings {
     bool? notifyBudgets,
     bool? notifyGoals,
     bool? notifyKhata,
+    bool? notifyCommittee,
     bool? quietHours,
   }) => AppSettings(
     currencyCode: currencyCode ?? this.currencyCode,
@@ -653,6 +1055,7 @@ class AppSettings {
     notifyBudgets: notifyBudgets ?? this.notifyBudgets,
     notifyGoals: notifyGoals ?? this.notifyGoals,
     notifyKhata: notifyKhata ?? this.notifyKhata,
+    notifyCommittee: notifyCommittee ?? this.notifyCommittee,
     quietHours: quietHours ?? this.quietHours,
   );
 
@@ -666,6 +1069,7 @@ class AppSettings {
     'notifyBudgets': notifyBudgets,
     'notifyGoals': notifyGoals,
     'notifyKhata': notifyKhata,
+    'notifyCommittee': notifyCommittee,
     'quietHours': quietHours,
   };
 
@@ -679,6 +1083,7 @@ class AppSettings {
     notifyBudgets: json['notifyBudgets'] as bool? ?? true,
     notifyGoals: json['notifyGoals'] as bool? ?? false,
     notifyKhata: json['notifyKhata'] as bool? ?? true,
+    notifyCommittee: json['notifyCommittee'] as bool? ?? true,
     quietHours: json['quietHours'] as bool? ?? false,
   );
 }
@@ -694,6 +1099,11 @@ class AppData {
     this.bills = const [],
     this.khataPeople = const [],
     this.khataEntries = const [],
+    this.khataCommitments = const [],
+    this.committees = const [],
+    this.committeePayments = const [],
+    this.zakatRecords = const [],
+    this.trash = const [],
     this.settings = const AppSettings(),
   });
 
@@ -704,12 +1114,22 @@ class AppData {
   final List<Bill> bills;
   final List<KhataPerson> khataPeople;
   final List<KhataEntry> khataEntries;
+  final List<KhataCommitment> khataCommitments;
+  final List<Committee> committees;
+  final List<CommitteePayment> committeePayments;
+  final List<ZakatRecord> zakatRecords;
+  final List<TrashItem> trash;
   final AppSettings settings;
 
   /// First-run state: one empty manual Cash account, no financial data.
   factory AppData.initial() => AppData(
     accounts: [
-      Account(id: newId(), name: 'Cash', type: AccountType.cash, preset: 'cash'),
+      Account(
+        id: newId(),
+        name: 'Cash',
+        type: AccountType.cash,
+        preset: 'cash',
+      ),
     ],
   );
 
@@ -721,6 +1141,11 @@ class AppData {
     List<Bill>? bills,
     List<KhataPerson>? khataPeople,
     List<KhataEntry>? khataEntries,
+    List<KhataCommitment>? khataCommitments,
+    List<Committee>? committees,
+    List<CommitteePayment>? committeePayments,
+    List<ZakatRecord>? zakatRecords,
+    List<TrashItem>? trash,
     AppSettings? settings,
   }) => AppData(
     accounts: accounts ?? this.accounts,
@@ -730,6 +1155,11 @@ class AppData {
     bills: bills ?? this.bills,
     khataPeople: khataPeople ?? this.khataPeople,
     khataEntries: khataEntries ?? this.khataEntries,
+    khataCommitments: khataCommitments ?? this.khataCommitments,
+    committees: committees ?? this.committees,
+    committeePayments: committeePayments ?? this.committeePayments,
+    zakatRecords: zakatRecords ?? this.zakatRecords,
+    trash: trash ?? this.trash,
     settings: settings ?? this.settings,
   );
 
@@ -741,6 +1171,11 @@ class AppData {
     'bills': bills.map((e) => e.toJson()).toList(),
     'khataPeople': khataPeople.map((e) => e.toJson()).toList(),
     'khataEntries': khataEntries.map((e) => e.toJson()).toList(),
+    'khataCommitments': khataCommitments.map((e) => e.toJson()).toList(),
+    'committees': committees.map((e) => e.toJson()).toList(),
+    'committeePayments': committeePayments.map((e) => e.toJson()).toList(),
+    'zakatRecords': zakatRecords.map((e) => e.toJson()).toList(),
+    'trash': trash.map((e) => e.toJson()).toList(),
     'settings': settings.toJson(),
   };
 
@@ -765,6 +1200,21 @@ class AppData {
         .toList(),
     khataEntries: ((json['khataEntries'] as List?) ?? const [])
         .map((e) => KhataEntry.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    khataCommitments: ((json['khataCommitments'] as List?) ?? const [])
+        .map((e) => KhataCommitment.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    committees: ((json['committees'] as List?) ?? const [])
+        .map((e) => Committee.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    committeePayments: ((json['committeePayments'] as List?) ?? const [])
+        .map((e) => CommitteePayment.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    zakatRecords: ((json['zakatRecords'] as List?) ?? const [])
+        .map((e) => ZakatRecord.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    trash: ((json['trash'] as List?) ?? const [])
+        .map((e) => TrashItem.fromJson(e as Map<String, dynamic>))
         .toList(),
     settings: AppSettings.fromJson(
       (json['settings'] as Map<String, dynamic>?) ?? const {},

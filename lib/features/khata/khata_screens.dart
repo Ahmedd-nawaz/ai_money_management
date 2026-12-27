@@ -144,6 +144,24 @@ class KhataSection extends ConsumerWidget {
                   ),
                 ),
                 const Divider(height: 1),
+                if (data.khataCommitments.any((c) => c.isPending)) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg,
+                      AppSpacing.sm,
+                      AppSpacing.lg,
+                      AppSpacing.xs,
+                    ),
+                    child: Text(
+                      'Upcoming: ${(data.khataCommitments.where((c) => c.isPending).toList()..sort((a, b) => a.dueAt.compareTo(b.dueAt))).take(3).map((c) {
+                        final name = data.khataPeople.where((p) => p.id == c.personId).firstOrNull?.name ?? '';
+                        return '${formatDate(c.dueAt)} ko $name ${c.direction == CommitmentDirection.pay ? 'ko' : 'se'} ${Money.format(c.amountMinor, currency)} ${c.direction == CommitmentDirection.pay ? 'dene' : 'lene'} hain';
+                      }).join(' · ')}',
+                      style: context.text.bodySmall,
+                    ),
+                  ),
+                  const Divider(height: 1),
+                ],
                 for (var i = 0; i < people.length; i++) ...[
                   if (i > 0)
                     const Divider(
@@ -412,6 +430,93 @@ class KhataPersonScreen extends ConsumerWidget {
               ],
             ),
           ),
+          if (Calc.commitmentsFor(data, personId).isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xl),
+            const SectionHeader(title: 'Upcoming (dene / lene hain)'),
+            SectionCard(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+              child: Column(
+                children: [
+                  for (final c in Calc.commitmentsFor(data, personId))
+                    ListTile(
+                      leading: Icon(
+                        c.direction == CommitmentDirection.pay
+                            ? Icons.schedule_send_outlined
+                            : Icons.schedule_outlined,
+                        color: khataDueColor(
+                          context,
+                          khataDueUrgency(c.dueAt, now),
+                        ),
+                      ),
+                      title: Text(
+                        '${formatDate(c.dueAt)} ko ${Money.format(c.amountMinor, currency)} '
+                        '${c.direction == CommitmentDirection.pay ? 'dene hain' : 'lene hain'}',
+                      ),
+                      subtitle: Text(
+                        khataDueUrgency(c.dueAt, now) == KhataDueUrgency.overdue
+                            ? 'Overdue — abhi balance mein shamil nahi'
+                            : 'Abhi balance mein shamil nahi, reminder set hai',
+                      ),
+                      trailing: PopupMenuButton<String>(
+                        onSelected: (value) {
+                          final controller = ref.read(appDataProvider.notifier);
+                          if (value == 'paid') {
+                            controller.markCommitmentPaid(c.id);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Ho gaya — khata entry ban gayi, balance update ho gaya ✅',
+                                ),
+                              ),
+                            );
+                          } else if (value == 'cancel') {
+                            controller.upsertKhataCommitment(
+                              c.copyWith(status: CommitmentStatus.cancelled),
+                            );
+                            showUndoSnackBar(
+                              context,
+                              message: 'Upcoming entry cancel kar di',
+                              onUndo: () {
+                                controller.upsertKhataCommitment(
+                                  c.copyWith(status: CommitmentStatus.pending),
+                                );
+                              },
+                            );
+                          } else if (value == 'delete') {
+                            controller.deleteKhataCommitment(c.id);
+                            showUndoSnackBar(
+                              context,
+                              message: 'Upcoming entry delete kar di',
+                              onUndo: () {
+                                controller.upsertKhataCommitment(c);
+                              },
+                            );
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'paid',
+                            child: Text(
+                              c.direction == CommitmentDirection.pay
+                                  ? 'Mark paid (de diye)'
+                                  : 'Mark received (mil gaye)',
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'cancel',
+                            child: Text('Cancel commitment'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'delete',
+                            child: Text('Delete'),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: AppSpacing.xl),
           const SectionHeader(title: 'Hisaab history'),
           if (entries.isEmpty)

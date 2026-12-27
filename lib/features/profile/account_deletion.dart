@@ -27,6 +27,10 @@ import '../auth/auth_providers.dart';
 /// khata_people/accounts/transactions, transactions before
 /// accounts, profiles last.
 const List<String> accountDeletionTableOrder = [
+  'committee_payments',
+  'khata_commitments',
+  'committees',
+  'zakat_records',
   'khata_entries',
   'khata_people',
   'goal_contributions',

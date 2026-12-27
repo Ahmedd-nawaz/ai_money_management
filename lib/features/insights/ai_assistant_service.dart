@@ -46,6 +46,47 @@ class LocalAiAssistantService implements AiAssistantService {
     }
     String fmt(int minor) => Money.format(minor, currency);
 
+    if (q.contains('zakat')) {
+      final latest = data.zakatRecords.isEmpty ? null : data.zakatRecords.first;
+      final (dene, lene) = Calc.khataTotals(data);
+      final accountsTotal = Calc.totalBalance(data);
+      if (latest == null) {
+        return AiAnswer(
+          text:
+              'Zakat ka hisaab Plan tab ke Zakat calculator mein hota hai, dost — '
+              'wahan sona/chandi ka rate khud likhna hota hai, main live rate invent nahi karta. '
+              'Abhi aapke accounts mein kul ${fmt(accountsTotal)} hain, khata mein ${fmt(lene)} lene hain '
+              'aur ${fmt(dene)} dene hain (qarz zakatable maal se minus hota hai). '
+              'Calculator mein ye prefill ho jayenge. Ye sirf calculator hai, fatwa nahi — '
+              'tasdeeq ke liye kisi aalim se zaroor poochh lein.',
+          dateRangeLabel: 'Zakat calculator',
+        );
+      }
+      return AiAnswer(
+        text:
+            'Aapki aakhri saved zakat calculation ke mutabiq zakatable maal '
+            '${fmt(latest.netMinor)} tha, nisab ${fmt(latest.nisabMinor)} '
+            '(${latest.basis} basis), aur zakat ${fmt(latest.zakatMinor)} banti thi. '
+            'Abhi accounts mein ${fmt(accountsTotal)}, khata lene ${fmt(lene)}, dene ${fmt(dene)} hain — '
+            'taaza hisaab ke liye Plan tab mein Zakat calculator dobara chala lein. '
+            'Ye sirf calculator hai, fatwa nahi — tasdeeq ke liye kisi aalim se poochh lein.',
+        dateRangeLabel: 'Zakat calculator',
+      );
+    }
+    if (q.contains('committee') || q.contains('bc ')) {
+      if (data.committees.isEmpty) {
+        return const AiAnswer(
+          text: 'Abhi koi committee record nahi hai, dost. Plan tab se bana lein, ya likhein: "committee shuru ki hai 10 banday hain har mahine 5000 meri bari 6th month hai".',
+          dateRangeLabel: 'Committee',
+        );
+      }
+      final lines = [
+        for (final c in data.committees)
+          '${c.name}: ${c.members} banday, har mahine ${fmt(c.installmentMinor)}, pot ${fmt(c.potMinor)}, meri bari month ${c.myTurn} (${formatDate(c.turnDate)}), ${Calc.committeePaidCount(data, c.id)}/${c.members} qistein di hui.',
+      ];
+      return AiAnswer(text: lines.join('\n'), dateRangeLabel: 'Committee');
+    }
+
     // Udhar Khata balance question, e.g. "Ahmed ko kitne dene hain?"
     if (q.contains('dene') ||
         q.contains('lene') ||
@@ -454,11 +495,15 @@ const Set<String> _notPersonNames = {
 };
 
 String? _personBefore(String lower, String marker) {
-  final match = RegExp(r'([a-z]+)\s+' + marker + r'\b').firstMatch(lower);
-  if (match == null) return null;
-  final name = match.group(1)!;
-  if (_notPersonNames.contains(name) || name.length < 2) return null;
-  return name[0].toUpperCase() + name.substring(1);
+  // Skip excluded words and keep scanning: "30 dec ko asim ko
+  // 1000 dene hain" — first "dec ko" is the date, Asim is the
+  // person (Ahmed's Phase 13 sentence).
+  for (final match in RegExp(r'([a-z]+)\s+' + marker + r'\b').allMatches(lower)) {
+    final name = match.group(1)!;
+    if (_notPersonNames.contains(name) || name.length < 2) continue;
+    return name[0].toUpperCase() + name.substring(1);
+  }
+  return null;
 }
 
 /// Udhar direction detection (Ahmed's examples):
@@ -486,11 +531,12 @@ String? _personBefore(String lower, String marker) {
       .hasMatch(lower);
   if (manga && sePerson != null) return ('borrowed', sePerson);
 
-  // Phase 12 due-date obligations. "30 dec ko ahmed k 1000 dene
-  // hain" / "ahmed se liye thay, 30 dec ko wapas karne hain":
-  // money already taken, repay by the date -> borrowed + dueAt
-  // (parseQuickAdd attaches the date). Future obligation, not a
-  // repayment already made — past tense would be "de diye".
+  // Phase 13 future obligations (Ahmed's correction): "30 dec ko
+  // asim ko 1000 dene hain" = scheduled payable commitment, NOT
+  // repaid now and NOT a new borrowed entry; balance must not
+  // move until paid. Only when the money was ALREADY taken in
+  // the same sentence ("ahmed se liye thay, 30 dec ko wapas
+  // karne hain") is it a borrowed entry with a due date.
   final kPerson = () {
     final m = RegExp(r'\b([a-z]+)\s+(?:k|ke)\s+\d').firstMatch(lower);
     if (m == null) return null;
@@ -504,13 +550,19 @@ String? _personBefore(String lower, String marker) {
   ).hasMatch(lower);
   if (deneHain) {
     final person = kPerson ?? koPerson ?? sePerson;
-    if (person != null) return ('borrowed', person);
+    if (person != null) {
+      final alreadyTaken = RegExp(
+        r'\b(liye thay|liya tha|udhar liye|qarz liye)\b',
+      ).hasMatch(lower);
+      return alreadyTaken ? ('borrowed', person) : ('commitment_pay', person);
+    }
   }
-  // "ahmed se 1000 lene hain 30 dec ko" -> they owe me, due then.
-  if (RegExp(r'\b(lene hain|lena hai|milne hain)\b').hasMatch(lower) &&
-      sePerson != null &&
-      !RegExp(r'\b(lena hai|leni hai)\b').hasMatch(lower)) {
-    return ('lent', sePerson);
+  // "30 dec ko asim se 1000 lene hain" = scheduled receivable.
+  if (RegExp(r'\b(lene hain|milne hain)\b').hasMatch(lower) &&
+      sePerson != null) {
+    final alreadyLent = RegExp(r'\b(diye thay|diya tha|udhar diye)\b')
+        .hasMatch(lower);
+    return alreadyLent ? ('lent', sePerson) : ('commitment_receive', sePerson);
   }
 
   if (hasWapas && koPerson != null && (gave || lower.contains('kar'))) {
@@ -559,7 +611,8 @@ QuickAddParse? parseQuickAdd(String input, {DateTime? now}) {
     final moneyIn =
         action == 'borrowed' ||
         action == 'repaid_received' ||
-        action == 'received';
+        action == 'received' ||
+        action == 'commitment_receive';
     var khataDate = DateTime(today.year, today.month, today.day);
     if (RegExp(r'\bparso\b').hasMatch(lower)) {
       khataDate = khataDate.subtract(const Duration(days: 2));
@@ -574,8 +627,16 @@ QuickAddParse? parseQuickAdd(String input, {DateTime? now}) {
       r'\b(dene hain|dena hai|wapas karne hain|wapas karna hai|'
       r'lene hain|milne hain)\b',
     ).hasMatch(lower);
+    // "kal asim ko 1000 dene hain": kal = tomorrow here (future),
+    // unlike past-tense kal. Commitment due tomorrow.
+    final tomorrowCue =
+        action.startsWith('commitment') && RegExp(r'\bkal\b').hasMatch(lower);
     DateTime? dueAt;
-    if (explicit != null && obligation && !explicit.isBefore(khataDate)) {
+    if (tomorrowCue) {
+      dueAt = DateTime(today.year, today.month, today.day + 1);
+    } else if (explicit != null &&
+        obligation &&
+        !explicit.isBefore(khataDate)) {
       dueAt = explicit;
     } else if (explicit != null &&
         !obligation &&
@@ -591,6 +652,8 @@ QuickAddParse? parseQuickAdd(String input, {DateTime? now}) {
         'repaid_given' => 'Udhar wapas kiye — $person',
         'repaid_received' => 'Udhar wapas milay — $person',
         'given' => '$person ko diye',
+        'commitment_pay' => '$person ko dene hain',
+        'commitment_receive' => '$person se lene hain',
         _ => '$person se milay',
       },
       category: kUdharCategory,
@@ -1535,3 +1598,68 @@ PlanIntent? parsePlanIntent(String text, DateTime now) {
 /// must be routed to plan handling, never the expense parser.
 bool hasPlanCues(String text, DateTime now) =>
     parsePlanIntent(text, now) != null;
+
+/// Committee intent from chat (Phase 13).
+class CommitteeIntent {
+  const CommitteeIntent({
+    required this.isPayment,
+    this.members,
+    this.installmentMinor,
+    this.myTurn,
+    this.name,
+  });
+  final bool isPayment;
+  final int? members;
+  final int? installmentMinor;
+  final int? myTurn;
+  final String? name;
+  bool get isCompleteCreate => members != null && installmentMinor != null;
+}
+
+CommitteeIntent? parseCommitteeIntent(String text) {
+  final lower = text.toLowerCase();
+  if (!lower.contains('committee') && !RegExp(r'\bbc\b').hasMatch(lower)) {
+    return null;
+  }
+  if (RegExp(r'\b(qist|kist|installment)\b').hasMatch(lower) &&
+      RegExp(r'\b(de di|de diya|dedi|paid|jama kar di|bhar di)\b')
+          .hasMatch(lower)) {
+    return const CommitteeIntent(isPayment: true);
+  }
+  if (!RegExp(r'\b(shuru|start|banai|banayi|join|li hai|chal rahi)\b')
+          .hasMatch(lower) &&
+      !lower.contains('banday') &&
+      !lower.contains('bande')) {
+    return null;
+  }
+  int? members;
+  final m = RegExp(r'(\d+)\s*(banday|bande|members|log|aadmi)')
+      .firstMatch(lower);
+  if (m != null) members = int.parse(m.group(1)!);
+  int? installment;
+  final inst =
+      RegExp(
+        r'(?:har mahine|monthly|mahina|qist|kist)\s*(?:ki\s*)?(\d[\d,]*)\s*(hazar|k)?',
+      ).firstMatch(lower) ??
+      RegExp(
+        r'(\d[\d,]*)\s*(hazar|k)?\s*(?:har mahine|monthly|ki qist|ki kist)',
+      ).firstMatch(lower);
+  if (inst != null) {
+    var v = int.parse(inst.group(1)!.replaceAll(',', ''));
+    if (inst.group(2) != null) v *= 1000;
+    installment = v * 100;
+  }
+  int? turn;
+  final turnMatch =
+      RegExp(r'(?:bari|turn|number)\s*(\d+)').firstMatch(lower) ??
+      RegExp(r'(\d+)(?:st|nd|rd|th)\s*(?:month|mahine|bari)').firstMatch(lower);
+  if (turnMatch != null) {
+    turn = int.parse(turnMatch.group(1)!);
+  }
+  return CommitteeIntent(
+    isPayment: false,
+    members: members,
+    installmentMinor: installment,
+    myTurn: turn,
+  );
+}

@@ -231,16 +231,17 @@ void main() {
   });
 
   group('khata due date', () {
-    test('"30 dec ko ahmed k 1000 dene hain" = borrowed + dueAt', () {
+    test('"30 dec ko ahmed k 1000 dene hain" = commitment (Phase 13)', () {
+      // Ahmed corrected Phase 12 semantics: future date + dene
+      // hain is a scheduled payable, NOT borrowed/repaid now.
       final parsed = parseQuickAdd(
         '30 dec ko ahmed k 1000 dene hain',
         now: now,
       )!;
-      expect(parsed.khataAction, 'borrowed');
+      expect(parsed.khataAction, 'commitment_pay');
       expect(parsed.personName, 'Ahmed');
       expect(parsed.amountMinor, 100000); // not 30!
       expect(parsed.dueAt, DateTime(2026, 12, 30));
-      expect(parsed.date, now); // entry today, due 30 Dec
     });
 
     test('"ahmed se liye thay, 30 dec ko wapas karne hain"', () {
@@ -265,7 +266,7 @@ void main() {
       expect(isQuestionLike('Ahmed ko kitne dene hain?'), isTrue);
     });
 
-    test('Gemini decode fills missing khata dueAt from input', () {
+    test('Gemini decode guard: commitment never becomes borrowed', () {
       final result = decodeParseResult(
         jsonEncode({
           'transactions': [
@@ -284,6 +285,7 @@ void main() {
         now: now,
         input: '30 dec ko ahmed k 1000 dene hain',
       );
+      expect(result.transactions.single.khataAction, 'commitment_pay');
       expect(result.transactions.single.dueAt, DateTime(2026, 12, 30));
     });
   });
@@ -385,15 +387,19 @@ void main() {
       expect(budgets.single.amountMinor, 2000000);
     });
 
-    testWidgets('khata due date auto-adds with due mention', (tester) async {
+    testWidgets('future obligation = commitment, no entry/balance move', (
+      tester,
+    ) async {
       await pumpChat(tester);
       await send(tester, '30 dec ko ahmed k 1000 dene hain');
       final data = container.read(appDataProvider);
-      expect(data.khataEntries, hasLength(1));
-      expect(data.khataEntries.single.kind, KhataKind.borrowed);
-      expect(data.khataEntries.single.dueAt?.month, 12);
-      expect(data.khataEntries.single.dueAt?.day, 30);
-      expect(find.textContaining('due 30 Dec'), findsWidgets);
+      expect(data.khataEntries, isEmpty);
+      expect(data.transactions, isEmpty);
+      expect(data.khataCommitments, hasLength(1));
+      expect(data.khataCommitments.single.direction, CommitmentDirection.pay);
+      expect(data.khataCommitments.single.dueAt.month, 12);
+      expect(data.khataCommitments.single.dueAt.day, 30);
+      expect(find.textContaining('dene hain, yaad dila dunga'), findsWidgets);
     });
 
     testWidgets('salam gets a friendly reply', (tester) async {

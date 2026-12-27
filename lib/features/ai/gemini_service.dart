@@ -343,6 +343,8 @@ class GeminiAiService implements AiService {
                 'repaid_received',
                 'given',
                 'received',
+                'commitment_pay',
+                'commitment_receive',
                 'none',
               ],
             },
@@ -457,7 +459,7 @@ Rules:
   * GOAL -> planActions kind "goal": cues "plan bnao/banao", "lena hai/leni hai/lena chahta hun", "chahiye", "bachat", "saving/savings", "jama karne hain", "goal", "target". amount = target price, currentAmount = already saved ("meri savings 1000 hain", "bachat 1000 hai", "pas 1000 hain"), targetDate = "31 dec 2027" -> 2027-12-31, "dec 2027" -> 2027-12-31, "agle saal" -> end of next year. name = the item ("MacBook"). Example: "plan bnao k mujhe aik macbook leni hai jo 10000 ki hai aur meri savings 1000 hain aur target date hai 31 dec 2027" -> ONE goal planAction {name MacBook, amount 10000, currentAmount 1000, targetDate 2027-12-31, confidence 0.95} and ZERO transactions. "Ek plan bnao mein aik macbook lena chahta hun" -> goal MacBook with amount missing: return empty planActions and a warm clarification asking the price and target date.
   * BUDGET -> planActions kind "budget": "khana ka budget 20000 monthly" -> {name "Food & Dining", amount 20000, category "Food & Dining", cadence Monthly}; "mahine ka budget 50000" -> overall budget, omit category. Never an expense.
   * BILL -> planActions kind "bill": recurring/future bills: "bijli ka bill har mahine 5 tareekh ko 8000" -> {name "Bijli bill", amount 8000, cadence Monthly, dueDate = next 5th}; "rent/kiraya 25000 har month" -> {name "Rent (kiraya)", amount 25000, cadence Monthly}. Cadence: har hafte=Weekly, har mahine=Monthly, har 3 mahine=Quarterly, har saal=Yearly. But a bill already PAID ("bijli ka bill 4500 bhara") is an expense transaction, not a bill plan.
-  * KHATA DUE DATE: "30 dec ko ahmed k 1000 dene hain" and "ahmed se liye thay, 30 dec ko wapas karne hain" -> borrowed transaction, personName Ahmed, category Udhar, type income, dueDate = that 30 Dec (next occurrence). The money was already taken; the date is when it must be repaid. "ahmed se 1000 lene hain 30 dec ko" -> lent with dueDate.
+  * FUTURE KHATA OBLIGATION (critical): "<future date> ko <person> ko <amount> dene hain / dena hai / wapas karne hain" (e.g. "30 dec ko asim ko 1000 dene hain") = khataAction "commitment_pay", personName Asim, dueDate = that date. It is a SCHEDULED payable: money has NOT moved, it is NOT repaid_given and NOT borrowed; the khata balance must not change now. Similarly "30 dec ko asim se 1000 lene hain / milne hain" = "commitment_receive" scheduled receivable. ONLY when money already moved in the same sentence ("ahmed se liye thay, 30 dec ko wapas karne hain") use borrowed with dueDate. Past tense "de diye" = repaid now.
   * QUESTION ("kitna kharcha hua?") -> no transactions/planActions, clarification briefly saying it will be answered from records. Greeting ("salam", "hello") -> no entries, clarification is a warm greeting offering help.
 - Clarifications are warm, friendly Roman Urdu like a helpful dost, short, one question at a time, e.g. "Bohat khoob plan hai! MacBook kitne ki leni hai aur kab tak ka target rakhein?" Never scold, never sound like an error message.
 
@@ -470,7 +472,7 @@ Examples:
 "plan bnao k mujhe aik macbook leni hai jo 10000 ki hai aur meri savings 1000 hain aur target date hai 31 dec 2027" -> planActions [goal MacBook amount 10000 currentAmount 1000 targetDate 2027-12-31 confidence 0.95], transactions [].
 "khana ka budget 20000 monthly" -> planActions [budget Food & Dining 20000 Monthly], transactions [].
 "bijli ka bill har mahine 5 tareekh ko 8000" -> planActions [bill Bijli bill 8000 Monthly dueDate next 5th], transactions [].
-"30 dec ko ahmed k 1000 dene hain" -> borrowed 1000 Ahmed Udhar dueDate 30 Dec next occurrence.''';
+"30 dec ko asim ko 1000 dene hain" -> commitment_pay 1000 Asim Udhar dueDate 30 Dec next occurrence, NOT repaid, balance unchanged.''';
 }
 
 /// Compact, capped context computed locally from the user's own
@@ -558,6 +560,40 @@ String buildAiContext(AppData data, DateTime now) {
       for (final p in data.khataPeople)
         {'person': p.name, 'balance': major(Calc.khataBalance(data, p.id))},
     ],
+    'khataCommitmentsUpcoming': [
+      for (final c in data.khataCommitments.where((c) => c.isPending))
+        {
+          'person': data.khataPeople
+              .where((p) => p.id == c.personId)
+              .firstOrNull
+              ?.name,
+          'direction': c.direction.name,
+          'amount': major(c.amountMinor),
+          'dueDate': c.dueAt.toIso8601String().substring(0, 10),
+        },
+    ],
+    'committees': [
+      for (final c in data.committees)
+        {
+          'name': c.name,
+          'members': c.members,
+          'monthlyInstalment': major(c.installmentMinor),
+          'pot': major(c.potMinor),
+          'myTurnMonth': c.myTurn,
+          'turnDate': c.turnDate.toIso8601String().substring(0, 10),
+          'instalmentsPaid': Calc.committeePaidCount(data, c.id),
+          'potReceived': Calc.committeePotReceived(data, c.id),
+        },
+    ],
+    'zakatLatest': data.zakatRecords.isEmpty
+        ? null
+        : {
+            'netZakatable': major(data.zakatRecords.first.netMinor),
+            'nisab': major(data.zakatRecords.first.nisabMinor),
+            'zakatDue': major(data.zakatRecords.first.zakatMinor),
+            'basis': data.zakatRecords.first.basis,
+            'note': 'calculator only, not a fatwa; consult a scholar',
+          },
     'transactionCount': data.transactions.length,
   };
 
@@ -781,11 +817,31 @@ AiParseResult decodeParseResult(
           .toList();
     }
   }
-  // Khata due-date guard: fill a missing dueAt from the user's
-  // words ("30 dec ko ahmed k 1000 dene hain").
+  // Phase 13 future-obligation guard (Ahmed's Asim bug): when the
+  // user's own words say a future commitment, Gemini can never
+  // turn it into repaid/borrowed now — the local parse wins.
   if (input != null) {
     final local = parseQuickAdd(input, now: now);
-    if (local?.dueAt != null) {
+    if (local != null &&
+        (local.khataAction == 'commitment_pay' ||
+            local.khataAction == 'commitment_receive')) {
+      result = [
+        AiParsedTransaction(
+          type: local.type,
+          amountMinor: local.amountMinor,
+          name: local.name,
+          category: kUdharCategory,
+          date: local.date ?? now,
+          note: local.note,
+          confidence: 0.95,
+          khataAction: local.khataAction,
+          personName: local.personName,
+          dueAt: local.dueAt,
+        ),
+        ...result.where((t) => t.personName != local.personName),
+      ];
+      plans = [];
+    } else if (local?.dueAt != null) {
       result = [
         for (final t in result)
           if (t.khataAction != null && t.dueAt == null)
@@ -922,6 +978,8 @@ AiParsedTransaction? _validateParsed(Object? raw, DateTime now) {
   final name = raw['name']?.toString().trim() ?? '';
   if (name.isEmpty) return null;
   const khataActions = {
+    'commitment_pay',
+    'commitment_receive',
     'borrowed',
     'lent',
     'repaid_given',
