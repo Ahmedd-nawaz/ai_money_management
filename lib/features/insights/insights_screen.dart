@@ -9,7 +9,7 @@ import '../../core/money.dart';
 import '../../shared/charts.dart';
 import '../../shared/widgets.dart';
 import '../ai/gemini_service.dart';
-import '../ai/quick_add_ai_screen.dart';
+import '../ai/ai_chat_screen.dart';
 import '../ai/voice_input.dart';
 import 'ai_assistant_service.dart';
 
@@ -155,11 +155,11 @@ class _AiAssistantCardState extends ConsumerState<_AiAssistantCard> {
               ],
               const SizedBox(height: AppSpacing.md),
               OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const QuickAddAiScreen()),
-                ),
+                onPressed: () => Navigator.of(
+                  context,
+                ).push(MaterialPageRoute(builder: (_) => const AiChatScreen())),
                 icon: const Icon(Icons.auto_awesome_outlined),
-                label: const Text('Quick add with AI (voice or type)'),
+                label: const Text('Open AI chat (voice or type)'),
               ),
               const SizedBox(height: AppSpacing.md),
               Row(

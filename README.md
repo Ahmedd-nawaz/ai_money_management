@@ -1,10 +1,18 @@
 # AI Money Management
 
 A premium, calm, local-first AI money management app built with Flutter.
-Phase 8: real Gemini AI for testing (grounded chat about your own
-records + voice/type Quick add with AI with a checked preview and a
-clear not-a-financial-adviser disclaimer; free AI Studio key via
---dart-define=GEMINI_API_KEY, on-device fallback when unconfigured),
+Phase 9: WhatsApp-style AI chat (AI button floating above the +
+FAB; send a message and the entry auto-adds with an Undo/Edit
+confirmation card — no preview/approval; udhar direction
+understanding in Roman Urdu; grounded answers; clear
+not-a-financial-adviser disclaimer; real Gemini for testing via
+--dart-define=GEMINI_API_KEY, labeled on-device fallback) plus
+Udhar Khata, a per-person borrow/lend/repay ledger with date+time
+history and remaining balances (principal moves account balances
+but is excluded from income/spending reports). Sync degrades
+gracefully: if migrations 09+10 are not applied, core sync
+continues and planning/khata queue safely on-device until they
+are (docs/PHASE_9_SETUP.md has the one-paste SQL).
 plus complete local features, real Supabase email/password
 auth (required name, 18+ date-of-birth age gate at sign-up,
 verification, reset, change email/password, show/hide password),
@@ -16,8 +24,8 @@ sign-in, offline changes queue and upload later, deletes propagate
 as soft deletes; migration 09 adds the planning soft-delete
 columns). All of it activates when configured via --dart-define.
 See docs/PHASE_3_SETUP.md, docs/PHASE_4_SETUP.md,
-docs/PHASE_6A_SETUP.md, docs/PHASE_6B_SETUP.md and
-docs/PHASE_8_SETUP.md. Phone OTP
+docs/PHASE_6A_SETUP.md, docs/PHASE_6B_SETUP.md,
+docs/PHASE_8_SETUP.md and docs/PHASE_9_SETUP.md. Phone OTP
 (Phase 5) was skipped by decision and its buttons were removed.
 The age gate is self-declared date of birth,
 not identity/KYC verification; date of birth is stored only on the
@@ -44,9 +52,11 @@ billing arrive in later phases, if ever.
 - Insights: spending by category (red donut) and merchant, comparable
   month-over-month, budget performance, 30-day balance trend, and an AI
   assistant (Gemini when configured, deterministic on-device answers
-  otherwise, clearly labeled) — plus Quick add with AI from the +
-  menu: speak or type in English/Roman Urdu/Urdu, check the preview,
-  then save with undo.
+  otherwise, clearly labeled). The AI button above the + FAB opens
+  a full chat: speak or type in English/Roman Urdu/Urdu, send, and
+  the entry auto-adds with an Undo/Edit confirmation card. Plan
+  also has Udhar Khata: per-person borrow/lend/repay hisaab with
+  date+time history and dene/lene balances.
 - Profile: manual accounts (checking/savings/credit card/cash) with
   included-in-overview toggles, currency (PKR default), starting
   balance, safety buffer, System/Light/Dark appearance, notification

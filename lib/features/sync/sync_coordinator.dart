@@ -26,7 +26,18 @@ import 'sync_engine.dart';
 /// Overridden in main() when Supabase is configured.
 final remoteStoreProvider = Provider<RemoteStore?>((ref) => null);
 
-enum SyncState { guest, notConnected, syncing, synced, offline, error }
+enum SyncState {
+  guest,
+  notConnected,
+  syncing,
+  synced,
+
+  /// Core synced; planning/khata paused until migrations 09+10 are
+  /// applied. Calm state, not an error (Phase 9).
+  partial,
+  offline,
+  error,
+}
 
 class SyncStatusInfo {
   const SyncStatusInfo({
@@ -138,6 +149,8 @@ class SyncCoordinator {
     _meta.dirtyBudgetIds.addAll(merge.dirtyBudgetIds);
     _meta.dirtyGoalIds.addAll(merge.dirtyGoalIds);
     _meta.dirtyBillIds.addAll(merge.dirtyBillIds);
+    _meta.dirtyKhataPersonIds.addAll(merge.dirtyKhataPersonIds);
+    _meta.dirtyKhataEntryIds.addAll(merge.dirtyKhataEntryIds);
     if (merge.preferencesDirty) {
       _meta.preferencesDirty = true;
       _meta.preferencesUpdatedAt ??= DateTime.now();
@@ -203,6 +216,28 @@ class SyncCoordinator {
       _meta.dirtyBillIds.remove(bill.id);
       _meta.billTombstones[bill.id] = BillTombstone(bill: bill, deletedAt: now);
     }
+    for (final id in change.khataPersonIds) {
+      _meta.khataPersonTombstones.remove(id);
+      _meta.dirtyKhataPersonIds.add(id);
+    }
+    for (final id in change.khataEntryIds) {
+      _meta.khataEntryTombstones.remove(id);
+      _meta.dirtyKhataEntryIds.add(id);
+    }
+    for (final person in change.deletedKhataPeople) {
+      _meta.dirtyKhataPersonIds.remove(person.id);
+      _meta.khataPersonTombstones[person.id] = KhataPersonTombstone(
+        person: person,
+        deletedAt: now,
+      );
+    }
+    for (final entry in change.deletedKhataEntries) {
+      _meta.dirtyKhataEntryIds.remove(entry.id);
+      _meta.khataEntryTombstones[entry.id] = KhataEntryTombstone(
+        entry: entry,
+        deletedAt: now,
+      );
+    }
     if (change.preferencesChanged) {
       _meta.preferencesDirty = true;
       _meta.preferencesUpdatedAt = now;
@@ -266,6 +301,12 @@ class SyncCoordinator {
         _meta.knownBillIds
           ..clear()
           ..addAll(metaCopy.knownBillIds);
+        _meta.knownKhataPersonIds
+          ..clear()
+          ..addAll(metaCopy.knownKhataPersonIds);
+        _meta.knownKhataEntryIds
+          ..clear()
+          ..addAll(metaCopy.knownKhataEntryIds);
         _meta.lastSyncedAt = metaCopy.lastSyncedAt;
         _rerunRequested = true;
       } else {
@@ -274,9 +315,19 @@ class SyncCoordinator {
       }
       _saveMeta();
       await _clearClaimedGuestCopy(ownerId);
+      final paused = outcome.pausedSections;
       _setStatus(
         SyncStatusInfo(
-          state: SyncState.synced,
+          state: paused.isEmpty ? SyncState.synced : SyncState.partial,
+          message: paused.isEmpty
+              ? null
+              : 'Accounts and transactions are synced. '
+                    '${paused.contains('planning') ? 'Budgets, goals and bills' : ''}'
+                    '${paused.length == 2 ? ' and ' : ''}'
+                    '${paused.contains('khata') ? 'Udhar Khata' : ''} '
+                    'will sync after migrations 09+10 are applied '
+                    'in Supabase (docs/PHASE_9_SETUP.md). Until then '
+                    'they are saved safely on this device.',
           lastSyncedAt: _meta.lastSyncedAt,
           pendingCount: _pendingCount,
         ),
@@ -316,6 +367,10 @@ class SyncCoordinator {
       _meta.budgetTombstones.length +
       _meta.goalTombstones.length +
       _meta.billTombstones.length +
+      _meta.dirtyKhataPersonIds.length +
+      _meta.dirtyKhataEntryIds.length +
+      _meta.khataPersonTombstones.length +
+      _meta.khataEntryTombstones.length +
       (_meta.preferencesDirty ? 1 : 0);
 
   /// After guest data has been claimed AND uploaded, clear the guest

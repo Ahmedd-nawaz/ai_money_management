@@ -78,9 +78,9 @@ abstract final class AppSpacing {
   static const double xxl = 32;
 
   /// Bottom scroll padding for tab screens so the last row can always
-  /// scroll clear of the bottom-right FAB (56dp + 16dp margin) and the
-  /// navigation bar, with breathing room to spare.
-  static const double fabClearance = 104;
+  /// scroll clear of the bottom-right FAB stack (AI 48dp + gap +
+  /// Add 56dp + margin, Phase 9) and the navigation bar.
+  static const double fabClearance = 176;
 }
 
 abstract final class AppRadius {

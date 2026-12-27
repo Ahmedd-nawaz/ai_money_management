@@ -75,6 +75,10 @@ abstract interface class RemoteStore {
   Future<void> upsertGoals(List<Row> rows);
   Future<List<Row>> fetchBills(String userId);
   Future<void> upsertBills(List<Row> rows);
+  Future<List<Row>> fetchKhataPeople(String userId);
+  Future<void> upsertKhataPeople(List<Row> rows);
+  Future<List<Row>> fetchKhataEntries(String userId);
+  Future<void> upsertKhataEntries(List<Row> rows);
   Future<Row?> fetchPreferences(String userId);
   Future<void> upsertPreferences(Row row);
   Future<Row?> fetchProfile(String userId);
@@ -110,6 +114,10 @@ class CoreChange {
     this.deletedBudgets = const [],
     this.deletedGoals = const [],
     this.deletedBills = const [],
+    this.khataPersonIds = const {},
+    this.khataEntryIds = const {},
+    this.deletedKhataPeople = const [],
+    this.deletedKhataEntries = const [],
     this.preferencesChanged = false,
   });
 
@@ -123,6 +131,10 @@ class CoreChange {
   final List<Budget> deletedBudgets;
   final List<SavingsGoal> deletedGoals;
   final List<Bill> deletedBills;
+  final Set<String> khataPersonIds;
+  final Set<String> khataEntryIds;
+  final List<KhataPerson> deletedKhataPeople;
+  final List<KhataEntry> deletedKhataEntries;
   final bool preferencesChanged;
 }
 
@@ -204,6 +216,36 @@ class BillTombstone {
   );
 }
 
+class KhataPersonTombstone {
+  const KhataPersonTombstone({required this.person, required this.deletedAt});
+  final KhataPerson person;
+  final DateTime deletedAt;
+  Map<String, dynamic> toJson() => {
+    'person': person.toJson(),
+    'deletedAt': deletedAt.toIso8601String(),
+  };
+  factory KhataPersonTombstone.fromJson(Map<String, dynamic> json) =>
+      KhataPersonTombstone(
+        person: KhataPerson.fromJson(json['person'] as Map<String, dynamic>),
+        deletedAt: DateTime.parse(json['deletedAt'] as String),
+      );
+}
+
+class KhataEntryTombstone {
+  const KhataEntryTombstone({required this.entry, required this.deletedAt});
+  final KhataEntry entry;
+  final DateTime deletedAt;
+  Map<String, dynamic> toJson() => {
+    'entry': entry.toJson(),
+    'deletedAt': deletedAt.toIso8601String(),
+  };
+  factory KhataEntryTombstone.fromJson(Map<String, dynamic> json) =>
+      KhataEntryTombstone(
+        entry: KhataEntry.fromJson(json['entry'] as Map<String, dynamic>),
+        deletedAt: DateTime.parse(json['deletedAt'] as String),
+      );
+}
+
 /// Persisted per-user sync bookkeeping (the offline queue).
 class SyncMeta {
   SyncMeta({
@@ -222,6 +264,12 @@ class SyncMeta {
     Set<String>? knownBudgetIds,
     Set<String>? knownGoalIds,
     Set<String>? knownBillIds,
+    Set<String>? dirtyKhataPersonIds,
+    Set<String>? dirtyKhataEntryIds,
+    Map<String, KhataPersonTombstone>? khataPersonTombstones,
+    Map<String, KhataEntryTombstone>? khataEntryTombstones,
+    Set<String>? knownKhataPersonIds,
+    Set<String>? knownKhataEntryIds,
     this.preferencesDirty = false,
     this.preferencesUpdatedAt,
     this.lastSyncedAt,
@@ -240,7 +288,13 @@ class SyncMeta {
        knownTransactionIds = knownTransactionIds ?? {},
        knownBudgetIds = knownBudgetIds ?? {},
        knownGoalIds = knownGoalIds ?? {},
-       knownBillIds = knownBillIds ?? {};
+       knownBillIds = knownBillIds ?? {},
+       dirtyKhataPersonIds = dirtyKhataPersonIds ?? {},
+       dirtyKhataEntryIds = dirtyKhataEntryIds ?? {},
+       khataPersonTombstones = khataPersonTombstones ?? {},
+       khataEntryTombstones = khataEntryTombstones ?? {},
+       knownKhataPersonIds = knownKhataPersonIds ?? {},
+       knownKhataEntryIds = knownKhataEntryIds ?? {};
 
   final Set<String> dirtyAccountIds;
   final Set<String> dirtyTransactionIds;
@@ -260,6 +314,12 @@ class SyncMeta {
   final Set<String> knownBudgetIds;
   final Set<String> knownGoalIds;
   final Set<String> knownBillIds;
+  final Set<String> dirtyKhataPersonIds;
+  final Set<String> dirtyKhataEntryIds;
+  final Map<String, KhataPersonTombstone> khataPersonTombstones;
+  final Map<String, KhataEntryTombstone> khataEntryTombstones;
+  final Set<String> knownKhataPersonIds;
+  final Set<String> knownKhataEntryIds;
   bool preferencesDirty;
   DateTime? preferencesUpdatedAt;
   DateTime? lastSyncedAt;
@@ -279,6 +339,10 @@ class SyncMeta {
       budgetTombstones.isNotEmpty ||
       goalTombstones.isNotEmpty ||
       billTombstones.isNotEmpty ||
+      dirtyKhataPersonIds.isNotEmpty ||
+      dirtyKhataEntryIds.isNotEmpty ||
+      khataPersonTombstones.isNotEmpty ||
+      khataEntryTombstones.isNotEmpty ||
       preferencesDirty;
 
   Map<String, dynamic> toJson() => {
@@ -307,6 +371,16 @@ class SyncMeta {
     'knownBudgetIds': knownBudgetIds.toList(),
     'knownGoalIds': knownGoalIds.toList(),
     'knownBillIds': knownBillIds.toList(),
+    'dirtyKhataPersonIds': dirtyKhataPersonIds.toList(),
+    'dirtyKhataEntryIds': dirtyKhataEntryIds.toList(),
+    'khataPersonTombstones': {
+      for (final e in khataPersonTombstones.entries) e.key: e.value.toJson(),
+    },
+    'khataEntryTombstones': {
+      for (final e in khataEntryTombstones.entries) e.key: e.value.toJson(),
+    },
+    'knownKhataPersonIds': knownKhataPersonIds.toList(),
+    'knownKhataEntryIds': knownKhataEntryIds.toList(),
     'preferencesDirty': preferencesDirty,
     'preferencesUpdatedAt': preferencesUpdatedAt?.toIso8601String(),
     'lastSyncedAt': lastSyncedAt?.toIso8601String(),
@@ -373,6 +447,32 @@ class SyncMeta {
         .cast<String>()
         .toSet(),
     knownBillIds: ((json['knownBillIds'] as List?) ?? const [])
+        .cast<String>()
+        .toSet(),
+    dirtyKhataPersonIds: ((json['dirtyKhataPersonIds'] as List?) ?? const [])
+        .cast<String>()
+        .toSet(),
+    dirtyKhataEntryIds: ((json['dirtyKhataEntryIds'] as List?) ?? const [])
+        .cast<String>()
+        .toSet(),
+    khataPersonTombstones: {
+      for (final e
+          in ((json['khataPersonTombstones'] as Map<String, dynamic>?) ??
+                  const {})
+              .entries)
+        e.key: KhataPersonTombstone.fromJson(e.value as Map<String, dynamic>),
+    },
+    khataEntryTombstones: {
+      for (final e
+          in ((json['khataEntryTombstones'] as Map<String, dynamic>?) ??
+                  const {})
+              .entries)
+        e.key: KhataEntryTombstone.fromJson(e.value as Map<String, dynamic>),
+    },
+    knownKhataPersonIds: ((json['knownKhataPersonIds'] as List?) ?? const [])
+        .cast<String>()
+        .toSet(),
+    knownKhataEntryIds: ((json['knownKhataEntryIds'] as List?) ?? const [])
         .cast<String>()
         .toSet(),
     preferencesDirty: json['preferencesDirty'] as bool? ?? false,
@@ -647,6 +747,73 @@ Bill billFromRow(Row row) => Bill(
   updatedAt: _parseTime(row['updated_at']),
 );
 
+Row khataPersonToRow(
+  KhataPerson person, {
+  required String userId,
+  DateTime? deletedAt,
+}) => {
+  'id': person.id,
+  'user_id': userId,
+  'name': person.name,
+  'deleted_at': deletedAt?.toUtc().toIso8601String(),
+};
+
+KhataPerson khataPersonFromRow(Row row) => KhataPerson(
+  id: row['id'] as String,
+  name: row['name'] as String,
+  updatedAt: _parseTime(row['updated_at']),
+);
+
+/// DB kind values are snake_case; app enum is camelCase.
+String khataKindToDb(KhataKind kind) => switch (kind) {
+  KhataKind.borrowed => 'borrowed',
+  KhataKind.lent => 'lent',
+  KhataKind.repaidGiven => 'repaid_given',
+  KhataKind.repaidReceived => 'repaid_received',
+};
+
+KhataKind khataKindFromDb(String? value) => switch (value) {
+  'lent' => KhataKind.lent,
+  'repaid_given' => KhataKind.repaidGiven,
+  'repaid_received' => KhataKind.repaidReceived,
+  _ => KhataKind.borrowed,
+};
+
+Row khataEntryToRow(
+  KhataEntry entry, {
+  required String userId,
+  required String currencyCode,
+  required bool transactionInCloud,
+  required bool accountInCloud,
+  DateTime? deletedAt,
+}) => {
+  'id': entry.id,
+  'user_id': userId,
+  'person_id': entry.personId,
+  'kind': khataKindToDb(entry.kind),
+  'amount_minor': entry.amountMinor,
+  'currency': currencyCode,
+  'occurred_at': entry.dateTime.toUtc().toIso8601String(),
+  'note': entry.note,
+  'account_id': accountInCloud ? entry.accountId : null,
+  // Only link when the transaction row exists in the cloud, else
+  // the composite FK would fail the whole khata push.
+  'transaction_id': transactionInCloud ? entry.transactionId : null,
+  'deleted_at': deletedAt?.toUtc().toIso8601String(),
+};
+
+KhataEntry khataEntryFromRow(Row row) => KhataEntry(
+  id: row['id'] as String,
+  personId: row['person_id'] as String,
+  kind: khataKindFromDb(row['kind'] as String?),
+  amountMinor: (row['amount_minor'] as num).toInt(),
+  dateTime: DateTime.parse(row['occurred_at'] as String).toLocal(),
+  note: row['note'] as String? ?? '',
+  accountId: row['account_id'] as String?,
+  transactionId: row['transaction_id'] as String?,
+  updatedAt: _parseTime(row['updated_at']),
+);
+
 final DateTime _epoch = DateTime.fromMillisecondsSinceEpoch(0);
 
 /// See the clock-skew note at the top of this file.
@@ -671,6 +838,8 @@ class GuestMergeResult {
     this.dirtyBudgetIds = const {},
     this.dirtyGoalIds = const {},
     this.dirtyBillIds = const {},
+    this.dirtyKhataPersonIds = const {},
+    this.dirtyKhataEntryIds = const {},
     required this.preferencesDirty,
     required this.guestHadData,
   });
@@ -680,6 +849,8 @@ class GuestMergeResult {
   final Set<String> dirtyBudgetIds;
   final Set<String> dirtyGoalIds;
   final Set<String> dirtyBillIds;
+  final Set<String> dirtyKhataPersonIds;
+  final Set<String> dirtyKhataEntryIds;
   final bool preferencesDirty;
   final bool guestHadData;
 }
@@ -727,6 +898,37 @@ GuestMergeResult mergeGuestIntoUser({
   final guestBills = [
     for (final b in guest.bills) b.copyWith(id: remapPlanning('bill', b.id)),
   ];
+  String remapKhataPerson(String id) =>
+      deterministicSyncId(userId: userId, kind: 'khata_person', legacyId: id);
+  String remapKhataEntry(String id) =>
+      deterministicSyncId(userId: userId, kind: 'khata_entry', legacyId: id);
+  // A guest person whose name already exists in the account merges
+  // into that person (one Ahmed, not two), entries re-pointed.
+  final existingPersonByName = <String, String>{
+    for (final p in existing?.khataPeople ?? const <KhataPerson>[])
+      p.name.trim().toLowerCase(): p.id,
+  };
+  String guestPersonId(KhataPerson p) =>
+      existingPersonByName[p.name.trim().toLowerCase()] ??
+      remapKhataPerson(p.id);
+  final guestPeople = [
+    for (final p in guest.khataPeople) p.copyWith(id: guestPersonId(p)),
+  ];
+  final guestPersonIdByOld = {
+    for (final p in guest.khataPeople) p.id: guestPersonId(p),
+  };
+  final guestEntries = [
+    for (final e in guest.khataEntries)
+      e.copyWith(
+        id: remapKhataEntry(e.id),
+        personId:
+            guestPersonIdByOld[e.personId] ?? remapKhataPerson(e.personId),
+        accountId: e.accountId == null ? null : remapAccount(e.accountId!),
+        transactionId: e.transactionId == null
+            ? null
+            : remapTx(e.transactionId!),
+      ),
+  ];
 
   final guestHadData =
       guestTxs.isNotEmpty ||
@@ -734,6 +936,7 @@ GuestMergeResult mergeGuestIntoUser({
       guest.budgets.isNotEmpty ||
       guest.goals.isNotEmpty ||
       guest.bills.isNotEmpty ||
+      guest.khataEntries.isNotEmpty ||
       guest.settings.currencyCode != 'PKR' ||
       guest.settings.startingBalanceMinor != 0 ||
       guest.settings.bufferMinor != 0;
@@ -746,12 +949,16 @@ GuestMergeResult mergeGuestIntoUser({
         budgets: guestBudgets,
         goals: guestGoals,
         bills: guestBills,
+        khataPeople: guestPeople,
+        khataEntries: guestEntries,
       ),
       dirtyAccountIds: guestAccounts.map((a) => a.id).toSet(),
       dirtyTransactionIds: guestTxs.map((t) => t.id).toSet(),
       dirtyBudgetIds: guestBudgets.map((b) => b.id).toSet(),
       dirtyGoalIds: guestGoals.map((g) => g.id).toSet(),
       dirtyBillIds: guestBills.map((b) => b.id).toSet(),
+      dirtyKhataPersonIds: guestPeople.map((p) => p.id).toSet(),
+      dirtyKhataEntryIds: guestEntries.map((e) => e.id).toSet(),
       // Only claim preferences when the guest actually changed them,
       // so a fresh guest doc does not overwrite cloud preferences.
       preferencesDirty: guestHadData,
@@ -816,6 +1023,16 @@ GuestMergeResult mergeGuestIntoUser({
     guestBills,
     (b) => b.id,
   );
+  final (people, dirtyPeople) = unionPlanning(
+    existing.khataPeople,
+    guestPeople,
+    (p) => p.id,
+  );
+  final (entries, dirtyEntries) = unionPlanning(
+    existing.khataEntries,
+    guestEntries,
+    (e) => e.id,
+  );
 
   return GuestMergeResult(
     data: existing.copyWith(
@@ -824,12 +1041,16 @@ GuestMergeResult mergeGuestIntoUser({
       budgets: budgets,
       goals: goals,
       bills: bills,
+      khataPeople: people,
+      khataEntries: entries,
     ),
     dirtyAccountIds: dirtyAccounts,
     dirtyTransactionIds: dirtyTxs,
     dirtyBudgetIds: dirtyBudgets,
     dirtyGoalIds: dirtyGoals,
     dirtyBillIds: dirtyBills,
+    dirtyKhataPersonIds: dirtyPeople,
+    dirtyKhataEntryIds: dirtyEntries,
     preferencesDirty: false,
     guestHadData: guestHadData,
   );
@@ -842,10 +1063,17 @@ class SyncOutcome {
     required this.data,
     required this.pushed,
     required this.pulled,
+    this.pausedSections = const {},
   });
   final AppData data;
   final int pushed;
   final int pulled;
+
+  /// Sections ('planning', 'khata') whose database tables/columns
+  /// are missing (migration not applied yet). Core sync still
+  /// completed; those records stay queued locally and sync
+  /// automatically once the migration is applied (Phase 9).
+  final Set<String> pausedSections;
 }
 
 class _PlanningMerge<T> {
@@ -960,11 +1188,48 @@ class SyncEngine {
     final categories = CategoryMap(await _remote.fetchCategories());
     final remoteAccountRows = await _remote.fetchAccounts(userId);
     final remoteTxRows = await _remote.fetchTransactions(userId);
-    final remoteBudgetRows = await _remote.fetchBudgets(userId);
-    final remoteGoalRows = await _remote.fetchGoals(userId);
-    final remoteBillRows = await _remote.fetchBills(userId);
     final remotePrefs = await _remote.fetchPreferences(userId);
     final remoteProfile = await _remote.fetchProfile(userId);
+
+    // Phase 9 graceful degradation: if migrations 09/10 are not
+    // applied yet, planning/khata fetches fail with a schema error.
+    // That must NOT block core sync (Ahmed hit exactly this: one
+    // missing deleted_at column stopped everything). The section
+    // pauses, its records stay queued locally, and every sync
+    // re-probes, so it recovers by itself once the SQL is applied.
+    final pausedSections = <String>{};
+    Future<List<Row>?> fetchSection(
+      String section,
+      Future<List<Row>> Function() fetch,
+    ) async {
+      try {
+        return await fetch();
+      } on SyncException catch (e) {
+        if (e.kind == SyncErrorKind.schema) {
+          pausedSections.add(section);
+          return null;
+        }
+        rethrow;
+      }
+    }
+
+    final remoteBudgetRows = await fetchSection(
+      'planning',
+      () => _remote.fetchBudgets(userId),
+    );
+    final remoteGoalRows = pausedSections.contains('planning')
+        ? null
+        : await fetchSection('planning', () => _remote.fetchGoals(userId));
+    final remoteBillRows = pausedSections.contains('planning')
+        ? null
+        : await fetchSection('planning', () => _remote.fetchBills(userId));
+    final remotePeopleRows = await fetchSection(
+      'khata',
+      () => _remote.fetchKhataPeople(userId),
+    );
+    final remoteEntryRows = pausedSections.contains('khata')
+        ? null
+        : await fetchSection('khata', () => _remote.fetchKhataEntries(userId));
 
     var pushed = 0;
     var pulled = 0;
@@ -1193,186 +1458,342 @@ class SyncEngine {
       await _remote.upsertTransactions(txRowsToPush);
     }
 
-    // ---- Planning merge (Phase 6B: budgets, goals, bills) ----
-    // Budgets: one per category. If the cloud already has a budget
-    // for a category under a different id (created on another
-    // device), the local budget adopts the cloud id so the push
-    // updates that row instead of violating the unique index.
-    final remoteBudgetByCategory = <String?, Row>{};
-    for (final row in remoteBudgetRows) {
-      if (row['deleted_at'] != null) continue;
-      final category = categories.nameFor(row['category_id'] as String?);
-      final existingRow = remoteBudgetByCategory[category];
-      if (existingRow == null ||
-          (_parseTime(row['updated_at']) ?? _epoch).isAfter(
-            _parseTime(existingRow['updated_at']) ?? _epoch,
-          )) {
-        remoteBudgetByCategory[category] = row;
-      }
-    }
-    final localBudgetIds = local.budgets.map((b) => b.id).toSet();
-    final adoptedBudgets = <Budget>[];
-    for (final budget in local.budgets) {
-      final cloudRow = remoteBudgetByCategory[budget.category];
-      final cloudId = cloudRow?['id'] as String?;
-      if (cloudId != null &&
-          cloudId != budget.id &&
-          !localBudgetIds.contains(cloudId)) {
-        if (meta.dirtyBudgetIds.remove(budget.id)) {
-          meta.dirtyBudgetIds.add(cloudId);
+    // ---- Planning + Khata merge (Phase 6B / 9) ----
+    // Result maps default to local data: a paused section (missing
+    // migration) keeps local records and its queue untouched.
+    var resultBudgets = {for (final b in local.budgets) b.id: b};
+    var resultGoals = {for (final g in local.goals) g.id: g};
+    var resultBills = {for (final b in local.bills) b.id: b};
+    var resultPeople = {for (final p in local.khataPeople) p.id: p};
+    var resultEntries = {for (final e in local.khataEntries) e.id: e};
+
+    // Snapshot section queues: if a push hits a schema error after
+    // the merge consumed dirty marks, restore them so nothing is
+    // lost and the next sync (post-migration) retries.
+    final planningSnapshot = (
+      dirtyBudgets: {...meta.dirtyBudgetIds},
+      dirtyGoals: {...meta.dirtyGoalIds},
+      dirtyBills: {...meta.dirtyBillIds},
+      budgetTombstones: {...meta.budgetTombstones},
+      goalTombstones: {...meta.goalTombstones},
+      billTombstones: {...meta.billTombstones},
+    );
+    final khataSnapshot = (
+      dirtyPeople: {...meta.dirtyKhataPersonIds},
+      dirtyEntries: {...meta.dirtyKhataEntryIds},
+      personTombstones: {...meta.khataPersonTombstones},
+      entryTombstones: {...meta.khataEntryTombstones},
+    );
+
+    if (remoteBudgetRows != null &&
+        remoteGoalRows != null &&
+        remoteBillRows != null) {
+      final budgetRows = remoteBudgetRows;
+      final goalRows = remoteGoalRows;
+      final billRows = remoteBillRows;
+      try {
+        // ---- Planning merge (Phase 6B: budgets, goals, bills) ----
+        // Budgets: one per category. If the cloud already has a budget
+        // for a category under a different id (created on another
+        // device), the local budget adopts the cloud id so the push
+        // updates that row instead of violating the unique index.
+        final remoteBudgetByCategory = <String?, Row>{};
+        for (final row in budgetRows) {
+          if (row['deleted_at'] != null) continue;
+          final category = categories.nameFor(row['category_id'] as String?);
+          final existingRow = remoteBudgetByCategory[category];
+          if (existingRow == null ||
+              (_parseTime(row['updated_at']) ?? _epoch).isAfter(
+                _parseTime(existingRow['updated_at']) ?? _epoch,
+              )) {
+            remoteBudgetByCategory[category] = row;
+          }
         }
-        adoptedBudgets.add(budget.copyWith(id: cloudId));
-      } else {
-        adoptedBudgets.add(budget);
-      }
-    }
-    // A deleted local budget whose category lives in the cloud
-    // under another id tombstones that row.
-    for (final entry in meta.budgetTombstones.entries.toList()) {
-      final cloudRow = remoteBudgetByCategory[entry.value.budget.category];
-      final cloudId = cloudRow?['id'] as String?;
-      if (cloudId != null && cloudId != entry.key) {
-        meta.budgetTombstones.remove(entry.key);
-        meta.budgetTombstones[cloudId] = BudgetTombstone(
-          budget: entry.value.budget.copyWith(id: cloudId),
-          deletedAt: entry.value.deletedAt,
-        );
-      }
-    }
+        final localBudgetIds = local.budgets.map((b) => b.id).toSet();
+        final adoptedBudgets = <Budget>[];
+        for (final budget in local.budgets) {
+          final cloudRow = remoteBudgetByCategory[budget.category];
+          final cloudId = cloudRow?['id'] as String?;
+          if (cloudId != null &&
+              cloudId != budget.id &&
+              !localBudgetIds.contains(cloudId)) {
+            if (meta.dirtyBudgetIds.remove(budget.id)) {
+              meta.dirtyBudgetIds.add(cloudId);
+            }
+            adoptedBudgets.add(budget.copyWith(id: cloudId));
+          } else {
+            adoptedBudgets.add(budget);
+          }
+        }
+        // A deleted local budget whose category lives in the cloud
+        // under another id tombstones that row.
+        for (final entry in meta.budgetTombstones.entries.toList()) {
+          final cloudRow = remoteBudgetByCategory[entry.value.budget.category];
+          final cloudId = cloudRow?['id'] as String?;
+          if (cloudId != null && cloudId != entry.key) {
+            meta.budgetTombstones.remove(entry.key);
+            meta.budgetTombstones[cloudId] = BudgetTombstone(
+              budget: entry.value.budget.copyWith(id: cloudId),
+              deletedAt: entry.value.deletedAt,
+            );
+          }
+        }
 
-    // Older duplicate rows for a category (different starts_on)
-    // are ignored rather than pulled as a second budget.
-    final chosenBudgetRowIds = remoteBudgetByCategory.values
-        .map((r) => r['id'] as String)
-        .toSet();
-    final budgetMerge = _mergePlanning<Budget>(
-      localItems: adoptedBudgets,
-      remoteRows: [
-        for (final row in remoteBudgetRows)
-          if (row['deleted_at'] != null ||
-              chosenBudgetRowIds.contains(row['id']))
+        // Older duplicate rows for a category (different starts_on)
+        // are ignored rather than pulled as a second budget.
+        final chosenBudgetRowIds = remoteBudgetByCategory.values
+            .map((r) => r['id'] as String)
+            .toSet();
+        final budgetMerge = _mergePlanning<Budget>(
+          localItems: adoptedBudgets,
+          remoteRows: [
+            for (final row in budgetRows)
+              if (row['deleted_at'] != null ||
+                  chosenBudgetRowIds.contains(row['id']))
+                row,
+          ],
+          dirtyIds: meta.dirtyBudgetIds,
+          knownIds: meta.knownBudgetIds,
+          idOf: (b) => b.id,
+          updatedAtOf: (b) => b.updatedAt,
+          fromRow: (row) => budgetFromRow(
             row,
-      ],
-      dirtyIds: meta.dirtyBudgetIds,
-      knownIds: meta.knownBudgetIds,
-      idOf: (b) => b.id,
-      updatedAtOf: (b) => b.updatedAt,
-      fromRow: (row) => budgetFromRow(
-        row,
-        categoryName: categories.nameFor(row['category_id'] as String?),
-      ),
-      tombstoneOf: (id) {
-        final t = meta.budgetTombstones[id];
-        return t == null ? null : (t.budget, t.deletedAt);
-      },
-      clearTombstone: meta.budgetTombstones.remove,
-      tombstoneIds: meta.budgetTombstones.keys,
-    );
-    final goalMerge = _mergePlanning<SavingsGoal>(
-      localItems: local.goals,
-      remoteRows: remoteGoalRows,
-      dirtyIds: meta.dirtyGoalIds,
-      knownIds: meta.knownGoalIds,
-      idOf: (g) => g.id,
-      updatedAtOf: (g) => g.updatedAt,
-      fromRow: goalFromRow,
-      tombstoneOf: (id) {
-        final t = meta.goalTombstones[id];
-        return t == null ? null : (t.goal, t.deletedAt);
-      },
-      clearTombstone: meta.goalTombstones.remove,
-      tombstoneIds: meta.goalTombstones.keys,
-    );
-    final billMerge = _mergePlanning<Bill>(
-      localItems: local.bills,
-      remoteRows: remoteBillRows,
-      dirtyIds: meta.dirtyBillIds,
-      knownIds: meta.knownBillIds,
-      idOf: (b) => b.id,
-      updatedAtOf: (b) => b.updatedAt,
-      fromRow: billFromRow,
-      tombstoneOf: (id) {
-        final t = meta.billTombstones[id];
-        return t == null ? null : (t.bill, t.deletedAt);
-      },
-      clearTombstone: meta.billTombstones.remove,
-      tombstoneIds: meta.billTombstones.keys,
-    );
-    pushed += budgetMerge.pushed + goalMerge.pushed + billMerge.pushed;
-    pulled += budgetMerge.pulled + goalMerge.pulled + billMerge.pulled;
+            categoryName: categories.nameFor(row['category_id'] as String?),
+          ),
+          tombstoneOf: (id) {
+            final t = meta.budgetTombstones[id];
+            return t == null ? null : (t.budget, t.deletedAt);
+          },
+          clearTombstone: meta.budgetTombstones.remove,
+          tombstoneIds: meta.budgetTombstones.keys,
+        );
+        final goalMerge = _mergePlanning<SavingsGoal>(
+          localItems: local.goals,
+          remoteRows: goalRows,
+          dirtyIds: meta.dirtyGoalIds,
+          knownIds: meta.knownGoalIds,
+          idOf: (g) => g.id,
+          updatedAtOf: (g) => g.updatedAt,
+          fromRow: goalFromRow,
+          tombstoneOf: (id) {
+            final t = meta.goalTombstones[id];
+            return t == null ? null : (t.goal, t.deletedAt);
+          },
+          clearTombstone: meta.goalTombstones.remove,
+          tombstoneIds: meta.goalTombstones.keys,
+        );
+        final billMerge = _mergePlanning<Bill>(
+          localItems: local.bills,
+          remoteRows: billRows,
+          dirtyIds: meta.dirtyBillIds,
+          knownIds: meta.knownBillIds,
+          idOf: (b) => b.id,
+          updatedAtOf: (b) => b.updatedAt,
+          fromRow: billFromRow,
+          tombstoneOf: (id) {
+            final t = meta.billTombstones[id];
+            return t == null ? null : (t.bill, t.deletedAt);
+          },
+          clearTombstone: meta.billTombstones.remove,
+          tombstoneIds: meta.billTombstones.keys,
+        );
+        pushed += budgetMerge.pushed + goalMerge.pushed + billMerge.pushed;
+        pulled += budgetMerge.pulled + goalMerge.pulled + billMerge.pulled;
 
-    // Push planning after accounts/transactions (budgets reference
-    // categories only; goals/bills reference nothing).
-    Future<String?> budgetCategoryId(Budget budget) async {
-      final category = budget.category;
-      if (category == null) return null;
-      final kind = budgetCategoryKind(category);
-      final existing = categories.idFor(category, kind);
-      if (existing != null) return existing;
-      final created = await _remote.createCategory(
-        userId: userId,
-        name: category,
-        kind: kind,
-      );
-      categories.add(created);
-      return created['id'] as String;
+        // Push planning after accounts/transactions (budgets reference
+        // categories only; goals/bills reference nothing).
+        Future<String?> budgetCategoryId(Budget budget) async {
+          final category = budget.category;
+          if (category == null) return null;
+          final kind = budgetCategoryKind(category);
+          final existing = categories.idFor(category, kind);
+          if (existing != null) return existing;
+          final created = await _remote.createCategory(
+            userId: userId,
+            name: category,
+            kind: kind,
+          );
+          categories.add(created);
+          return created['id'] as String;
+        }
+
+        final budgetRowsToPush = <Row>[];
+        for (final budget in budgetMerge.toPush) {
+          if (budget.amountMinor < 0) continue;
+          budgetRowsToPush.add(
+            budgetToRow(
+              budget,
+              userId: userId,
+              currencyCode: currency,
+              categoryId: await budgetCategoryId(budget),
+            ),
+          );
+        }
+        for (final (budget, deletedAt) in budgetMerge.tombstonesToPush) {
+          budgetRowsToPush.add(
+            budgetToRow(
+              budget,
+              userId: userId,
+              currencyCode: currency,
+              categoryId: await budgetCategoryId(budget),
+              deletedAt: deletedAt,
+            ),
+          );
+        }
+        if (budgetRowsToPush.isNotEmpty) {
+          await _remote.upsertBudgets(budgetRowsToPush);
+        }
+        final goalRowsToPush = <Row>[
+          for (final goal in goalMerge.toPush)
+            if (goal.targetMinor > 0 && goal.name.trim().isNotEmpty)
+              goalToRow(goal, userId: userId, currencyCode: currency),
+          for (final (goal, deletedAt) in goalMerge.tombstonesToPush)
+            goalToRow(
+              goal,
+              userId: userId,
+              currencyCode: currency,
+              deletedAt: deletedAt,
+            ),
+        ];
+        if (goalRowsToPush.isNotEmpty) {
+          await _remote.upsertGoals(goalRowsToPush);
+        }
+        final billRowsToPush = <Row>[
+          for (final bill in billMerge.toPush)
+            if (bill.amountMinor > 0 && bill.name.trim().isNotEmpty)
+              billToRow(bill, userId: userId, currencyCode: currency),
+          for (final (bill, deletedAt) in billMerge.tombstonesToPush)
+            billToRow(
+              bill,
+              userId: userId,
+              currencyCode: currency,
+              deletedAt: deletedAt,
+            ),
+        ];
+        if (billRowsToPush.isNotEmpty) {
+          await _remote.upsertBills(billRowsToPush);
+        }
+        resultBudgets = budgetMerge.result;
+        resultGoals = goalMerge.result;
+        resultBills = billMerge.result;
+      } on SyncException catch (e) {
+        if (e.kind != SyncErrorKind.schema) rethrow;
+        pausedSections.add('planning');
+        meta.dirtyBudgetIds
+          ..clear()
+          ..addAll(planningSnapshot.dirtyBudgets);
+        meta.dirtyGoalIds
+          ..clear()
+          ..addAll(planningSnapshot.dirtyGoals);
+        meta.dirtyBillIds
+          ..clear()
+          ..addAll(planningSnapshot.dirtyBills);
+        meta.budgetTombstones
+          ..clear()
+          ..addAll(planningSnapshot.budgetTombstones);
+        meta.goalTombstones
+          ..clear()
+          ..addAll(planningSnapshot.goalTombstones);
+        meta.billTombstones
+          ..clear()
+          ..addAll(planningSnapshot.billTombstones);
+      }
     }
 
-    final budgetRowsToPush = <Row>[];
-    for (final budget in budgetMerge.toPush) {
-      if (budget.amountMinor < 0) continue;
-      budgetRowsToPush.add(
-        budgetToRow(
-          budget,
+    // ---- Udhar Khata merge (Phase 9) ----
+    if (remotePeopleRows != null && remoteEntryRows != null) {
+      try {
+        final peopleMerge = _mergePlanning<KhataPerson>(
+          localItems: local.khataPeople,
+          remoteRows: remotePeopleRows,
+          dirtyIds: meta.dirtyKhataPersonIds,
+          knownIds: meta.knownKhataPersonIds,
+          idOf: (p) => p.id,
+          updatedAtOf: (p) => p.updatedAt,
+          fromRow: khataPersonFromRow,
+          tombstoneOf: (id) {
+            final t = meta.khataPersonTombstones[id];
+            return t == null ? null : (t.person, t.deletedAt);
+          },
+          clearTombstone: meta.khataPersonTombstones.remove,
+          tombstoneIds: meta.khataPersonTombstones.keys,
+        );
+        // Entries whose person was deleted locally (tombstone) or
+        // is unknown are kept local, never pushed into an FK error.
+        final entryMerge = _mergePlanning<KhataEntry>(
+          localItems: local.khataEntries,
+          remoteRows: remoteEntryRows,
+          dirtyIds: meta.dirtyKhataEntryIds,
+          knownIds: meta.knownKhataEntryIds,
+          idOf: (e) => e.id,
+          updatedAtOf: (e) => e.updatedAt,
+          fromRow: khataEntryFromRow,
+          tombstoneOf: (id) {
+            final t = meta.khataEntryTombstones[id];
+            return t == null ? null : (t.entry, t.deletedAt);
+          },
+          clearTombstone: meta.khataEntryTombstones.remove,
+          tombstoneIds: meta.khataEntryTombstones.keys,
+        );
+        pushed += peopleMerge.pushed + entryMerge.pushed;
+        pulled += peopleMerge.pulled + entryMerge.pulled;
+        resultPeople = peopleMerge.result;
+        resultEntries = entryMerge.result;
+
+        final cloudTxIds = {...resultTxs.keys, ...remoteTxs.keys};
+        final cloudAccountIds = pushableAccountIds;
+        final peopleRowsToPush = <Row>[
+          for (final person in peopleMerge.toPush)
+            if (person.name.trim().isNotEmpty)
+              khataPersonToRow(person, userId: userId),
+          for (final (person, deletedAt) in peopleMerge.tombstonesToPush)
+            khataPersonToRow(person, userId: userId, deletedAt: deletedAt),
+        ];
+        if (peopleRowsToPush.isNotEmpty) {
+          await _remote.upsertKhataPeople(peopleRowsToPush);
+        }
+        final knownPersonIds = {
+          ...resultPeople.keys,
+          for (final r in remotePeopleRows) r['id'] as String,
+        };
+        Row entryRow(KhataEntry e, {DateTime? deletedAt}) => khataEntryToRow(
+          e,
           userId: userId,
           currencyCode: currency,
-          categoryId: await budgetCategoryId(budget),
-        ),
-      );
-    }
-    for (final (budget, deletedAt) in budgetMerge.tombstonesToPush) {
-      budgetRowsToPush.add(
-        budgetToRow(
-          budget,
-          userId: userId,
-          currencyCode: currency,
-          categoryId: await budgetCategoryId(budget),
+          transactionInCloud:
+              e.transactionId != null && cloudTxIds.contains(e.transactionId),
+          accountInCloud:
+              e.accountId != null && cloudAccountIds.contains(e.accountId),
           deletedAt: deletedAt,
-        ),
-      );
-    }
-    if (budgetRowsToPush.isNotEmpty) {
-      await _remote.upsertBudgets(budgetRowsToPush);
-    }
-    final goalRowsToPush = <Row>[
-      for (final goal in goalMerge.toPush)
-        if (goal.targetMinor > 0 && goal.name.trim().isNotEmpty)
-          goalToRow(goal, userId: userId, currencyCode: currency),
-      for (final (goal, deletedAt) in goalMerge.tombstonesToPush)
-        goalToRow(
-          goal,
-          userId: userId,
-          currencyCode: currency,
-          deletedAt: deletedAt,
-        ),
-    ];
-    if (goalRowsToPush.isNotEmpty) {
-      await _remote.upsertGoals(goalRowsToPush);
-    }
-    final billRowsToPush = <Row>[
-      for (final bill in billMerge.toPush)
-        if (bill.amountMinor > 0 && bill.name.trim().isNotEmpty)
-          billToRow(bill, userId: userId, currencyCode: currency),
-      for (final (bill, deletedAt) in billMerge.tombstonesToPush)
-        billToRow(
-          bill,
-          userId: userId,
-          currencyCode: currency,
-          deletedAt: deletedAt,
-        ),
-    ];
-    if (billRowsToPush.isNotEmpty) {
-      await _remote.upsertBills(billRowsToPush);
+        );
+        final entryRowsToPush = <Row>[
+          for (final entry in entryMerge.toPush)
+            if (entry.amountMinor > 0 &&
+                knownPersonIds.contains(entry.personId))
+              entryRow(entry),
+          for (final (entry, deletedAt) in entryMerge.tombstonesToPush)
+            if (knownPersonIds.contains(entry.personId))
+              entryRow(entry, deletedAt: deletedAt),
+        ];
+        if (entryRowsToPush.isNotEmpty) {
+          await _remote.upsertKhataEntries(entryRowsToPush);
+        }
+      } on SyncException catch (e) {
+        if (e.kind != SyncErrorKind.schema) rethrow;
+        pausedSections.add('khata');
+        meta.dirtyKhataPersonIds
+          ..clear()
+          ..addAll(khataSnapshot.dirtyPeople);
+        meta.dirtyKhataEntryIds
+          ..clear()
+          ..addAll(khataSnapshot.dirtyEntries);
+        meta.khataPersonTombstones
+          ..clear()
+          ..addAll(khataSnapshot.personTombstones);
+        meta.khataEntryTombstones
+          ..clear()
+          ..addAll(khataSnapshot.entryTombstones);
+      }
     }
 
     // ---- Preferences ----
@@ -1441,15 +1862,25 @@ class SyncEngine {
     meta.knownTransactionIds
       ..clear()
       ..addAll(resultTxs.keys);
-    meta.knownBudgetIds
-      ..clear()
-      ..addAll(budgetMerge.result.keys);
-    meta.knownGoalIds
-      ..clear()
-      ..addAll(goalMerge.result.keys);
-    meta.knownBillIds
-      ..clear()
-      ..addAll(billMerge.result.keys);
+    if (!pausedSections.contains('planning')) {
+      meta.knownBudgetIds
+        ..clear()
+        ..addAll(resultBudgets.keys);
+      meta.knownGoalIds
+        ..clear()
+        ..addAll(resultGoals.keys);
+      meta.knownBillIds
+        ..clear()
+        ..addAll(resultBills.keys);
+    }
+    if (!pausedSections.contains('khata')) {
+      meta.knownKhataPersonIds
+        ..clear()
+        ..addAll(resultPeople.keys);
+      meta.knownKhataEntryIds
+        ..clear()
+        ..addAll(resultEntries.keys);
+    }
     meta.lastSyncedAt = now;
 
     List<T> orderedPlanning<T>(
@@ -1472,17 +1903,24 @@ class SyncEngine {
       data: local.copyWith(
         accounts: orderedAccounts,
         transactions: orderedTxs,
-        budgets: orderedPlanning(
-          local.budgets,
-          budgetMerge.result,
-          (b) => b.id,
+        budgets: orderedPlanning(local.budgets, resultBudgets, (b) => b.id),
+        goals: orderedPlanning(local.goals, resultGoals, (g) => g.id),
+        bills: orderedPlanning(local.bills, resultBills, (b) => b.id),
+        khataPeople: orderedPlanning(
+          local.khataPeople,
+          resultPeople,
+          (p) => p.id,
         ),
-        goals: orderedPlanning(local.goals, goalMerge.result, (g) => g.id),
-        bills: orderedPlanning(local.bills, billMerge.result, (b) => b.id),
+        khataEntries: orderedPlanning(
+          local.khataEntries,
+          resultEntries,
+          (e) => e.id,
+        ),
         settings: settings,
       ),
       pushed: pushed,
       pulled: pulled,
+      pausedSections: pausedSections,
     );
   }
 }

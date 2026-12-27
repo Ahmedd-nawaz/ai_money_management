@@ -39,6 +39,8 @@ class FakeRemoteStore implements RemoteStore {
   final Map<String, Row> budgets = {};
   final Map<String, Row> goals = {};
   final Map<String, Row> bills = {};
+  final Map<String, Row> khataPeople = {};
+  final Map<String, Row> khataEntries = {};
   Row? preferences;
   Row? profile;
   final List<String> ops = [];
@@ -159,6 +161,22 @@ class FakeRemoteStore implements RemoteStore {
   @override
   Future<void> upsertBills(List<Row> rows) async =>
       _upsertPlanning('upsertBills', bills, rows);
+
+  @override
+  Future<List<Row>> fetchKhataPeople(String userId) =>
+      _fetchPlanning(khataPeople, userId);
+
+  @override
+  Future<void> upsertKhataPeople(List<Row> rows) async =>
+      _upsertPlanning('upsertKhataPeople', khataPeople, rows);
+
+  @override
+  Future<List<Row>> fetchKhataEntries(String userId) =>
+      _fetchPlanning(khataEntries, userId);
+
+  @override
+  Future<void> upsertKhataEntries(List<Row> rows) async =>
+      _upsertPlanning('upsertKhataEntries', khataEntries, rows);
 
   @override
   Future<Row?> fetchPreferences(String userId) async {

@@ -136,27 +136,71 @@ class AppDataController extends Notifier<AppData> {
 
   void updateTransaction(Transaction transaction) {
     final stamped = transaction.copyWith(updatedAt: DateTime.now());
+    // Editing a khata-linked transaction keeps the khata entry in
+    // step (amount/account/date), so the two never disagree.
+    final linked = state.khataEntries
+        .where((e) => e.transactionId == stamped.id)
+        .toList();
     _update(
       state.copyWith(
         transactions: [
           for (final t in state.transactions)
             if (t.id == stamped.id) stamped else t,
         ],
+        khataEntries: linked.isEmpty
+            ? state.khataEntries
+            : [
+                for (final e in state.khataEntries)
+                  if (e.transactionId == stamped.id)
+                    e.copyWith(
+                      amountMinor: stamped.amountMinor,
+                      accountId: stamped.accountId,
+                      dateTime: DateTime(
+                        stamped.date.year,
+                        stamped.date.month,
+                        stamped.date.day,
+                        e.dateTime.hour,
+                        e.dateTime.minute,
+                      ),
+                      updatedAt: DateTime.now(),
+                    )
+                  else
+                    e,
+              ],
       ),
     );
-    _emit(CoreChange(transactionIds: {stamped.id}));
+    _emit(
+      CoreChange(
+        transactionIds: {stamped.id},
+        khataEntryIds: linked.map((e) => e.id).toSet(),
+      ),
+    );
   }
 
   void deleteTransaction(String id) {
     final deleted = state.transactions.where((t) => t.id == id).toList();
+    // Deleting a khata-linked transaction also removes its khata
+    // entry (no orphan hisaab). Undo in the UI restores both via
+    // restoreKhataEntry/deleteKhataEntry pairs where offered.
+    final linkedEntries = state.khataEntries
+        .where((e) => e.transactionId == id)
+        .toList();
     _update(
       state.copyWith(
         transactions: state.transactions.where((t) => t.id != id).toList(),
+        khataEntries: state.khataEntries
+            .where((e) => e.transactionId != id)
+            .toList(),
       ),
     );
     // Tombstone so the delete propagates on sync; Undo re-adds the
     // same id, which clears the tombstone again.
-    _emit(CoreChange(deletedTransactions: deleted));
+    _emit(
+      CoreChange(
+        deletedTransactions: deleted,
+        deletedKhataEntries: linkedEntries,
+      ),
+    );
   }
 
   // ---- Accounts -------------------------------------------------------
@@ -293,6 +337,221 @@ class AppDataController extends Notifier<AppData> {
     _emit(CoreChange(transactionIds: {transaction.id}, billIds: {bill.id}));
   }
 
+  // ---- Udhar Khata (Phase 9) -----------------------------------------
+  // Every entry moves money through an account via a linked
+  // transaction (category Udhar, excluded from income/spending
+  // reports — principal is neither). Entry and transaction are
+  // created/edited/deleted together so balances and hisaab agree.
+
+  KhataPerson? khataPersonByName(String name) {
+    final needle = name.trim().toLowerCase();
+    for (final person in state.khataPeople) {
+      if (person.name.trim().toLowerCase() == needle) return person;
+    }
+    return null;
+  }
+
+  void upsertKhataPerson(KhataPerson person) {
+    final stamped = person.copyWith(updatedAt: DateTime.now());
+    final exists = state.khataPeople.any((p) => p.id == stamped.id);
+    _update(
+      state.copyWith(
+        khataPeople: exists
+            ? [
+                for (final p in state.khataPeople)
+                  if (p.id == stamped.id) stamped else p,
+              ]
+            : [...state.khataPeople, stamped],
+      ),
+    );
+    _emit(CoreChange(khataPersonIds: {stamped.id}));
+  }
+
+  Transaction _khataTransaction(
+    KhataEntry entry,
+    String personName, {
+    String source = 'manual',
+  }) {
+    final label = switch (entry.kind) {
+      KhataKind.borrowed => 'Udhar liye — $personName',
+      KhataKind.lent => 'Udhar diye — $personName',
+      KhataKind.repaidGiven => 'Udhar wapas kiye — $personName',
+      KhataKind.repaidReceived => 'Udhar wapas milay — $personName',
+    };
+    return Transaction(
+      id: entry.transactionId ?? newId(),
+      name: label,
+      amountMinor: entry.amountMinor,
+      type: entry.kind.moneyIn ? TxType.income : TxType.expense,
+      category: kUdharCategory,
+      accountId:
+          entry.accountId ??
+          (state.accounts.isEmpty ? '' : state.accounts.first.id),
+      date: entry.dateTime,
+      note: entry.note,
+      tags: ['khata:${entry.id}'],
+      source: source,
+      updatedAt: DateTime.now(),
+    );
+  }
+
+  /// Adds an entry (creating the person when [personName] is new)
+  /// plus its linked transaction. Returns the stored entry.
+  KhataEntry addKhataEntry({
+    required String personName,
+    required KhataKind kind,
+    required int amountMinor,
+    DateTime? dateTime,
+    String note = '',
+    String? accountId,
+    String source = 'manual',
+  }) {
+    final existing = khataPersonByName(personName);
+    final person =
+        existing ??
+        KhataPerson(
+          id: newId(),
+          name: personName.trim(),
+          updatedAt: DateTime.now(),
+        );
+    final entry = KhataEntry(
+      id: newId(),
+      personId: person.id,
+      kind: kind,
+      amountMinor: amountMinor,
+      dateTime: dateTime ?? DateTime.now(),
+      note: note,
+      accountId:
+          accountId ??
+          (state.accounts.isEmpty ? null : state.accounts.first.id),
+      updatedAt: DateTime.now(),
+    );
+    final transaction = _khataTransaction(entry, person.name, source: source);
+    final stored = entry.copyWith(transactionId: transaction.id);
+    _update(
+      state.copyWith(
+        khataPeople: existing == null
+            ? [...state.khataPeople, person]
+            : state.khataPeople,
+        khataEntries: [stored, ...state.khataEntries],
+        transactions: [transaction, ...state.transactions],
+      ),
+    );
+    _emit(
+      CoreChange(
+        khataPersonIds: existing == null ? {person.id} : const {},
+        khataEntryIds: {stored.id},
+        transactionIds: {transaction.id},
+      ),
+    );
+    return stored;
+  }
+
+  /// Restores a deleted entry + linked transaction (Undo).
+  void restoreKhataEntry(KhataEntry entry, Transaction? transaction) {
+    _update(
+      state.copyWith(
+        khataEntries: [
+          entry.copyWith(updatedAt: DateTime.now()),
+          ...state.khataEntries.where((e) => e.id != entry.id),
+        ],
+        transactions: transaction == null
+            ? state.transactions
+            : [
+                transaction.copyWith(updatedAt: DateTime.now()),
+                ...state.transactions.where((t) => t.id != transaction.id),
+              ],
+      ),
+    );
+    _emit(
+      CoreChange(
+        khataEntryIds: {entry.id},
+        transactionIds: transaction == null ? const {} : {transaction.id},
+      ),
+    );
+  }
+
+  void updateKhataEntry(KhataEntry entry) {
+    final stamped = entry.copyWith(updatedAt: DateTime.now());
+    final person = state.khataPeople
+        .where((p) => p.id == stamped.personId)
+        .firstOrNull;
+    final oldTx = state.transactions
+        .where((t) => t.id == stamped.transactionId)
+        .firstOrNull;
+    final newTx = _khataTransaction(stamped, person?.name ?? 'Udhar');
+    _update(
+      state.copyWith(
+        khataEntries: [
+          for (final e in state.khataEntries)
+            if (e.id == stamped.id) stamped else e,
+        ],
+        transactions: oldTx == null
+            ? [newTx, ...state.transactions]
+            : [
+                for (final t in state.transactions)
+                  if (t.id == oldTx.id) newTx else t,
+              ],
+      ),
+    );
+    _emit(CoreChange(khataEntryIds: {stamped.id}, transactionIds: {newTx.id}));
+  }
+
+  void deleteKhataEntry(String id) {
+    final deleted = state.khataEntries.where((e) => e.id == id).toList();
+    final linkedTxIds = deleted
+        .map((e) => e.transactionId)
+        .whereType<String>()
+        .toSet();
+    final deletedTxs = state.transactions
+        .where((t) => linkedTxIds.contains(t.id))
+        .toList();
+    _update(
+      state.copyWith(
+        khataEntries: state.khataEntries.where((e) => e.id != id).toList(),
+        transactions: state.transactions
+            .where((t) => !linkedTxIds.contains(t.id))
+            .toList(),
+      ),
+    );
+    _emit(
+      CoreChange(deletedKhataEntries: deleted, deletedTransactions: deletedTxs),
+    );
+  }
+
+  /// Deletes a person, all their entries and linked transactions.
+  void deleteKhataPerson(String id) {
+    final deletedPeople = state.khataPeople.where((p) => p.id == id).toList();
+    final deletedEntries = state.khataEntries
+        .where((e) => e.personId == id)
+        .toList();
+    final linkedTxIds = deletedEntries
+        .map((e) => e.transactionId)
+        .whereType<String>()
+        .toSet();
+    final deletedTxs = state.transactions
+        .where((t) => linkedTxIds.contains(t.id))
+        .toList();
+    _update(
+      state.copyWith(
+        khataPeople: state.khataPeople.where((p) => p.id != id).toList(),
+        khataEntries: state.khataEntries
+            .where((e) => e.personId != id)
+            .toList(),
+        transactions: state.transactions
+            .where((t) => !linkedTxIds.contains(t.id))
+            .toList(),
+      ),
+    );
+    _emit(
+      CoreChange(
+        deletedKhataPeople: deletedPeople,
+        deletedKhataEntries: deletedEntries,
+        deletedTransactions: deletedTxs,
+      ),
+    );
+  }
+
   /// Deletes all local financial data and returns to first-run state,
   /// keeping appearance/currency preferences.
   void deleteAllData() {
@@ -302,6 +561,8 @@ class AppDataController extends Notifier<AppData> {
     final deletedBudgets = state.budgets;
     final deletedGoals = state.goals;
     final deletedBills = state.bills;
+    final deletedKhataPeople = state.khataPeople;
+    final deletedKhataEntries = state.khataEntries;
     _update(
       fresh.copyWith(
         settings: state.settings.copyWith(
@@ -321,6 +582,8 @@ class AppDataController extends Notifier<AppData> {
         deletedBudgets: deletedBudgets,
         deletedGoals: deletedGoals,
         deletedBills: deletedBills,
+        deletedKhataPeople: deletedKhataPeople,
+        deletedKhataEntries: deletedKhataEntries,
         preferencesChanged: true,
       ),
     );

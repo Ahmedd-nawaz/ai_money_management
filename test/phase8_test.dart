@@ -8,7 +8,7 @@ import 'package:ai_money_management/app/theme.dart';
 import 'package:ai_money_management/core/app_state.dart';
 import 'package:ai_money_management/core/models.dart';
 import 'package:ai_money_management/features/ai/gemini_service.dart';
-import 'package:ai_money_management/features/ai/quick_add_ai_screen.dart';
+import 'package:ai_money_management/features/ai/ai_chat_screen.dart';
 import 'package:ai_money_management/features/ai/voice_input.dart';
 import 'package:ai_money_management/features/insights/ai_assistant_service.dart';
 import 'package:ai_money_management/shared/charts.dart';
@@ -406,54 +406,45 @@ void main() {
     expect(find.text('Add savings goal'), findsNothing);
   });
 
-  // ---- Quick add with AI ------------------------------------------
+  // ---- AI chat (Phase 9: send auto-adds, no preview) ------------
 
-  testWidgets('quick add: Roman Urdu preview, confirm saves, Undo removes', (
+  Future<void> openChat(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('ai_chat_fab')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AiChatScreen), findsOneWidget);
+  }
+
+  Future<void> sendChat(WidgetTester tester, String text) async {
+    await tester.enterText(find.byType(TextField).last, text);
+    await tester.tap(find.byKey(const ValueKey('ai_chat_send')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('chat: Roman Urdu message auto-adds, card Undo removes', (
     tester,
   ) async {
     await pumpApp(tester, ai: _FakeAi(), voice: _FakeVoice());
-    await tester.tap(find.bySemanticsLabel('Add transaction'));
-    await tester.pumpAndSettle();
-    expect(find.text('Quick add with AI'), findsOneWidget);
-    await tester.tap(find.text('Quick add with AI'));
-    await tester.pumpAndSettle();
-    expect(find.byType(QuickAddAiScreen), findsOneWidget);
+    await openChat(tester);
     // Disclaimer clearly visible.
-    expect(find.textContaining('not a financial adviser'), findsOneWidget);
-    expect(find.textContaining('financial adviser nahi hai'), findsOneWidget);
+    expect(find.textContaining('financial adviser nahi hai'), findsWidgets);
+    expect(find.text('Preview'), findsNothing);
 
-    await tester.enterText(
-      find.widgetWithText(TextField, 'What happened?'),
+    await sendChat(
+      tester,
       'aaj mene 2000 ka khana kha liye doston ne treat mang li thi',
     );
-    await tester.tap(find.text('Preview'));
-    await tester.pumpAndSettle();
-    // Preview first — nothing saved yet.
-    expect(find.text('Preview — check before saving'), findsOneWidget);
-    expect(find.text('Food with friends'), findsOneWidget);
-    expect(find.text('2000'), findsOneWidget);
-
-    await tester.scrollUntilVisible(
-      find.text('Save transaction'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save transaction'));
-    await tester.pumpAndSettle();
-    expect(find.byType(QuickAddAiScreen), findsNothing);
+    // Auto-added immediately with confirmation card.
+    expect(find.textContaining('Add kar diya'), findsOneWidget);
+    expect(find.textContaining('Food with friends'), findsOneWidget);
     expect(find.text('Undo'), findsOneWidget);
-
-    await tester.tap(find.text('Activity').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Food with friends'), findsOneWidget);
+    expect(find.text('Edit'), findsOneWidget);
 
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
-    expect(find.text('Food with friends'), findsNothing);
+    expect(find.textContaining('(undone)'), findsOneWidget);
   });
 
-  testWidgets('quick add: voice fills text; denied mic falls to typing', (
+  testWidgets('chat: voice fills text; denied mic falls to typing', (
     tester,
   ) async {
     await pumpApp(
@@ -461,62 +452,37 @@ void main() {
       ai: _FakeAi(),
       voice: _FakeVoice(words: 'kal petrol 3 hazar ka dalwaya'),
     );
-    await tester.tap(find.bySemanticsLabel('Add transaction'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Quick add with AI'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Speak'));
+    await openChat(tester);
+    await tester.tap(find.byTooltip('Speak'));
     await tester.pumpAndSettle();
     expect(find.text('kal petrol 3 hazar ka dalwaya'), findsWidgets);
 
     // Denied/unavailable microphone: typing still works.
     await tester.pumpWidget(const SizedBox());
     await pumpApp(tester, ai: _FakeAi(), voice: _FakeVoice(available: false));
-    await tester.tap(find.bySemanticsLabel('Add transaction'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Quick add with AI'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Speak'));
+    await openChat(tester);
+    await tester.tap(find.byTooltip('Speak'));
     await tester.pumpAndSettle();
     expect(find.textContaining('typing always works'), findsOneWidget);
-    await tester.enterText(
-      find.widgetWithText(TextField, 'What happened?'),
-      'aaj 500 ki chai pi',
-    );
-    await tester.tap(find.text('Preview'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Save transaction'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('Save transaction'), findsOneWidget);
+    await sendChat(tester, 'aaj 500 ki chai pi');
+    expect(find.textContaining('Add kar diya'), findsOneWidget);
   });
 
-  testWidgets('quick add unconfigured: honest state, local preview', (
+  testWidgets('chat unconfigured: honest state, on-device auto-add', (
     tester,
   ) async {
     await pumpApp(tester, ai: _FakeAi(configured: false), voice: _FakeVoice());
-    await tester.tap(find.bySemanticsLabel('Add transaction'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Quick add with AI'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('not connected yet'), findsOneWidget);
-    await tester.enterText(
-      find.widgetWithText(TextField, 'What happened?'),
+    await openChat(tester);
+    expect(find.textContaining('On-device'), findsWidgets);
+    await sendChat(
+      tester,
       'aaj mene 2000 ka khana kha liye doston ne treat mang li thi',
     );
-    await tester.tap(find.text('Preview'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Save transaction'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('Save transaction'), findsOneWidget);
+    expect(find.textContaining('Add kar diya'), findsOneWidget);
+    expect(find.textContaining('Food & Dining'), findsWidgets);
   });
 
-  testWidgets('quick add quota error falls back to local preview', (
+  testWidgets('chat quota error falls back to on-device auto-add', (
     tester,
   ) async {
     await pumpApp(
@@ -529,23 +495,10 @@ void main() {
       ),
       voice: _FakeVoice(),
     );
-    await tester.tap(find.bySemanticsLabel('Add transaction'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Quick add with AI'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, 'What happened?'),
-      'aaj 2000 ka khana khaya',
-    );
-    await tester.tap(find.text('Preview'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('free-tier limit'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Save transaction'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('Save transaction'), findsOneWidget);
+    await openChat(tester);
+    await sendChat(tester, 'aaj 2000 ka khana khaya');
+    expect(find.textContaining('Add kar diya'), findsOneWidget);
+    expect(find.textContaining('parsed on-device'), findsOneWidget);
   });
 
   testWidgets('insights AI: disclaimer + grounded Gemini answer', (

@@ -75,15 +75,18 @@ void main() {
         reason: 'FAB must not cover the Plan destination',
       );
 
-      // Tapping the FAB opens the add menu: Quick add with AI on
-      // top, manual types below (Ahmed, 2026-12-27).
+      // Phase 9: AI button floats ABOVE the + FAB (WhatsApp style),
+      // and the + menu has only manual types.
+      final aiFab = find.byKey(const ValueKey('ai_chat_fab'));
+      expect(aiFab, findsOneWidget);
+      expect(
+        tester.getBottomLeft(aiFab).dy,
+        lessThanOrEqualTo(tester.getTopLeft(fab).dy),
+        reason: 'AI button should sit above the + FAB',
+      );
       await tester.tap(find.bySemanticsLabel('Add transaction'));
       await tester.pumpAndSettle();
-      expect(find.text('Quick add with AI'), findsOneWidget);
-      expect(
-        tester.getCenter(find.text('Quick add with AI')).dy,
-        lessThan(tester.getCenter(find.text('Add expense').last).dy),
-      );
+      expect(find.text('Quick add with AI'), findsNothing);
       await tester.tap(find.text('Add expense').last);
       await tester.pumpAndSettle();
       expect(find.text('Add transaction'), findsWidgets);

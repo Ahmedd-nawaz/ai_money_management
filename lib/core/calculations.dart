@@ -8,10 +8,16 @@ import 'models.dart';
 ///   transactions are shown but excluded until posted.
 /// - Transfers between the user's own accounts are never spending.
 /// - Refunds reduce spending in the period/category they land in.
+/// - Udhar Khata principal (category [kUdharCategory]) is neither
+///   income nor spending: borrowed money is not earnings and lending
+///   is not an expense. It moves account balances only, and is
+///   excluded from income/spending/category/merchant reports.
 /// - The total balance includes the starting balance plus accounts the
 ///   user marked "included in overview".
 abstract final class Calc {
   static bool _posted(Transaction t) => t.status == TxStatus.posted;
+
+  static bool _isKhata(Transaction t) => t.category == kUdharCategory;
 
   static bool _inRange(DateTime date, DateTime start, DateTime end) =>
       !date.isBefore(start) && date.isBefore(end);
@@ -64,7 +70,9 @@ abstract final class Calc {
   static int incomeBetween(AppData data, DateTime start, DateTime end) {
     var total = 0;
     for (final t in data.transactions.where(_posted)) {
-      if (t.type == TxType.income && _inRange(t.date, start, end)) {
+      if (t.type == TxType.income &&
+          !_isKhata(t) &&
+          _inRange(t.date, start, end)) {
         total += t.amountMinor;
       }
     }
@@ -81,6 +89,7 @@ abstract final class Calc {
   }) {
     var total = 0;
     for (final t in data.transactions.where(_posted)) {
+      if (_isKhata(t)) continue;
       if (!_inRange(t.date, start, end)) continue;
       if (category != null && t.category != category) continue;
       if (t.type == TxType.expense) total += t.amountMinor;
@@ -202,6 +211,7 @@ abstract final class Calc {
   ) {
     final totals = <String, int>{};
     for (final t in data.transactions.where(_posted)) {
+      if (_isKhata(t)) continue;
       if (!_inRange(t.date, start, end)) continue;
       if (t.type == TxType.expense) {
         totals[t.category] = (totals[t.category] ?? 0) + t.amountMinor;
@@ -222,6 +232,7 @@ abstract final class Calc {
   ) {
     final totals = <String, int>{};
     for (final t in data.transactions.where(_posted)) {
+      if (_isKhata(t)) continue;
       if (!_inRange(t.date, start, end)) continue;
       if (t.type == TxType.expense) {
         totals[t.name] = (totals[t.name] ?? 0) + t.amountMinor;
@@ -422,6 +433,35 @@ abstract final class Calc {
           'No budget is over and no confirmed bill is putting pressure '
           'on available-to-spend.',
     );
+  }
+
+  /// Net khata balance for one person: positive = dene hain
+  /// (I owe them), negative = lene hain (they owe me), 0 = settled.
+  static int khataBalance(AppData data, String personId) {
+    var total = 0;
+    for (final e in data.khataEntries) {
+      if (e.personId == personId) total += e.signedBalanceMinor;
+    }
+    return total;
+  }
+
+  /// (totalDeneMinor, totalLeneMinor) across all people, both
+  /// positive amounts. Settled people contribute to neither.
+  static (int, int) khataTotals(AppData data) {
+    var dene = 0;
+    var lene = 0;
+    for (final person in data.khataPeople) {
+      final balance = khataBalance(data, person.id);
+      if (balance > 0) dene += balance;
+      if (balance < 0) lene += -balance;
+    }
+    return (dene, lene);
+  }
+
+  /// A person's entries, newest first (date + time).
+  static List<KhataEntry> khataEntriesFor(AppData data, String personId) {
+    return data.khataEntries.where((e) => e.personId == personId).toList()
+      ..sort((a, b) => b.dateTime.compareTo(a.dateTime));
   }
 
   /// CSV export of all transactions (newest first).

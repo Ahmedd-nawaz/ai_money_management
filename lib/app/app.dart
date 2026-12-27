@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/app_state.dart';
 import '../core/models.dart';
-import '../features/ai/quick_add_ai_screen.dart';
+import '../features/ai/ai_chat_screen.dart';
 import '../shared/widgets.dart';
 import '../features/activity/activity_screen.dart';
 import '../features/auth/auth_providers.dart';
@@ -137,10 +137,58 @@ class _AppShellState extends State<AppShell> {
               const SizedBox.shrink(),
         ],
       ),
-      floatingActionButton: _AddFab(onPressed: () => _showAddMenu(context)),
+      // WhatsApp-style stack (Ahmed, Phase 9): the AI button floats
+      // ABOVE the + Add FAB, bottom-right, clear of the nav bar.
+      floatingActionButton: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _AiFab(
+            onPressed: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const AiChatScreen())),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          _AddFab(onPressed: () => _showAddMenu(context)),
+        ],
+      ),
       // Standard end-float placement: bottom-right, above the bar.
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       bottomNavigationBar: _BottomNav(index: _index, onChanged: _openTab),
+    );
+  }
+}
+
+/// AI chat button floating above the + FAB, like WhatsApp's Meta
+/// AI button above +. Separate from navigation state.
+class _AiFab extends StatelessWidget {
+  const _AiFab({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'AI assistant chat',
+      child: Material(
+        key: const ValueKey('ai_chat_fab'),
+        color: context.scheme.surface,
+        shape: CircleBorder(side: BorderSide(color: context.borderColor)),
+        elevation: 2,
+        shadowColor: Colors.black.withValues(alpha: 0.18),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onPressed,
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Icon(
+              Icons.auto_awesome_outlined,
+              size: 24,
+              color: context.accent,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -311,9 +359,9 @@ class _NavItem extends StatelessWidget {
   }
 }
 
-/// Add menu behind the + FAB (Ahmed, 2026-12-27): "Quick add with
-/// AI" sits ABOVE the manual income/expense/transfer/refund
-/// options and opens the voice/type AI screen directly.
+/// Add menu behind the + FAB: manual income/expense/transfer/
+/// refund only. AI lives on its own floating button above the +
+/// (Phase 9), not inside this menu.
 void _showAddMenu(BuildContext context) {
   showModalBottomSheet<void>(
     context: context,
@@ -330,25 +378,6 @@ void _showAddMenu(BuildContext context) {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          FilledButton.icon(
-            onPressed: () {
-              Navigator.of(sheetContext).pop();
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const QuickAddAiScreen()),
-              );
-            },
-            icon: const Icon(Icons.auto_awesome_outlined),
-            label: const Text('Quick add with AI'),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            'Bol kar ya likh kar add karein — e.g. "aaj 2000 ka '
-            'khana khaya". Preview check karke save hoga.',
-            style: sheetContext.text.bodySmall,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          const Divider(height: 1),
           for (final (type, icon) in const [
             (TxType.expense, Icons.arrow_upward_outlined),
             (TxType.income, Icons.arrow_downward_outlined),

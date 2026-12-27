@@ -30,15 +30,11 @@ class AiAnswer {
 class LocalAiAssistantService implements AiAssistantService {
   const LocalAiAssistantService();
 
+  // Ahmed 2026-12-27: keep example chips few and small.
   static const List<String> suggestedQuestions = [
     'Is mahine khana par kitna kharcha hua?',
-    'Where did I spend the most this month?',
-    'How much did I spend this week?',
-    'Give me my monthly report',
-    'Which bills are coming up?',
     'How much can I safely spend?',
-    'Am I on track with my budgets?',
-    'How are my savings goals doing?',
+    'Which bills are coming up?',
   ];
 
   @override
@@ -46,6 +42,32 @@ class LocalAiAssistantService implements AiAssistantService {
     final q = question.toLowerCase();
     final currency = data.settings.currencyCode;
     String fmt(int minor) => Money.format(minor, currency);
+
+    // Udhar Khata balance question, e.g. "Ahmed ko kitne dene hain?"
+    if (q.contains('dene') ||
+        q.contains('lene') ||
+        q.contains('udhar') ||
+        q.contains('khata')) {
+      for (final person in data.khataPeople) {
+        if (q.contains(person.name.toLowerCase())) {
+          final balance = Calc.khataBalance(data, person.id);
+          final text = balance > 0
+              ? '${person.name} ko ${fmt(balance)} dene hain.'
+              : balance < 0
+              ? '${person.name} se ${fmt(-balance)} lene hain.'
+              : '${person.name} ke saath hisaab barabar hai — '
+                    'kuch dena lena nahi.';
+          return AiAnswer(text: text, dateRangeLabel: 'Udhar Khata');
+        }
+      }
+      final (dene, lene) = Calc.khataTotals(data);
+      return AiAnswer(
+        text:
+            'Udhar Khata: kul ${fmt(dene)} dene hain aur '
+            '${fmt(lene)} lene hain.',
+        dateRangeLabel: 'Udhar Khata',
+      );
+    }
 
     if (data.transactions.isEmpty &&
         !q.contains('bill') &&
@@ -295,6 +317,8 @@ class QuickAddParse {
     required this.category,
     this.note = '',
     this.date,
+    this.khataAction,
+    this.personName,
   });
 
   final TxType type;
@@ -303,6 +327,113 @@ class QuickAddParse {
   final String category;
   final String note;
   final DateTime? date;
+
+  /// Udhar direction when the phrase is about a person:
+  /// 'borrowed' | 'lent' | 'repaid_given' | 'repaid_received' |
+  /// 'given' | 'received'. The last two are generic ("Ahmed ko
+  /// 2000 de diye") and resolve against the person's current
+  /// khata balance via [resolveKhataKind].
+  final String? khataAction;
+  final String? personName;
+}
+
+/// Resolves a generic khata action against the person's current
+/// balance (positive = I owe them). "Ahmed ko de diye" repays when
+/// I owe Ahmed, otherwise it is a new loan out. "Ahmed ne diye /
+/// se milay" is a repayment received when Ahmed owes me, otherwise
+/// plain income (null = not a khata entry).
+KhataKind? resolveKhataKind(String? action, int personBalanceMinor) {
+  return switch (action) {
+    'borrowed' => KhataKind.borrowed,
+    'lent' => KhataKind.lent,
+    'repaid_given' => KhataKind.repaidGiven,
+    'repaid_received' => KhataKind.repaidReceived,
+    'given' => personBalanceMinor > 0 ? KhataKind.repaidGiven : KhataKind.lent,
+    'received' => personBalanceMinor < 0 ? KhataKind.repaidReceived : null,
+    _ => null,
+  };
+}
+
+/// True when the message reads as a question about records rather
+/// than a transaction to add.
+bool isQuestionLike(String input) {
+  final q = input.toLowerCase();
+  return q.contains('?') ||
+      RegExp(
+        r'\b(kitna|kitne|kitni|how much|how many|kab|kya|report|'
+        r'summary|balance|dene hain|lene hain|baki|baqi|where|which|'
+        r'can i|am i)\b',
+      ).hasMatch(q);
+}
+
+const Set<String> _notPersonNames = {
+  'aaj',
+  'kal',
+  'parso',
+  'mene',
+  'maine',
+  'mein',
+  'main',
+  'us',
+  'uss',
+  'un',
+  'woh',
+  'yeh',
+  'bank',
+  'cash',
+  'easypaisa',
+  'jazzcash',
+  'account',
+  'ghar',
+  'doston',
+  'dost',
+};
+
+String? _personBefore(String lower, String marker) {
+  final match = RegExp(r'([a-z]+)\s+' + marker + r'\b').firstMatch(lower);
+  if (match == null) return null;
+  final name = match.group(1)!;
+  if (_notPersonNames.contains(name) || name.length < 2) return null;
+  return name[0].toUpperCase() + name.substring(1);
+}
+
+/// Udhar direction detection (Ahmed's examples):
+/// - "Ahmed se 5000 udhar liye hain aaj" -> borrowed, Ahmed
+/// - "Ahmed ko 2000 de diye hain" -> given, Ahmed
+/// - "Ahmed ko 2000 wapas kar diye" -> repaid_given
+/// - "Ahmed ne 2000 wapas kar diye" -> repaid_received
+(String, String)? detectKhataAction(String lower) {
+  final hasWapas = lower.contains('wapas');
+  final hasUdhar = lower.contains('udhar') || lower.contains('qarz');
+  final koPerson = _personBefore(lower, 'ko');
+  final sePerson = _personBefore(lower, 'se');
+  final nePerson = _personBefore(lower, 'ne');
+  final gave = RegExp(
+    r'\b(de diye|de diya|de di|diye hain|diya hai|diye|diya)\b',
+  ).hasMatch(lower);
+  final took = RegExp(r'\b(liye hain|liya hai|liye|liya|li)\b').hasMatch(lower);
+  final got = RegExp(r'\b(milay|mile|mil gaye|mil gaya|mil gayi)\b')
+      .hasMatch(lower);
+
+  if (hasWapas && koPerson != null && (gave || lower.contains('kar'))) {
+    return ('repaid_given', koPerson);
+  }
+  if (hasWapas && (nePerson != null || sePerson != null)) {
+    return ('repaid_received', (nePerson ?? sePerson)!);
+  }
+  if (hasWapas && got && sePerson != null) {
+    return ('repaid_received', sePerson);
+  }
+  if (hasUdhar && took && sePerson != null) return ('borrowed', sePerson);
+  if (hasUdhar && gave && koPerson != null) return ('lent', koPerson);
+  if (took && sePerson != null && !lower.contains('khana')) {
+    return ('borrowed', sePerson);
+  }
+  if (gave && koPerson != null) return ('given', koPerson);
+  if ((gave && nePerson != null) || (got && sePerson != null)) {
+    return ('received', (nePerson ?? sePerson)!);
+  }
+  return null;
 }
 
 /// Deterministic quick-add parser. Returns null when the phrase does
@@ -325,6 +456,40 @@ QuickAddParse? parseQuickAdd(String input, {DateTime? now}) {
     _ => 1,
   };
   amountMinor *= multiplier;
+
+  // Udhar Khata direction first: "Ahmed se 5000 udhar liye" is
+  // money in from Ahmed, "Ahmed ko 2000 de diye" is money out.
+  final khata = detectKhataAction(lower);
+  if (khata != null) {
+    final (action, person) = khata;
+    final moneyIn =
+        action == 'borrowed' ||
+        action == 'repaid_received' ||
+        action == 'received';
+    var khataDate = DateTime(today.year, today.month, today.day);
+    if (RegExp(r'\bparso\b').hasMatch(lower)) {
+      khataDate = khataDate.subtract(const Duration(days: 2));
+    } else if (RegExp(r'\bkal\b').hasMatch(lower)) {
+      khataDate = khataDate.subtract(const Duration(days: 1));
+    }
+    return QuickAddParse(
+      type: moneyIn ? TxType.income : TxType.expense,
+      amountMinor: amountMinor,
+      name: switch (action) {
+        'borrowed' => 'Udhar liye — $person',
+        'lent' => 'Udhar diye — $person',
+        'repaid_given' => 'Udhar wapas kiye — $person',
+        'repaid_received' => 'Udhar wapas milay — $person',
+        'given' => '$person ko diye',
+        _ => '$person se milay',
+      },
+      category: kUdharCategory,
+      note: text,
+      date: khataDate,
+      khataAction: action,
+      personName: person,
+    );
+  }
 
   var type = TxType.expense;
   if (RegExp(

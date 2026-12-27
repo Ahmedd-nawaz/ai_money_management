@@ -1027,6 +1027,13 @@ class _SyncStatusTile extends ConsumerWidget {
             : 'Last synced ${_timeLabel(status.lastSyncedAt!)}'
                   '${status.pendingCount > 0 ? ' · ${status.pendingCount} pending' : ''}',
       ),
+      SyncState.partial => (
+        Icons.cloud_done_outlined,
+        'Synced — one step left',
+        status.message ??
+            'Apply migrations 09+10 in Supabase to sync budgets, '
+                'goals, bills and Udhar Khata.',
+      ),
       SyncState.offline => (
         Icons.cloud_off_outlined,
         'Offline — will sync later',

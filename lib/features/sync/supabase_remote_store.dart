@@ -95,28 +95,79 @@ class SupabaseRemoteStore implements RemoteStore {
   );
 
   @override
-  Future<List<Row>> fetchBudgets(String userId) =>
-      _guard('fetchBudgets', () => _fetchAll('budgets', userId: userId));
+  Future<List<Row>> fetchBudgets(String userId) => _guard(
+    'fetchBudgets',
+    () => _fetchAll(
+      'budgets',
+      userId: userId,
+      // Explicit columns incl. deleted_at: if migration 09 is not
+      // applied this fails here, and the engine pauses only the
+      // planning section instead of blocking core sync (Phase 9).
+      columns:
+          'id,user_id,category_id,period,amount_minor,currency,'
+          'rollover,starts_on,deleted_at,created_at,updated_at',
+    ),
+  );
 
   @override
   Future<void> upsertBudgets(List<Row> rows) =>
       _guard('upsertBudgets', () async => _client.from('budgets').upsert(rows));
 
   @override
-  Future<List<Row>> fetchGoals(String userId) =>
-      _guard('fetchGoals', () => _fetchAll('goals', userId: userId));
+  Future<List<Row>> fetchGoals(String userId) => _guard(
+    'fetchGoals',
+    () => _fetchAll(
+      'goals',
+      userId: userId,
+      columns:
+          'id,user_id,name,target_minor,current_minor,currency,'
+          'target_date,status,deleted_at,created_at,updated_at',
+    ),
+  );
 
   @override
   Future<void> upsertGoals(List<Row> rows) =>
       _guard('upsertGoals', () async => _client.from('goals').upsert(rows));
 
   @override
-  Future<List<Row>> fetchBills(String userId) =>
-      _guard('fetchBills', () => _fetchAll('bills', userId: userId));
+  Future<List<Row>> fetchBills(String userId) => _guard(
+    'fetchBills',
+    () => _fetchAll(
+      'bills',
+      userId: userId,
+      columns:
+          'id,user_id,name,amount_minor,currency,due_date,cadence,'
+          'status,is_income,deleted_at,created_at,updated_at',
+    ),
+  );
 
   @override
   Future<void> upsertBills(List<Row> rows) =>
       _guard('upsertBills', () async => _client.from('bills').upsert(rows));
+
+  @override
+  Future<List<Row>> fetchKhataPeople(String userId) => _guard(
+    'fetchKhataPeople',
+    () => _fetchAll('khata_people', userId: userId),
+  );
+
+  @override
+  Future<void> upsertKhataPeople(List<Row> rows) => _guard(
+    'upsertKhataPeople',
+    () async => _client.from('khata_people').upsert(rows),
+  );
+
+  @override
+  Future<List<Row>> fetchKhataEntries(String userId) => _guard(
+    'fetchKhataEntries',
+    () => _fetchAll('khata_entries', userId: userId),
+  );
+
+  @override
+  Future<void> upsertKhataEntries(List<Row> rows) => _guard(
+    'upsertKhataEntries',
+    () async => _client.from('khata_entries').upsert(rows),
+  );
 
   @override
   Future<Row?> fetchPreferences(String userId) => _guard(
@@ -183,17 +234,18 @@ SyncException mapSyncError(Object error) {
     if (code == '42P01' || code == 'PGRST205') {
       return SyncException(
         SyncErrorKind.schema,
-        'Sync tables were not found in the database. The Supabase '
-        'migrations may not be applied to this project yet.',
+        'Sync tables were not found in the database. Apply '
+        'migrations 09+10 in the Supabase SQL Editor — see '
+        'docs/PHASE_9_SETUP.md. Your data is safe on this device.',
         code: code,
       );
     }
     if (code == '42703' || code == 'PGRST204') {
       return SyncException(
         SyncErrorKind.schema,
-        'A sync column is missing in the database. Apply migration '
-        '09 (planning sync) in the Supabase SQL Editor — see '
-        'docs/PHASE_6B_SETUP.md. Your data is safe on this device.',
+        'A sync column is missing in the database. Apply '
+        'migrations 09+10 in the Supabase SQL Editor — see '
+        'docs/PHASE_9_SETUP.md. Your data is safe on this device.',
         code: code,
       );
     }

@@ -18,6 +18,39 @@ enum BillState { confirmed, detected, paid }
 
 enum ReportPeriod { weekly, monthly, yearly }
 
+/// Udhar Khata (Phase 9) entry direction, from the user's point of
+/// view. Balance convention: positive net = "dene hain" (I owe the
+/// person), negative net = "lene hain" (the person owes me).
+enum KhataKind { borrowed, lent, repaidGiven, repaidReceived }
+
+extension KhataKindLabel on KhataKind {
+  String get label => switch (this) {
+    KhataKind.borrowed => 'Borrowed (udhar liye)',
+    KhataKind.lent => 'Lent (udhar diye)',
+    KhataKind.repaidGiven => 'Repaid (wapas kiye)',
+    KhataKind.repaidReceived => 'Repayment received (wapas milay)',
+  };
+
+  /// True when money moves INTO the user's account.
+  bool get moneyIn =>
+      this == KhataKind.borrowed || this == KhataKind.repaidReceived;
+
+  /// Signed effect on the person balance (positive = I owe more).
+  int signedBalance(int amountMinor) => switch (this) {
+    KhataKind.borrowed => amountMinor,
+    KhataKind.repaidGiven => -amountMinor,
+    KhataKind.lent => -amountMinor,
+    KhataKind.repaidReceived => amountMinor,
+  };
+}
+
+/// Category used by khata-linked transactions. Deliberately NOT in
+/// [kCategories] (it is not a spending category to pick manually):
+/// borrowed/lent principal is neither income nor expense, so
+/// calculations exclude this category from income/spending reports
+/// while account balances still move.
+const String kUdharCategory = 'Udhar';
+
 extension TxTypeLabel on TxType {
   String get label => switch (this) {
     TxType.income => 'Income',
@@ -429,6 +462,118 @@ class Bill {
   );
 }
 
+class KhataPerson {
+  const KhataPerson({required this.id, required this.name, this.updatedAt});
+
+  final String id;
+  final String name;
+  final DateTime? updatedAt;
+
+  KhataPerson copyWith({String? id, String? name, DateTime? updatedAt}) =>
+      KhataPerson(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        updatedAt: updatedAt ?? this.updatedAt,
+      );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'updatedAt': updatedAt?.toIso8601String(),
+  };
+
+  factory KhataPerson.fromJson(Map<String, dynamic> json) => KhataPerson(
+    id: json['id'] as String,
+    name: json['name'] as String,
+    updatedAt: json['updatedAt'] == null
+        ? null
+        : DateTime.parse(json['updatedAt'] as String),
+  );
+}
+
+class KhataEntry {
+  const KhataEntry({
+    required this.id,
+    required this.personId,
+    required this.kind,
+    required this.amountMinor,
+    required this.dateTime,
+    this.note = '',
+    this.accountId,
+    this.transactionId,
+    this.updatedAt,
+  });
+
+  final String id;
+  final String personId;
+  final KhataKind kind;
+
+  /// Always positive; direction comes from [kind].
+  final int amountMinor;
+
+  /// Date AND time of the entry (Ahmed asked for both in history).
+  final DateTime dateTime;
+  final String note;
+
+  /// Account the money moved through, if recorded.
+  final String? accountId;
+
+  /// Linked account transaction (category [kUdharCategory]) that
+  /// moves the account balance. Null only if no account existed.
+  final String? transactionId;
+  final DateTime? updatedAt;
+
+  int get signedBalanceMinor => kind.signedBalance(amountMinor);
+
+  KhataEntry copyWith({
+    String? id,
+    String? personId,
+    KhataKind? kind,
+    int? amountMinor,
+    DateTime? dateTime,
+    String? note,
+    String? accountId,
+    String? transactionId,
+    DateTime? updatedAt,
+  }) => KhataEntry(
+    id: id ?? this.id,
+    personId: personId ?? this.personId,
+    kind: kind ?? this.kind,
+    amountMinor: amountMinor ?? this.amountMinor,
+    dateTime: dateTime ?? this.dateTime,
+    note: note ?? this.note,
+    accountId: accountId ?? this.accountId,
+    transactionId: transactionId ?? this.transactionId,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'personId': personId,
+    'kind': kind.name,
+    'amountMinor': amountMinor,
+    'dateTime': dateTime.toIso8601String(),
+    'note': note,
+    'accountId': accountId,
+    'transactionId': transactionId,
+    'updatedAt': updatedAt?.toIso8601String(),
+  };
+
+  factory KhataEntry.fromJson(Map<String, dynamic> json) => KhataEntry(
+    id: json['id'] as String,
+    personId: json['personId'] as String,
+    kind: KhataKind.values.byName(json['kind'] as String),
+    amountMinor: (json['amountMinor'] as num).toInt(),
+    dateTime: DateTime.parse(json['dateTime'] as String),
+    note: json['note'] as String? ?? '',
+    accountId: json['accountId'] as String?,
+    transactionId: json['transactionId'] as String?,
+    updatedAt: json['updatedAt'] == null
+        ? null
+        : DateTime.parse(json['updatedAt'] as String),
+  );
+}
+
 class AppSettings {
   const AppSettings({
     this.currencyCode = 'PKR',
@@ -517,6 +662,8 @@ class AppData {
     this.budgets = const [],
     this.goals = const [],
     this.bills = const [],
+    this.khataPeople = const [],
+    this.khataEntries = const [],
     this.settings = const AppSettings(),
   });
 
@@ -525,6 +672,8 @@ class AppData {
   final List<Budget> budgets;
   final List<SavingsGoal> goals;
   final List<Bill> bills;
+  final List<KhataPerson> khataPeople;
+  final List<KhataEntry> khataEntries;
   final AppSettings settings;
 
   /// First-run state: one empty manual Cash account, no financial data.
@@ -538,6 +687,8 @@ class AppData {
     List<Budget>? budgets,
     List<SavingsGoal>? goals,
     List<Bill>? bills,
+    List<KhataPerson>? khataPeople,
+    List<KhataEntry>? khataEntries,
     AppSettings? settings,
   }) => AppData(
     accounts: accounts ?? this.accounts,
@@ -545,6 +696,8 @@ class AppData {
     budgets: budgets ?? this.budgets,
     goals: goals ?? this.goals,
     bills: bills ?? this.bills,
+    khataPeople: khataPeople ?? this.khataPeople,
+    khataEntries: khataEntries ?? this.khataEntries,
     settings: settings ?? this.settings,
   );
 
@@ -554,6 +707,8 @@ class AppData {
     'budgets': budgets.map((e) => e.toJson()).toList(),
     'goals': goals.map((e) => e.toJson()).toList(),
     'bills': bills.map((e) => e.toJson()).toList(),
+    'khataPeople': khataPeople.map((e) => e.toJson()).toList(),
+    'khataEntries': khataEntries.map((e) => e.toJson()).toList(),
     'settings': settings.toJson(),
   };
 
@@ -572,6 +727,12 @@ class AppData {
         .toList(),
     bills: ((json['bills'] as List?) ?? const [])
         .map((e) => Bill.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    khataPeople: ((json['khataPeople'] as List?) ?? const [])
+        .map((e) => KhataPerson.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    khataEntries: ((json['khataEntries'] as List?) ?? const [])
+        .map((e) => KhataEntry.fromJson(e as Map<String, dynamic>))
         .toList(),
     settings: AppSettings.fromJson(
       (json['settings'] as Map<String, dynamic>?) ?? const {},

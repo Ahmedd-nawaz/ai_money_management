@@ -66,9 +66,9 @@ class AiException implements Exception {
   String toString() => 'AiException($kind, $statusCode, $code): $message';
 }
 
-/// One transaction the AI parsed from natural language, awaiting
-/// the user's explicit confirmation in the preview. Never saved
-/// silently.
+/// One transaction the AI parsed from natural language. Phase 9:
+/// chat auto-adds it immediately and shows a confirmation card
+/// with Undo/Edit in the thread (Ahmed asked for no approval step).
 class AiParsedTransaction {
   const AiParsedTransaction({
     required this.type,
@@ -80,6 +80,8 @@ class AiParsedTransaction {
     this.accountName,
     this.toAccountName,
     this.confidence = 0.5,
+    this.khataAction,
+    this.personName,
   });
 
   final TxType type;
@@ -94,6 +96,11 @@ class AiParsedTransaction {
   /// 0..1 self-reported by the model; low values are flagged in
   /// the preview instead of being silently trusted.
   final double confidence;
+
+  /// Udhar direction: borrowed|lent|repaid_given|repaid_received|
+  /// given|received (see resolveKhataKind), with [personName].
+  final String? khataAction;
+  final String? personName;
 }
 
 class AiParseResult {
@@ -300,6 +307,19 @@ class GeminiAiService implements AiService {
             'date': {'type': 'STRING'},
             'accountName': {'type': 'STRING'},
             'toAccountName': {'type': 'STRING'},
+            'khataAction': {
+              'type': 'STRING',
+              'enum': [
+                'borrowed',
+                'lent',
+                'repaid_given',
+                'repaid_received',
+                'given',
+                'received',
+                'none',
+              ],
+            },
+            'personName': {'type': 'STRING'},
             'confidence': {'type': 'NUMBER'},
           },
           'required': ['type', 'amount', 'name', 'category', 'confidence'],
@@ -319,7 +339,7 @@ Rules:
 - Answer ONLY from the USER DATA JSON provided. It is computed from the user's own records. Never invent transactions, balances, or figures. If the data does not contain the answer, say so plainly and say what is missing.
 - State the period/date range your figures cover (e.g. "this month", "last 30 days").
 - Amounts in the JSON are in $currency major units unless a field name says Minor. Format money as "$currency 2,000".
-- Spending is net of refunds; transfers between the user's own accounts are not spending.
+- Spending is net of refunds; transfers between the user's own accounts are not spending. Udhar Khata principal is neither income nor spending; khataBalances in the data say who owes whom (positive balance = user must pay that person, "dene hain"; negative = that person must pay the user, "lene hain").
 - Reply in the user's language: Roman Urdu question -> Roman Urdu answer; English -> English; Urdu script -> Urdu. Keep it short and clear.
 - If asked for personalized investment, tax, legal, or loan advice, do not give it. Briefly say you are not a financial adviser, suggest a qualified professional, and offer to explain the user's own numbers or the general concept instead.
 - Never shame the user about spending. No fear tactics.
@@ -327,6 +347,13 @@ Rules:
 
 String _parseSystemPrompt(AppData data, DateTime now) {
   final accounts = data.accounts.map((a) => a.name).join(', ');
+  final khataPeople = data.khataPeople
+      .map(
+        (p) =>
+            '${p.name} (balance ${Calc.khataBalance(data, p.id) / 100}; '
+            'positive = user owes them, negative = they owe user)',
+      )
+      .join(', ');
   final today = now.toIso8601String().substring(0, 10);
   return '''
 You extract money transactions from one short message in English, Roman Urdu, or Urdu script, for a money-management app. Output JSON only, matching the schema.
@@ -334,6 +361,7 @@ You extract money transactions from one short message in English, Roman Urdu, or
 Today is $today. Currency is ${data.settings.currencyCode}.
 Categories (use exactly one of these names): ${kCategories.join(', ')}.
 User accounts: ${accounts.isEmpty ? 'Cash' : accounts}.
+Udhar Khata people: ${khataPeople.isEmpty ? 'none yet' : khataPeople}.
 
 Rules:
 - amount is a positive number in major units. Understand "2k" = 2000, "2 hazar" = 2000, "1.5 lakh" = 150000, "Rs 500", "PKR 500", "500 rupay".
@@ -345,6 +373,15 @@ Rules:
 - accountName only if the user names an account (cash, bank, easypaisa, jazzcash...); match to the account list when possible, else omit. For transfer also set toAccountName.
 - Multiple clearly separate transactions in one message -> multiple entries.
 - If the amount or what happened is missing/unclear, return an empty transactions list and a short clarification question in the user's language. Never guess an amount.
+- UDHAR (loan with a person) direction is critical. Set khataAction + personName and category "Udhar":
+  * "Ahmed se 5000 udhar liye hain aaj" = borrowed: money IN 5000 from Ahmed, user now owes Ahmed. type income.
+  * "Ahmed ko 5000 udhar diye" = lent: money OUT, Ahmed owes user. type expense.
+  * "Ahmed ko 2000 wapas kar diye" = repaid_given: money OUT, reduces what user owes Ahmed. type expense.
+  * "Ahmed ne 2000 wapas kar diye" / "Ahmed se 2000 wapas milay" = repaid_received: money IN, reduces what Ahmed owes user. type income.
+  * "Ahmed ko 2000 de diye hain" (no udhar/wapas word) = given: money OUT to Ahmed; the app resolves repayment-vs-new-loan from Ahmed's balance above. type expense.
+  * "Ahmed ne 2000 diye" / "Ahmed se 2000 milay" = received: money IN from Ahmed. type income.
+  * Person name is the name before se/ko/ne. Never treat aaj/kal/mene/bank/cash as a person.
+  * For non-udhar transactions set khataAction "none" and omit personName.
 - confidence: 0..1, honest. Below 0.6 when category or type is a guess.
 
 Examples:
@@ -434,6 +471,10 @@ String buildAiContext(AppData data, DateTime now) {
           'account': accountName[t.accountId],
           'status': t.status.name,
         },
+    ],
+    'khataBalances': [
+      for (final p in data.khataPeople)
+        {'person': p.name, 'balance': major(Calc.khataBalance(data, p.id))},
     ],
     'transactionCount': data.transactions.length,
   };
@@ -650,8 +691,21 @@ AiParsedTransaction? _validateParsed(Object? raw, DateTime now) {
   if (amount is! num || amount <= 0 || amount > 1000000000) return null;
   final name = raw['name']?.toString().trim() ?? '';
   if (name.isEmpty) return null;
+  const khataActions = {
+    'borrowed',
+    'lent',
+    'repaid_given',
+    'repaid_received',
+    'given',
+    'received',
+  };
+  final rawAction = raw['khataAction']?.toString().trim().toLowerCase();
+  final khataAction = khataActions.contains(rawAction) ? rawAction : null;
+  final personName = raw['personName']?.toString().trim();
   var category = raw['category']?.toString().trim() ?? 'Other';
-  if (type == TxType.transfer) {
+  if (khataAction != null && personName != null && personName.isNotEmpty) {
+    category = kUdharCategory;
+  } else if (type == TxType.transfer) {
     category = 'Transfer';
   } else if (!kCategories.contains(category)) {
     category = 'Other';
@@ -679,6 +733,10 @@ AiParsedTransaction? _validateParsed(Object? raw, DateTime now) {
     accountName: clean(raw['accountName']),
     toAccountName: clean(raw['toAccountName']),
     confidence: confidence,
+    khataAction: (personName == null || personName.isEmpty)
+        ? null
+        : khataAction,
+    personName: (personName == null || personName.isEmpty) ? null : personName,
   );
 }
 
