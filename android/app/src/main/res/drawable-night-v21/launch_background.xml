@@ -2,7 +2,11 @@
 <!-- Phase 10 fix: branded splash, app background (not black),
      centered launcher mark. Removed when Flutter draws. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="#0B0D0F" />
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#0B0D0F" />
+        </shape>
+    </item>
     <item>
         <bitmap
             android:gravity="center"
