@@ -1,6 +1,12 @@
 # AI Money Management
 
 A premium, calm, local-first AI money management app built with Flutter.
+Phase 12 (docs/PHASE_12_SETUP.md, research docs/RESEARCH_PHASE12.md):
+AI Plan intents (goals/budgets/bills from chat, never expenses),
+manual Easypaisa/JazzCash/bank account presets (Cash always on,
+not connected to any bank), local notifications (bills, khata due
+dates, budgets), khata repayment due dates, full category legend,
+friendly Roman Urdu AI personality. Migration 12.
 Phase 11 (docs/PHASE_11_SETUP.md): AI chat memory (history sent
 to Gemini + on-device pending intent, Roman Urdu manga/hazar),
 mic text clears on send, distinct stable color per category in

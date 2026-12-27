@@ -10,7 +10,7 @@ enum TxType { income, expense, transfer, refund }
 
 enum TxStatus { posted, pending }
 
-enum AccountType { checking, savings, creditCard, cash }
+enum AccountType { checking, savings, creditCard, cash, wallet }
 
 enum GoalStatus { active, paused, archived }
 
@@ -66,6 +66,7 @@ extension AccountTypeLabel on AccountType {
     AccountType.savings => 'Savings',
     AccountType.creditCard => 'Credit card',
     AccountType.cash => 'Cash',
+    AccountType.wallet => 'Mobile wallet',
   };
 }
 
@@ -106,11 +107,18 @@ class Account {
     this.openingBalanceMinor = 0,
     this.includedInOverview = true,
     this.updatedAt,
+    this.preset,
   });
 
   final String id;
   final String name;
   final AccountType type;
+
+  /// Manual preset key (Phase 12): 'cash', 'easypaisa', 'jazzcash',
+  /// 'hbl', 'meezan', ... from account_presets.dart. Presets are
+  /// labels/colors only — balances are typed by the user; nothing
+  /// is connected to any bank/wallet (no public consumer API).
+  final String? preset;
   final int openingBalanceMinor;
   final bool includedInOverview;
 
@@ -125,6 +133,7 @@ class Account {
     int? openingBalanceMinor,
     bool? includedInOverview,
     DateTime? updatedAt,
+    String? preset,
   }) => Account(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -132,12 +141,14 @@ class Account {
     openingBalanceMinor: openingBalanceMinor ?? this.openingBalanceMinor,
     includedInOverview: includedInOverview ?? this.includedInOverview,
     updatedAt: updatedAt ?? this.updatedAt,
+    preset: preset ?? this.preset,
   );
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
     'type': type.name,
+    'preset': preset,
     'openingBalanceMinor': openingBalanceMinor,
     'includedInOverview': includedInOverview,
     'updatedAt': updatedAt?.toIso8601String(),
@@ -147,6 +158,7 @@ class Account {
     id: json['id'] as String,
     name: json['name'] as String,
     type: AccountType.values.byName(json['type'] as String),
+    preset: json['preset'] as String?,
     openingBalanceMinor: (json['openingBalanceMinor'] as num?)?.toInt() ?? 0,
     includedInOverview: json['includedInOverview'] as bool? ?? true,
     updatedAt: json['updatedAt'] == null
@@ -502,6 +514,7 @@ class KhataEntry {
     this.accountId,
     this.transactionId,
     this.updatedAt,
+    this.dueAt,
   });
 
   final String id;
@@ -523,6 +536,10 @@ class KhataEntry {
   final String? transactionId;
   final DateTime? updatedAt;
 
+  /// Repayment due date (Phase 12): "30 Dec ko Ahmed k 1000 dene
+  /// hain" — drives khata list highlight + reminder notification.
+  final DateTime? dueAt;
+
   int get signedBalanceMinor => kind.signedBalance(amountMinor);
 
   KhataEntry copyWith({
@@ -535,6 +552,8 @@ class KhataEntry {
     String? accountId,
     String? transactionId,
     DateTime? updatedAt,
+    DateTime? dueAt,
+    bool clearDueAt = false,
   }) => KhataEntry(
     id: id ?? this.id,
     personId: personId ?? this.personId,
@@ -545,6 +564,7 @@ class KhataEntry {
     accountId: accountId ?? this.accountId,
     transactionId: transactionId ?? this.transactionId,
     updatedAt: updatedAt ?? this.updatedAt,
+    dueAt: clearDueAt ? null : (dueAt ?? this.dueAt),
   );
 
   Map<String, dynamic> toJson() => {
@@ -557,6 +577,7 @@ class KhataEntry {
     'accountId': accountId,
     'transactionId': transactionId,
     'updatedAt': updatedAt?.toIso8601String(),
+    'dueAt': dueAt?.toIso8601String(),
   };
 
   factory KhataEntry.fromJson(Map<String, dynamic> json) => KhataEntry(
@@ -571,6 +592,9 @@ class KhataEntry {
     updatedAt: json['updatedAt'] == null
         ? null
         : DateTime.parse(json['updatedAt'] as String),
+    dueAt: json['dueAt'] == null
+        ? null
+        : DateTime.parse(json['dueAt'] as String),
   );
 }
 
@@ -584,6 +608,7 @@ class AppSettings {
     this.notifyBills = true,
     this.notifyBudgets = true,
     this.notifyGoals = false,
+    this.notifyKhata = true,
     this.quietHours = false,
   });
 
@@ -604,6 +629,7 @@ class AppSettings {
   final bool notifyBills;
   final bool notifyBudgets;
   final bool notifyGoals;
+  final bool notifyKhata;
   final bool quietHours;
 
   AppSettings copyWith({
@@ -615,6 +641,7 @@ class AppSettings {
     bool? notifyBills,
     bool? notifyBudgets,
     bool? notifyGoals,
+    bool? notifyKhata,
     bool? quietHours,
   }) => AppSettings(
     currencyCode: currencyCode ?? this.currencyCode,
@@ -625,6 +652,7 @@ class AppSettings {
     notifyBills: notifyBills ?? this.notifyBills,
     notifyBudgets: notifyBudgets ?? this.notifyBudgets,
     notifyGoals: notifyGoals ?? this.notifyGoals,
+    notifyKhata: notifyKhata ?? this.notifyKhata,
     quietHours: quietHours ?? this.quietHours,
   );
 
@@ -637,6 +665,7 @@ class AppSettings {
     'notifyBills': notifyBills,
     'notifyBudgets': notifyBudgets,
     'notifyGoals': notifyGoals,
+    'notifyKhata': notifyKhata,
     'quietHours': quietHours,
   };
 
@@ -649,6 +678,7 @@ class AppSettings {
     notifyBills: json['notifyBills'] as bool? ?? true,
     notifyBudgets: json['notifyBudgets'] as bool? ?? true,
     notifyGoals: json['notifyGoals'] as bool? ?? false,
+    notifyKhata: json['notifyKhata'] as bool? ?? true,
     quietHours: json['quietHours'] as bool? ?? false,
   );
 }
@@ -678,7 +708,9 @@ class AppData {
 
   /// First-run state: one empty manual Cash account, no financial data.
   factory AppData.initial() => AppData(
-    accounts: [Account(id: newId(), name: 'Cash', type: AccountType.cash)],
+    accounts: [
+      Account(id: newId(), name: 'Cash', type: AccountType.cash, preset: 'cash'),
+    ],
   );
 
   AppData copyWith({
@@ -738,6 +770,46 @@ class AppData {
       (json['settings'] as Map<String, dynamic>?) ?? const {},
     ),
   );
+}
+
+/// AI Plan intent (Phase 12): a savings goal, budget, or
+/// bill/recurring entry parsed from chat. Never an expense —
+/// "MacBook leni hai 10000 ki, savings 1000, target 31 Dec 2027"
+/// is a goal, not money spent.
+enum PlanIntentKind { goal, budget, bill }
+
+class PlanIntent {
+  const PlanIntent({
+    required this.kind,
+    required this.name,
+    required this.amountMinor,
+    this.currentMinor = 0,
+    this.targetDate,
+    this.category,
+    this.cadence = 'Monthly',
+    this.dueDate,
+    this.confidence = 0.8,
+    this.note = '',
+  });
+
+  final PlanIntentKind kind;
+  final String name;
+
+  /// Goal target / budget limit / bill amount (minor units).
+  final int amountMinor;
+
+  /// Goal: already saved.
+  final int currentMinor;
+  final DateTime? targetDate;
+
+  /// Budget category (null = overall).
+  final String? category;
+
+  /// Bill cadence label: Weekly/Monthly/Quarterly/Yearly/Once.
+  final String cadence;
+  final DateTime? dueDate;
+  final double confidence;
+  final String note;
 }
 
 /// Default categories. Users correct a transaction's category from this

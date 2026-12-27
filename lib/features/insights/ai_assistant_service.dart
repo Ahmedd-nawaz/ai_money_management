@@ -41,6 +41,9 @@ class LocalAiAssistantService implements AiAssistantService {
   AiAnswer answer(String question, AppData data, DateTime now) {
     final q = question.toLowerCase();
     final currency = data.settings.currencyCode;
+    if (isGreeting(question)) {
+      return AiAnswer(text: greetingReply(question), dateRangeLabel: 'Chat');
+    }
     String fmt(int minor) => Money.format(minor, currency);
 
     // Udhar Khata balance question, e.g. "Ahmed ko kitne dene hain?"
@@ -75,9 +78,11 @@ class LocalAiAssistantService implements AiAssistantService {
         !q.contains('budget')) {
       return const AiAnswer(
         text:
+            'Abhi mere paas aapki koi recorded transaction nahi hai — '
             'I do not have any recorded transactions yet, so I cannot '
-            'answer from your data. Add income or an expense first and '
-            'ask me again — I only ever use figures you recorded.',
+            'answer from your data. Pehli income ya kharcha add karein, '
+            'phir main aapke apne numbers se jawab dunga, wada! Main '
+            'kabhi figures invent nahi karta.',
         dateRangeLabel: 'No data recorded yet',
       );
     }
@@ -299,10 +304,11 @@ class LocalAiAssistantService implements AiAssistantService {
 
     return const AiAnswer(
       text:
-          'I can answer questions about your recorded spending, income, '
-          'bills, budgets, goals, balance, and available-to-spend. '
-          'Try one of the suggested questions — I never guess figures '
-          'that are not in your records.',
+          'Main aapke recorded kharche, income, bills, budgets, goals '
+          'aur balance ke baare mein jawab de sakta hun, dost. '
+          'Kuch aisa poochh kar dekhein: "is mahine khana par kitna '
+          'kharcha hua?" — main figures kabhi guess nahi karta, sirf '
+          'aapke apne records use karta hun.',
       dateRangeLabel: 'Your recorded data',
     );
   }
@@ -319,6 +325,7 @@ class QuickAddParse {
     this.date,
     this.khataAction,
     this.personName,
+    this.dueAt,
   });
 
   final TxType type;
@@ -335,6 +342,10 @@ class QuickAddParse {
   /// khata balance via [resolveKhataKind].
   final String? khataAction;
   final String? personName;
+
+  /// Khata repayment due date (Phase 12): "30 Dec ko Ahmed k
+  /// 1000 dene hain" -> dueAt 30 Dec, entry itself dated today.
+  final DateTime? dueAt;
 }
 
 /// Resolves a generic khata action against the person's current
@@ -358,12 +369,37 @@ KhataKind? resolveKhataKind(String? action, int personBalanceMinor) {
 /// than a transaction to add.
 bool isQuestionLike(String input) {
   final q = input.toLowerCase();
+  // "30 dec ko ahmed k 1000 dene hain" is an obligation to record,
+  // not a question; "Ahmed ko kitne dene hain?" still is one
+  // (kitne / ? below).
   return q.contains('?') ||
       RegExp(
         r'\b(kitna|kitne|kitni|how much|how many|kab|kya|report|'
-        r'summary|balance|dene hain|lene hain|baki|baqi|where|which|'
-        r'can i|am i)\b',
+        r'summary|balance|baki|baqi|where|which|can i|am i)\b',
       ).hasMatch(q);
+}
+
+/// Friendly greeting detection (Phase 12 personality): a short
+/// salam/hello is a hello, never a clarification error.
+bool isGreeting(String input) {
+  final q = input.toLowerCase().trim().replaceAll(RegExp(r'[!.,]+$'), '');
+  if (q.split(RegExp(r'\s+')).length > 5) return false;
+  return RegExp(
+    r'^(assalam|asalam|salam|hello|hi|hey|adab|good morning|'
+    r'good evening|good afternoon)\b',
+  ).hasMatch(q);
+}
+
+/// Warm Roman Urdu greeting reply, like a helpful friend.
+String greetingReply(String input) {
+  final q = input.toLowerCase();
+  final hello = (q.contains('salam') || q.contains('assalam'))
+      ? 'Wa alaikum assalam! 😊'
+      : 'Hello dost! 😊';
+  return '$hello Kaisay hain aap? Main aapke paiso ka hisaab '
+      'rakhne mein madad ke liye hazir hun. Kharcha ya income add '
+      'karna ho, koi goal/budget plan banana ho, ya apne records '
+      'ke baare mein poochhna ho — bas bol dein!';
 }
 
 const Set<String> _notPersonNames = {
@@ -387,6 +423,34 @@ const Set<String> _notPersonNames = {
   'ghar',
   'doston',
   'dost',
+  'jan',
+  'january',
+  'feb',
+  'february',
+  'mar',
+  'march',
+  'apr',
+  'april',
+  'may',
+  'jun',
+  'june',
+  'jul',
+  'july',
+  'aug',
+  'august',
+  'sep',
+  'sept',
+  'september',
+  'oct',
+  'october',
+  'nov',
+  'november',
+  'dec',
+  'december',
+  'tareekh',
+  'mahine',
+  'month',
+  'saal',
 };
 
 String? _personBefore(String lower, String marker) {
@@ -422,6 +486,33 @@ String? _personBefore(String lower, String marker) {
       .hasMatch(lower);
   if (manga && sePerson != null) return ('borrowed', sePerson);
 
+  // Phase 12 due-date obligations. "30 dec ko ahmed k 1000 dene
+  // hain" / "ahmed se liye thay, 30 dec ko wapas karne hain":
+  // money already taken, repay by the date -> borrowed + dueAt
+  // (parseQuickAdd attaches the date). Future obligation, not a
+  // repayment already made — past tense would be "de diye".
+  final kPerson = () {
+    final m = RegExp(r'\b([a-z]+)\s+(?:k|ke)\s+\d').firstMatch(lower);
+    if (m == null) return null;
+    final n = m.group(1)!;
+    if (_notPersonNames.contains(n) || n.length < 2) return null;
+    return n[0].toUpperCase() + n.substring(1);
+  }();
+  final deneHain = RegExp(
+    r'\b(dene hain|dena hai|wapas karne hain|'
+    r'wapas karna hai|wapas dene hain)\b',
+  ).hasMatch(lower);
+  if (deneHain) {
+    final person = kPerson ?? koPerson ?? sePerson;
+    if (person != null) return ('borrowed', person);
+  }
+  // "ahmed se 1000 lene hain 30 dec ko" -> they owe me, due then.
+  if (RegExp(r'\b(lene hain|lena hai|milne hain)\b').hasMatch(lower) &&
+      sePerson != null &&
+      !RegExp(r'\b(lena hai|leni hai)\b').hasMatch(lower)) {
+    return ('lent', sePerson);
+  }
+
   if (hasWapas && koPerson != null && (gave || lower.contains('kar'))) {
     return ('repaid_given', koPerson);
   }
@@ -453,7 +544,9 @@ QuickAddParse? parseQuickAdd(String input, {DateTime? now}) {
 
   // Amount: digits (2000, 2k, 2 hazar, 1.5 lakh) or Roman Urdu
   // words (hazar = 1000, paanch sau = 500, dhai hazar = 2500).
-  final amount = extractAmount(lower);
+  // Dates are masked first: "30 dec ko ahmed k 1000 dene hain"
+  // is 1000 due 30 Dec, never an amount of 30.
+  final amount = extractAmount(maskDateSpans(lower));
   if (amount == null) return null;
   final amountMinor = amount.$1;
   final amountText = amount.$2;
@@ -473,6 +566,22 @@ QuickAddParse? parseQuickAdd(String input, {DateTime? now}) {
     } else if (RegExp(r'\bkal\b').hasMatch(lower)) {
       khataDate = khataDate.subtract(const Duration(days: 1));
     }
+    // Due date only for future obligations (dene hain / wapas
+    // karne hain / lene hain); a past explicit date with past
+    // tense ("30 dec ko diye thay") dates the entry instead.
+    final explicit = extractExplicitDate(lower, today);
+    final obligation = RegExp(
+      r'\b(dene hain|dena hai|wapas karne hain|wapas karna hai|'
+      r'lene hain|milne hain)\b',
+    ).hasMatch(lower);
+    DateTime? dueAt;
+    if (explicit != null && obligation && !explicit.isBefore(khataDate)) {
+      dueAt = explicit;
+    } else if (explicit != null &&
+        !obligation &&
+        explicit.isBefore(khataDate)) {
+      khataDate = explicit;
+    }
     return QuickAddParse(
       type: moneyIn ? TxType.income : TxType.expense,
       amountMinor: amountMinor,
@@ -489,6 +598,7 @@ QuickAddParse? parseQuickAdd(String input, {DateTime? now}) {
       date: khataDate,
       khataAction: action,
       personName: person,
+      dueAt: dueAt,
     );
   }
 
@@ -510,6 +620,9 @@ QuickAddParse? parseQuickAdd(String input, {DateTime? now}) {
     date = date.subtract(const Duration(days: 2));
   } else if (RegExp(r'\bkal\b').hasMatch(lower)) {
     date = date.subtract(const Duration(days: 1));
+  } else {
+    final explicit = extractExplicitDate(lower, today);
+    if (explicit != null && explicit.isBefore(date)) date = explicit;
   }
 
   // Description: text after "on"/"for", else the words around the
@@ -617,17 +730,39 @@ String guessCategory(String description, TxType type) {
   return 'Other';
 }
 
-
 /// Roman Urdu number words (Ahmed, Phase 11: "hazar manga" must
 /// mean 1000). Values in major units.
 const Map<String, num> _urduNumbers = {
-  'aik': 1, 'ek': 1, 'do': 2, 'teen': 3, 'char': 4, 'chaar': 4,
-  'paanch': 5, 'panch': 5, 'chhe': 6, 'chay': 6, 'saat': 7,
-  'aath': 8, 'nau': 9, 'das': 10, 'gyarah': 11, 'barah': 12,
-  'bees': 20, 'tees': 30, 'chaalees': 40, 'pachaas': 50,
-  'saath': 60, 'sattar': 70, 'assi': 80, 'nabbay': 90,
-  'dedh': 1.5, 'dhai': 2.5, 'sawa': 1.25, 'pauna': 0.75,
-  'aadha': 0.5, 'adha': 0.5,
+  'aik': 1,
+  'ek': 1,
+  'do': 2,
+  'teen': 3,
+  'char': 4,
+  'chaar': 4,
+  'paanch': 5,
+  'panch': 5,
+  'chhe': 6,
+  'chay': 6,
+  'saat': 7,
+  'aath': 8,
+  'nau': 9,
+  'das': 10,
+  'gyarah': 11,
+  'barah': 12,
+  'bees': 20,
+  'tees': 30,
+  'chaalees': 40,
+  'pachaas': 50,
+  'saath': 60,
+  'sattar': 70,
+  'assi': 80,
+  'nabbay': 90,
+  'dedh': 1.5,
+  'dhai': 2.5,
+  'sawa': 1.25,
+  'pauna': 0.75,
+  'aadha': 0.5,
+  'adha': 0.5,
 };
 
 /// Extracts an amount from digits or Roman Urdu words.
@@ -682,6 +817,15 @@ class PartialIntent {
     this.amountMinor,
     this.khataAction,
     this.rawText = '',
+    this.planKind,
+    this.planName,
+    this.planAmountMinor,
+    this.planCurrentMinor,
+    this.planTargetDate,
+    this.planCategory,
+    this.planCadence,
+    this.planDueDate,
+    this.dueAt,
   });
 
   final String? personName;
@@ -689,8 +833,55 @@ class PartialIntent {
   final String? khataAction;
   final String rawText;
 
+  /// Phase 12 pending plan (goal/budget/bill) being completed
+  /// across turns: "macbook lena chahta hun" -> "10000, dec 2027".
+  final String? planKind; // goal|budget|bill
+  final String? planName;
+  final int? planAmountMinor;
+  final int? planCurrentMinor;
+  final DateTime? planTargetDate;
+  final String? planCategory;
+  final String? planCadence;
+  final DateTime? planDueDate;
+  final DateTime? dueAt;
+
   bool get isEmpty =>
-      personName == null && amountMinor == null && khataAction == null;
+      personName == null &&
+      amountMinor == null &&
+      khataAction == null &&
+      planKind == null;
+
+  bool get hasPendingPlan => planKind != null;
+
+  /// The remembered plan as a [PlanIntent], if one is pending.
+  PlanIntent? toPlanIntent() {
+    if (planKind == null) return null;
+    return PlanIntent(
+      kind: PlanIntentKind.values.byName(planKind!),
+      name: planName ?? 'Savings goal',
+      amountMinor: planAmountMinor ?? 0,
+      currentMinor: planCurrentMinor ?? 0,
+      targetDate: planTargetDate,
+      category: planCategory,
+      cadence: planCadence ?? 'Monthly',
+      dueDate: planDueDate,
+      confidence: 0.85,
+      note: rawText,
+    );
+  }
+
+  factory PartialIntent.fromPlanIntent(PlanIntent plan, String rawText) =>
+      PartialIntent(
+        rawText: rawText,
+        planKind: plan.kind.name,
+        planName: plan.name,
+        planAmountMinor: plan.amountMinor == 0 ? null : plan.amountMinor,
+        planCurrentMinor: plan.currentMinor,
+        planTargetDate: plan.targetDate,
+        planCategory: plan.category,
+        planCadence: plan.cadence,
+        planDueDate: plan.dueDate,
+      );
 
   bool get isCompleteKhata =>
       personName != null && amountMinor != null && khataAction != null;
@@ -700,6 +891,15 @@ class PartialIntent {
     amountMinor: newer.amountMinor ?? amountMinor,
     khataAction: newer.khataAction ?? khataAction,
     rawText: [rawText, newer.rawText].where((s) => s.isNotEmpty).join(' '),
+    planKind: newer.planKind ?? planKind,
+    planName: newer.planName ?? planName,
+    planAmountMinor: newer.planAmountMinor ?? planAmountMinor,
+    planCurrentMinor: newer.planCurrentMinor ?? planCurrentMinor,
+    planTargetDate: newer.planTargetDate ?? planTargetDate,
+    planCategory: newer.planCategory ?? planCategory,
+    planCadence: newer.planCadence ?? planCadence,
+    planDueDate: newer.planDueDate ?? planDueDate,
+    dueAt: newer.dueAt ?? dueAt,
   );
 
   Map<String, dynamic> toJson() => {
@@ -707,6 +907,15 @@ class PartialIntent {
     'amountMinor': amountMinor,
     'khataAction': khataAction,
     'rawText': rawText,
+    'planKind': planKind,
+    'planName': planName,
+    'planAmountMinor': planAmountMinor,
+    'planCurrentMinor': planCurrentMinor,
+    'planTargetDate': planTargetDate?.toIso8601String(),
+    'planCategory': planCategory,
+    'planCadence': planCadence,
+    'planDueDate': planDueDate?.toIso8601String(),
+    'dueAt': dueAt?.toIso8601String(),
   };
 
   factory PartialIntent.fromJson(Map<String, dynamic> json) => PartialIntent(
@@ -714,6 +923,21 @@ class PartialIntent {
     amountMinor: json['amountMinor'] as int?,
     khataAction: json['khataAction'] as String?,
     rawText: json['rawText'] as String? ?? '',
+    planKind: json['planKind'] as String?,
+    planName: json['planName'] as String?,
+    planAmountMinor: json['planAmountMinor'] as int?,
+    planCurrentMinor: json['planCurrentMinor'] as int?,
+    planTargetDate: json['planTargetDate'] == null
+        ? null
+        : DateTime.tryParse(json['planTargetDate'] as String),
+    planCategory: json['planCategory'] as String?,
+    planCadence: json['planCadence'] as String?,
+    planDueDate: json['planDueDate'] == null
+        ? null
+        : DateTime.tryParse(json['planDueDate'] as String),
+    dueAt: json['dueAt'] == null
+        ? null
+        : DateTime.tryParse(json['dueAt'] as String),
   );
 }
 
@@ -738,8 +962,576 @@ PartialIntent extractPartialIntent(String input) {
   }
   return PartialIntent(
     personName: person,
-    amountMinor: extractAmount(lower)?.$1,
+    amountMinor: extractAmount(maskDateSpans(lower))?.$1,
     khataAction: action,
     rawText: input.trim(),
+    dueAt: RegExp(r'\b(dene hain|wapas karne hain|lene hain)\b').hasMatch(lower)
+        ? extractExplicitDate(lower, DateTime.now())
+        : null,
   );
 }
+
+// ---------------------------------------------------------------------------
+// Phase 12: AI Plan intents (goal / budget / bill) + due dates.
+//
+// Ahmed's bug: "plan bnao k mujhe aik macbook leni hai jo 10000 ki
+// hai aur meri savings 1000 hain aur target date hai 31 dec 2027"
+// became an EXPENSE of 10000. A plan is never money spent: it is a
+// SavingsGoal (target 10000, saved 1000, target 2027-12-31). The
+// same routing applies to budgets ("khana ka budget 20000 monthly")
+// and recurring bills ("bijli ka bill har mahine 5 tareekh ko 8000").
+// ---------------------------------------------------------------------------
+
+const Map<String, int> _monthNumbers = {
+  'jan': 1,
+  'january': 1,
+  'janvari': 1,
+  'feb': 2,
+  'february': 2,
+  'farvari': 2,
+  'mar': 3,
+  'march': 3,
+  'apr': 4,
+  'april': 4,
+  'may': 5,
+  'jun': 6,
+  'june': 6,
+  'jul': 7,
+  'july': 7,
+  'aug': 8,
+  'august': 8,
+  'sep': 9,
+  'sept': 9,
+  'september': 9,
+  'sitambar': 9,
+  'oct': 10,
+  'october': 10,
+  'aktubar': 10,
+  'nov': 11,
+  'november': 11,
+  'dec': 12,
+  'december': 12,
+  'disambar': 12,
+};
+
+const String _monthPattern =
+    r'(jan(?:uary|vari)?|feb(?:ruary)?|farvari|mar(?:ch)?|apr(?:il)?|may|'
+    r'jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|sitambar|'
+    r'oct(?:ober)?|aktubar|nov(?:ember)?|dec(?:ember)?|disambar)';
+
+int _daysInMonth(int year, int month) => DateTime(year, month + 1, 0).day;
+
+DateTime _clampedDate(int year, int month, int day) =>
+    DateTime(year, month, day.clamp(1, _daysInMonth(year, month)));
+
+/// Next occurrence of day/month on or after [now] (explicit [year]
+/// is used as-is). "30 dec" said on 27 Dec 2026 -> 2026-12-30;
+/// said on 2 Jan 2027 -> 2027-12-30.
+DateTime nextOccurrence(int day, int month, DateTime now, {int? year}) {
+  if (year != null) return _clampedDate(year, month, day);
+  final today = DateTime(now.year, now.month, now.day);
+  var date = _clampedDate(now.year, month, day);
+  if (date.isBefore(today)) date = _clampedDate(now.year + 1, month, day);
+  return date;
+}
+
+/// Next due date for a recurring bill due on [dueDay] each period.
+DateTime nextDueDate(int dueDay, DateTime now, {String cadence = 'Monthly'}) {
+  final today = DateTime(now.year, now.month, now.day);
+  var date = _clampedDate(now.year, now.month, dueDay);
+  if (!date.isBefore(today)) return date;
+  return switch (cadence) {
+    'Weekly' => date.add(const Duration(days: 7)),
+    'Quarterly' => _clampedDate(now.year, now.month + 3, dueDay),
+    'Yearly' => _clampedDate(now.year + 1, now.month, dueDay),
+    _ => _clampedDate(now.year, now.month + 1, dueDay),
+  };
+}
+
+/// Date spans in [lower] as (start, end, date?) — date is null for
+/// spans that only need masking ("5 tareekh", bare years).
+List<(int, int, DateTime?)> _dateSpans(String lower, DateTime now) {
+  final spans = <(int, int, DateTime?)>[];
+  void add(RegExp re, DateTime? Function(Match) dateOf) {
+    for (final m in re.allMatches(lower)) {
+      if (spans.any((s) => m.start < s.$2 && m.end > s.$1)) continue;
+      spans.add((m.start, m.end, dateOf(m)));
+    }
+  }
+
+  int? yearOf(String? y) => y == null ? null : int.tryParse(y);
+  // 31 dec 2027 / 31st December / 5 jan
+  add(
+    RegExp(
+      r'\b(\d{1,2})(?:st|nd|rd|th)?\s+' +
+          _monthPattern +
+          r'\b(?:\s*,?\s*(\d{4}))?',
+    ),
+    (m) => nextOccurrence(
+      int.parse(m.group(1)!),
+      _monthNumbers[m.group(2)!]!,
+      now,
+      year: yearOf(m.group(3)),
+    ),
+  );
+  // December 31, 2027 / dec 5
+  add(
+    RegExp(
+      '\\b$_monthPattern\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b'
+      '(?:\\s*,?\\s*(\\d{4}))?',
+    ),
+    (m) => nextOccurrence(
+      int.parse(m.group(2)!),
+      _monthNumbers[m.group(1)!]!,
+      now,
+      year: yearOf(m.group(3)),
+    ),
+  );
+  // dec 2027 (month + year, no day): end of that month.
+  add(RegExp(r'\b' + _monthPattern + r'\s+(\d{4})\b'), (m) {
+    final month = _monthNumbers[m.group(1)!]!;
+    final year = int.parse(m.group(2)!);
+    return _clampedDate(year, month, 31);
+  });
+  // 2027-12-31
+  add(
+    RegExp(r'\b(\d{4})-(\d{1,2})-(\d{1,2})\b'),
+    (m) => _clampedDate(
+      int.parse(m.group(1)!),
+      int.parse(m.group(2)!),
+      int.parse(m.group(3)!),
+    ),
+  );
+  // 31/12/2027 (dd/mm)
+  add(RegExp(r'\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b'), (m) {
+    var year = yearOf(m.group(3));
+    if (year != null && year < 100) year += 2000;
+    return nextOccurrence(
+      int.parse(m.group(1)!),
+      int.parse(m.group(2)!),
+      now,
+      year: year,
+    );
+  });
+  // Mask-only: "5 tareekh", "2027 mein/tak".
+  add(RegExp(r'\b\d{1,2}\s+tareekh\b'), (_) => null);
+  add(RegExp(r'\b20\d{2}\s+(mein|main|tak|saal)\b'), (_) => null);
+  spans.sort((a, b) => a.$1.compareTo(b.$1));
+  return spans;
+}
+
+/// [lower] with date spans blanked (indices preserved) so amount
+/// extraction never reads "30 dec" or "2027" as money.
+String maskDateSpans(String lower, {DateTime? now}) {
+  final chars = lower.split('');
+  for (final (start, end, _) in _dateSpans(lower, now ?? DateTime.now())) {
+    for (var i = start; i < end && i < chars.length; i++) {
+      chars[i] = ' ';
+    }
+  }
+  return chars.join();
+}
+
+/// First explicit calendar date in the text (next-occurrence year
+/// logic when no year is said), or null.
+DateTime? extractExplicitDate(String text, DateTime now) {
+  for (final (_, _, date) in _dateSpans(text.toLowerCase(), now)) {
+    if (date != null) return date;
+  }
+  return null;
+}
+
+/// Goal target date: explicit date, "dec 2027" (month end),
+/// "agle saal" (end of next year), "is saal ke akhir tak",
+/// "6 mahine mein", "aik saal mein".
+DateTime? extractTargetDate(String text, DateTime now) {
+  final lower = text.toLowerCase();
+  final explicit = extractExplicitDate(lower, now);
+  if (explicit != null) return explicit;
+  if (RegExp(r'\b(agle saal|aglay saal|next year)\b').hasMatch(lower)) {
+    return DateTime(now.year + 1, 12, 31);
+  }
+  if (RegExp(r'\b(is saal ke (akhir|end)|saal ke akhir|year end)\b')
+      .hasMatch(lower)) {
+    return DateTime(now.year, 12, 31);
+  }
+  final months = RegExp(r'\b(\d{1,2})\s*(mahine|mahina|months?)\b')
+      .firstMatch(lower);
+  if (months != null) {
+    return _clampedDate(
+      now.year,
+      now.month + int.parse(months.group(1)!),
+      now.day,
+    );
+  }
+  final years = RegExp(r'\b(\d{1,2}|aik|ek|one)\s*(saal|years?)\b')
+      .firstMatch(lower);
+  if (years != null) {
+    final n = int.tryParse(years.group(1)!) ?? 1;
+    return _clampedDate(now.year + n, now.month, now.day);
+  }
+  return null;
+}
+
+/// All amounts in the text as (minorUnits, start, end), dates
+/// masked out. Handles digits with k/hazar/lakh and Roman Urdu
+/// word amounts, including composites ("do hazar paanch sau").
+List<(int, int, int)> extractAllAmounts(String text) {
+  final lower = maskDateSpans(text.toLowerCase());
+  final found = <(int, int, int)>[];
+  for (final m in RegExp(
+    r'(\d[\d,]*\.?\d*)\s*(k|hazar|hazaar|lakh|lac)?\b',
+  ).allMatches(lower)) {
+    final base = Money.parseToMinor(m.group(1)!);
+    if (base == null || base <= 0) continue;
+    final multiplier = switch (m.group(2)) {
+      'k' || 'hazar' || 'hazaar' => 1000,
+      'lakh' || 'lac' => 100000,
+      _ => 1,
+    };
+    found.add((base * multiplier, m.start, m.end));
+  }
+  final segment = RegExp(
+    r'\b(aik|ek|do|teen|char|chaar|paanch|panch|chhe|chay|saat|aath|nau|das|gyarah|barah|bees|tees|chaalees|pachaas|saath|sattar|assi|nabbay|dedh|dhai|sawa|pauna|aadha|adha)?\s*(hazar|hazaar|lakh|lac|sau)\b',
+  );
+  (int, int, int)? pending;
+  void flush() {
+    if (pending != null) found.add(pending!);
+    pending = null;
+  }
+
+  for (final m in segment.allMatches(lower)) {
+    if (found.any((f) => m.start < f.$3 && m.end > f.$2)) continue;
+    final scale = switch (m.group(2)) {
+      'hazar' || 'hazaar' => 1000,
+      'lakh' || 'lac' => 100000,
+      _ => 100,
+    };
+    final n = m.group(1) == null ? 1 : _urduNumbers[m.group(1)]!;
+    final minor = (n * scale * 100).round();
+    if (pending != null &&
+        lower.substring(pending!.$3, m.start).trim().isEmpty) {
+      pending = (pending!.$1 + minor, pending!.$2, m.end);
+    } else {
+      flush();
+      pending = (minor, m.start, m.end);
+    }
+  }
+  flush();
+  found.sort((a, b) => a.$2.compareTo(b.$2));
+  return found;
+}
+
+String? _detectCadence(String lower) {
+  if (RegExp(r'\b(har hafte|har hafta|weekly|hafta waar)\b').hasMatch(lower)) {
+    return 'Weekly';
+  }
+  if (RegExp(r'\b(har 3 mahine|quarterly|teen mahine)\b').hasMatch(lower)) {
+    return 'Quarterly';
+  }
+  if (RegExp(r'\b(har saal|yearly|saalana|annual)\b').hasMatch(lower)) {
+    return 'Yearly';
+  }
+  if (RegExp(r'\b(har mahine|har month|monthly|mahina waar|per month)\b')
+      .hasMatch(lower)) {
+    return 'Monthly';
+  }
+  return null;
+}
+
+const Map<String, String> _budgetCategoryHints = {
+  'khana': 'Food & Dining',
+  'food': 'Food & Dining',
+  'restaurant': 'Food & Dining',
+  'rashan': 'Groceries',
+  'groceries': 'Groceries',
+  'grocery': 'Groceries',
+  'transport': 'Transport',
+  'petrol': 'Transport',
+  'safar': 'Travel',
+  'travel': 'Travel',
+  'shopping': 'Shopping',
+  'kapray': 'Shopping',
+  'health': 'Health',
+  'sehat': 'Health',
+  'dawaai': 'Health',
+  'education': 'Education',
+  'fees': 'Education',
+  'parhai': 'Education',
+  'entertainment': 'Entertainment',
+  'movie': 'Entertainment',
+  'bijli': 'Bills & Utilities',
+  'bills': 'Bills & Utilities',
+  'kiraya': 'Rent & Home',
+  'rent': 'Rent & Home',
+};
+
+String _titleCase(String raw) {
+  const special = {
+    'macbook': 'MacBook',
+    'iphone': 'iPhone',
+    'ipad': 'iPad',
+    'imac': 'iMac',
+    'airpods': 'AirPods',
+  };
+  return raw
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .map((w) => special[w] ?? '${w[0].toUpperCase()}${w.substring(1)}')
+      .join(' ');
+}
+
+String? _goalName(String lower) {
+  const stop = {
+    'aik',
+    'ek',
+    'mujhe',
+    'mein',
+    'main',
+    'meri',
+    'mera',
+    'ke',
+    'liye',
+    'plan',
+    'goal',
+    'bnao',
+    'banao',
+    'new',
+    'naya',
+    'nayi',
+  };
+  String? clean(String? raw) {
+    if (raw == null) return null;
+    final words = raw
+        .replaceAll(RegExp(r'[^a-z0-9 ]'), ' ')
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty && !stop.contains(w))
+        .toList();
+    if (words.isEmpty || words.length > 4) return null;
+    return _titleCase(words.join(' '));
+  }
+
+  final patterns = [
+    RegExp(
+      r'\b(?:aik|ek|a|an)\s+([a-z][a-z0-9 ]*?)\s+'
+      r'(?:leni|lena|chahiye|khareedna|kharidna|buy)\b',
+    ),
+    RegExp(
+      r'\b([a-z][a-z0-9 ]*?)\s+(?:leni|lena)\s+'
+      r'(?:hai|chahta|chahti|chahtay)\b',
+    ),
+    RegExp(
+      r'\b(?:save|saving|bachat|jama)\b[^.]*?\bfor\s+(?:a\s+|an\s+)?'
+      r'([a-z][a-z0-9 ]*?)(?:\s+\d|\s+by\b|$)',
+    ),
+    RegExp(
+      r'\b([a-z][a-z0-9 ]*?)\s+ke liye\s+'
+      r'(?:bachat|saving|jama|plan|goal)\b',
+    ),
+    RegExp(r'\bgoal\s*(?:hai|:)?\s+([a-z][a-z0-9 ]*?)(?:\s+\d|$)'),
+  ];
+  for (final re in patterns) {
+    final name = clean(re.firstMatch(lower)?.group(1));
+    if (name != null) return name;
+  }
+  return null;
+}
+
+/// True when [plan] still needs the user to supply something
+/// essential (amount, or a goal's target date) before it can be
+/// created. The chat asks a friendly clarification and remembers
+/// the plan instead of guessing.
+bool planNeedsClarification(PlanIntent plan) =>
+    plan.amountMinor <= 0 ||
+    (plan.kind == PlanIntentKind.goal && plan.targetDate == null);
+
+/// Local (on-device) plan-intent parser. Returns null when the
+/// message is not a goal/budget/bill plan. A returned intent may
+/// have amountMinor 0 or a null goal targetDate — that means
+/// "plan understood, details missing" (see
+/// [planNeedsClarification]); it must never fall through to the
+/// expense parser.
+PlanIntent? parsePlanIntent(String text, DateTime now) {
+  final lower = text.toLowerCase().trim();
+  if (lower.isEmpty) return null;
+  final creationVerb = RegExp(
+    r'\b(bnao|banao|bana do|banado|set kar|set kardo|lagao|rakho|'
+    r'add kar|kar do|kardo|banana hai|banani hai)\b',
+  ).hasMatch(lower);
+  // Questions about existing plans are answered, not created.
+  if (RegExp(r'\b(kitna|kitne|kitni|how much|kya hai|kab hai)\b')
+          .hasMatch(lower) &&
+      !creationVerb) {
+    return null;
+  }
+  final amounts = extractAllAmounts(lower);
+  final firstAmount = amounts.isEmpty ? 0 : amounts.first.$1;
+
+  // ---- Budget: "khana ka budget 20000 monthly" -----------------
+  if (lower.contains('budget') && (firstAmount > 0 || creationVerb)) {
+    String? category;
+    if (!RegExp(r'\b(overall|kul|total|mahine ka|month ka)\b')
+        .hasMatch(lower)) {
+      for (final entry in _budgetCategoryHints.entries) {
+        if (RegExp('\\b${entry.key}\\b').hasMatch(lower)) {
+          category = entry.value;
+          break;
+        }
+      }
+      category ??= () {
+        final guessed = guessCategory(lower, TxType.expense);
+        return guessed == 'Other' ? null : guessed;
+      }();
+    }
+    return PlanIntent(
+      kind: PlanIntentKind.budget,
+      name: category ?? 'Overall',
+      amountMinor: firstAmount,
+      category: category,
+      cadence: 'Monthly',
+      confidence: firstAmount > 0 ? 0.92 : 0.7,
+      note: text.trim(),
+    );
+  }
+
+  // ---- Bill: recurring, never a bill already paid --------------
+  final cadence = _detectCadence(lower);
+  final paidPast = RegExp(
+    r'\b(bhara|bhar diya|bhar diye|de diya|de diye|paid|pay kar diya|'
+    r'diya hai|diye hain)\b',
+  ).hasMatch(lower);
+  final billWord = RegExp(
+    r'\b(bill|kiraya|rent|bijli|gas|internet|pani|phone|mobile|'
+    r'school fees|fees)\b',
+  ).hasMatch(lower);
+  final dueDayMatch =
+      RegExp(r'\b(\d{1,2})\s+tareekh\b').firstMatch(lower) ??
+      RegExp(r'\bhar (?:mahine|month) ki\s+(\d{1,2})\b').firstMatch(lower);
+  final dueDay = dueDayMatch == null
+      ? null
+      : int.parse(dueDayMatch.group(1)!).clamp(1, 31);
+  if (billWord &&
+      !paidPast &&
+      (cadence != null || dueDay != null) &&
+      (firstAmount > 0 || creationVerb || cadence != null)) {
+    final name = switch (lower) {
+      _ when lower.contains('kiraya') || lower.contains('rent') =>
+        'Rent (kiraya)',
+      _ when lower.contains('bijli') => 'Bijli bill',
+      _ when lower.contains('gas') => 'Gas bill',
+      _ when lower.contains('internet') => 'Internet bill',
+      _ when lower.contains('pani') => 'Pani bill',
+      _ when lower.contains('fees') => 'School fees',
+      _ => 'Bill',
+    };
+    final billCadence = cadence ?? 'Monthly';
+    final explicit = extractExplicitDate(lower, now);
+    return PlanIntent(
+      kind: PlanIntentKind.bill,
+      name: name,
+      amountMinor: firstAmount,
+      category: name.startsWith('Rent') ? 'Rent & Home' : 'Bills & Utilities',
+      cadence: billCadence,
+      dueDate:
+          (explicit != null &&
+              !explicit.isBefore(DateTime(now.year, now.month, now.day)))
+          ? explicit
+          : nextDueDate(dueDay ?? 1, now, cadence: billCadence),
+      confidence: firstAmount > 0 ? 0.92 : 0.7,
+      note: text.trim(),
+    );
+  }
+
+  // ---- Goal: plan / lena hai / bachat / saving / jama ----------
+  final planCue = RegExp(
+    r'\b(plan\s*(bnao|banao|bana|banado|bana do)|bnao|banao)\b',
+  ).hasMatch(lower);
+  final wantCue = RegExp(
+    r'\b(lena hai|leni hai|lena chahta|lena chahti|leni chahti|'
+    r'khareedna hai|kharidna hai|khareedna chahta|want to buy|'
+    r'buy karna hai)\b',
+  ).hasMatch(lower);
+  final savingCue = RegExp(
+    r'\b(bachat|saving|savings|jama karne|jama karna|jama karni|'
+    r'save karna|goal|target)\b',
+  ).hasMatch(lower);
+  final chahiyeCue = lower.contains('chahiye');
+  final name = _goalName(lower);
+  final targetDate = extractTargetDate(lower, now);
+  final isGoal =
+      planCue ||
+      (wantCue && (savingCue || targetDate != null || firstAmount > 0)) ||
+      (savingCue && (firstAmount > 0 || name != null)) ||
+      (chahiyeCue && name != null && (planCue || savingCue || firstAmount > 0));
+  if (!isGoal) return null;
+  // A bare "bnao" with no item/saving context is not a goal.
+  if (planCue && !wantCue && !savingCue && name == null && !chahiyeCue) {
+    return null;
+  }
+
+  // Target vs already-saved amounts: "macbook 10000 ki hai, meri
+  // savings 1000 hain" -> target 10000, saved 1000.
+  int? saved;
+  final targetCandidates = <(int, int, int)>[];
+  for (final amount in amounts) {
+    final before = lower.substring(
+      (amount.$2 - 30).clamp(0, lower.length),
+      amount.$2,
+    );
+    final after = lower.substring(
+      amount.$3,
+      (amount.$3 + 25).clamp(0, lower.length),
+    );
+    // Tight windows: in "10000 ki hai aur meri savings 1000
+    // hain" the word savings belongs to 1000, not to 10000.
+    final savedCue =
+        RegExp(
+          r'\b(savings?|bachat|pas|paas|already|saved|jama ho|'
+          r'jama kar liye|jama hain)\s*(hai|hain)?\s*$',
+        ).hasMatch(before.trim()) ||
+        RegExp(r'^\s*(ki|ka|ke)?\s*(bachat|savings?|saved|jama hain)\b')
+            .hasMatch(after);
+    if (savedCue && saved == null) {
+      saved = amount.$1;
+    } else {
+      targetCandidates.add(amount);
+    }
+  }
+  var target = 0;
+  if (targetCandidates.isNotEmpty) {
+    // Prefer an amount described as the price/target; else largest.
+    final priced = targetCandidates.where((a) {
+      final window = lower.substring(
+        (a.$2 - 25).clamp(0, lower.length),
+        (a.$3 + 25).clamp(0, lower.length),
+      );
+      return RegExp(r'\b(ki hai|ka hai|qeemat|price|target|worth)\b')
+          .hasMatch(window);
+    });
+    target = priced.isNotEmpty
+        ? priced.first.$1
+        : targetCandidates.map((a) => a.$1).reduce((a, b) => a > b ? a : b);
+  }
+  final current = saved == null
+      ? 0
+      : (target > 0 && saved > target ? target : saved);
+  return PlanIntent(
+    kind: PlanIntentKind.goal,
+    name: name ?? 'Savings goal',
+    amountMinor: target,
+    currentMinor: current,
+    targetDate: targetDate,
+    confidence: target > 0 && targetDate != null
+        ? 0.95
+        : target > 0
+        ? 0.88
+        : 0.7,
+    note: text.trim(),
+  );
+}
+
+/// True when the message carries plan cues (goal/budget/bill) and
+/// must be routed to plan handling, never the expense parser.
+bool hasPlanCues(String text, DateTime now) =>
+    parsePlanIntent(text, now) != null;

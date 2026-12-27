@@ -531,13 +531,17 @@ String _accountTypeToDb(AccountType type) => switch (type) {
   AccountType.savings => 'savings',
   AccountType.creditCard => 'credit_card',
   AccountType.cash => 'cash',
+  // Phase 12: wallet accounts (Easypaisa/JazzCash presets). The
+  // schema check constraint has allowed 'wallet' since migration 02.
+  AccountType.wallet => 'wallet',
 };
 
 AccountType _accountTypeFromDb(String? value) => switch (value) {
   'checking' => AccountType.checking,
   'savings' => AccountType.savings,
   'credit_card' => AccountType.creditCard,
-  _ => AccountType.cash, // cash, wallet, other
+  'wallet' => AccountType.wallet,
+  _ => AccountType.cash, // cash, other
 };
 
 /// DB source check: manual/bank_sync/ai_quick_add/recurring/import.
@@ -562,6 +566,9 @@ Row accountToRow(
   'user_id': userId,
   'name': account.name,
   'type': _accountTypeToDb(account.type),
+  // Phase 12 (migration 12). If the column is missing the remote
+  // store retries without it, so core sync never breaks.
+  'preset': account.preset,
   'currency': currencyCode,
   'opening_balance_minor': account.openingBalanceMinor,
   'included_in_overview': account.includedInOverview,
@@ -572,6 +579,9 @@ Account accountFromRow(Row row) => Account(
   id: row['id'] as String,
   name: row['name'] as String,
   type: _accountTypeFromDb(row['type'] as String?),
+  // Null when migration 12 is not applied yet (select * simply
+  // does not return the column) or no preset was chosen.
+  preset: row['preset'] as String?,
   openingBalanceMinor: (row['opening_balance_minor'] as num?)?.toInt() ?? 0,
   includedInOverview: row['included_in_overview'] as bool? ?? true,
   updatedAt: _parseTime(row['updated_at']),
@@ -794,6 +804,9 @@ Row khataEntryToRow(
   'amount_minor': entry.amountMinor,
   'currency': currencyCode,
   'occurred_at': entry.dateTime.toUtc().toIso8601String(),
+  // Phase 12 repayment due date (migration 12). Missing column ->
+  // remote store retries without it; khata sync still succeeds.
+  'due_at': entry.dueAt?.toUtc().toIso8601String(),
   'note': entry.note,
   'account_id': accountInCloud ? entry.accountId : null,
   // Only link when the transaction row exists in the cloud, else
@@ -808,6 +821,7 @@ KhataEntry khataEntryFromRow(Row row) => KhataEntry(
   kind: khataKindFromDb(row['kind'] as String?),
   amountMinor: (row['amount_minor'] as num).toInt(),
   dateTime: DateTime.parse(row['occurred_at'] as String).toLocal(),
+  dueAt: _parseTime(row['due_at']),
   note: row['note'] as String? ?? '',
   accountId: row['account_id'] as String?,
   transactionId: row['transaction_id'] as String?,
@@ -1809,6 +1823,8 @@ class SyncEngine {
         'notify_bills': settings.notifyBills,
         'notify_budgets': settings.notifyBudgets,
         'notify_goals': settings.notifyGoals,
+        // Phase 12 (migration 12); stripped on retry if missing.
+        'notify_khata': settings.notifyKhata,
         'quiet_hours': settings.quietHours,
         'starting_balance_minor': settings.startingBalanceMinor,
         'buffer_minor': settings.bufferMinor,
@@ -1837,6 +1853,8 @@ class SyncEngine {
             remotePrefs['notify_budgets'] as bool? ?? settings.notifyBudgets,
         notifyGoals:
             remotePrefs['notify_goals'] as bool? ?? settings.notifyGoals,
+        notifyKhata:
+            remotePrefs['notify_khata'] as bool? ?? settings.notifyKhata,
         quietHours: remotePrefs['quiet_hours'] as bool? ?? settings.quietHours,
         onboarded:
             settings.onboarded ||

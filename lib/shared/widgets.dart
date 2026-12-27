@@ -290,6 +290,7 @@ IconData accountIcon(AccountType type) => switch (type) {
   AccountType.savings => Icons.savings_outlined,
   AccountType.creditCard => Icons.credit_card_outlined,
   AccountType.cash => Icons.payments_outlined,
+  AccountType.wallet => Icons.account_balance_wallet_outlined,
 };
 
 /// One scannable transaction row: icon, name, signed amount.

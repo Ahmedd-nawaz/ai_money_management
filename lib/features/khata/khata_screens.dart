@@ -7,6 +7,7 @@ import '../../core/calculations.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
 import '../../shared/widgets.dart';
+import '../notifications/reminder_plan.dart';
 
 /// Udhar Khata (Phase 9): per-person borrow/lend/repay hisaab.
 /// Lives as a Plan-tab section (the 5 bottom-nav destinations are
@@ -28,6 +29,49 @@ Color khataBalanceColor(BuildContext context, int balanceMinor) {
   if (balanceMinor > 0) return context.negativeColor;
   if (balanceMinor < 0) return context.positiveColor;
   return context.secondaryText;
+}
+
+/// How urgent a khata due date is (Phase 12). Settled balances have
+/// no urgency at all — callers pass the person's balance and hide
+/// the due label entirely when it is zero.
+enum KhataDueUrgency { overdue, today, tomorrow, upcoming }
+
+KhataDueUrgency khataDueUrgency(DateTime dueAt, DateTime now) {
+  final due = DateTime(dueAt.year, dueAt.month, dueAt.day);
+  final today = DateTime(now.year, now.month, now.day);
+  if (due.isBefore(today)) return KhataDueUrgency.overdue;
+  if (due == today) return KhataDueUrgency.today;
+  if (due == today.add(const Duration(days: 1))) {
+    return KhataDueUrgency.tomorrow;
+  }
+  return KhataDueUrgency.upcoming;
+}
+
+Color khataDueColor(BuildContext context, KhataDueUrgency urgency) =>
+    switch (urgency) {
+      KhataDueUrgency.overdue => context.negativeColor,
+      KhataDueUrgency.today || KhataDueUrgency.tomorrow => context.warningColor,
+      KhataDueUrgency.upcoming => context.secondaryText,
+    };
+
+/// "30 Dec ko dene hain" / "Aaj lene hain" / "Overdue — 28 Dec ko
+/// dene thay". Direction comes from the balance sign (positive =
+/// dene hain). Returns null when settled: no due urgency to show.
+String? khataDueLabel({
+  required DateTime? dueAt,
+  required int balanceMinor,
+  required DateTime now,
+}) {
+  if (dueAt == null || balanceMinor == 0) return null;
+  final dene = balanceMinor > 0;
+  final date = formatDate(dueAt).replaceAll(RegExp(r' \d{4}$'), '');
+  return switch (khataDueUrgency(dueAt, now)) {
+    KhataDueUrgency.overdue =>
+      'Overdue — $date ko ${dene ? 'dene thay' : 'lene thay'}',
+    KhataDueUrgency.today => 'Aaj ${dene ? 'dene hain' : 'lene hain'}',
+    KhataDueUrgency.tomorrow => 'Kal ${dene ? 'dene hain' : 'lene hain'}',
+    KhataDueUrgency.upcoming => '$date ko ${dene ? 'dene hain' : 'lene hain'}',
+  };
 }
 
 class KhataSection extends ConsumerWidget {
@@ -161,6 +205,15 @@ class _PersonRow extends StatelessWidget {
     final balance = Calc.khataBalance(data, person.id);
     final entries = Calc.khataEntriesFor(data, person.id);
     final last = entries.isEmpty ? null : entries.first;
+    // Phase 12: due-date label + urgency color. Settled balances
+    // (khataDueLabel null) show no due urgency.
+    final dueAt = khataDueFor(data, person.id);
+    final now = DateTime.now();
+    final dueLabel = khataDueLabel(
+      dueAt: dueAt,
+      balanceMinor: balance,
+      now: now,
+    );
     return ListTile(
       leading: CircleAvatar(
         radius: 19,
@@ -171,11 +224,25 @@ class _PersonRow extends StatelessWidget {
         ),
       ),
       title: Text(person.name),
-      subtitle: Text(
-        last == null
-            ? 'No entries yet'
-            : 'Last: ${formatDate(last.dateTime)} · '
-                  '${_timeLabel(last.dateTime)}',
+      subtitle: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: last == null
+                  ? 'No entries yet'
+                  : 'Last: ${formatDate(last.dateTime)} · '
+                        '${_timeLabel(last.dateTime)}',
+            ),
+            if (dueLabel != null && dueAt != null)
+              TextSpan(
+                text: ' · $dueLabel',
+                style: TextStyle(
+                  color: khataDueColor(context, khataDueUrgency(dueAt, now)),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+          ],
+        ),
       ),
       trailing: Text(
         khataBalanceLabel(balance, currency),
@@ -219,6 +286,15 @@ class KhataPersonScreen extends ConsumerWidget {
     final balance = Calc.khataBalance(data, personId);
     final entries = Calc.khataEntriesFor(data, personId);
     final accountName = {for (final a in data.accounts) a.id: a.name};
+    // Phase 12: current due date (earliest in the owed direction).
+    // Null when settled — urgency disappears with the balance.
+    final dueAt = khataDueFor(data, personId);
+    final now = DateTime.now();
+    final dueLabel = khataDueLabel(
+      dueAt: dueAt,
+      balanceMinor: balance,
+      now: now,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -296,6 +372,36 @@ class KhataPersonScreen extends ConsumerWidget {
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
+                if (dueLabel != null && dueAt != null) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Row(
+                    children: [
+                      Icon(
+                        khataDueUrgency(dueAt, now) == KhataDueUrgency.overdue
+                            ? Icons.warning_amber_outlined
+                            : Icons.event_outlined,
+                        size: 18,
+                        color: khataDueColor(
+                          context,
+                          khataDueUrgency(dueAt, now),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          '$dueLabel (${formatDate(dueAt)})',
+                          style: context.text.bodyMedium?.copyWith(
+                            color: khataDueColor(
+                              context,
+                              khataDueUrgency(dueAt, now),
+                            ),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.md),
                 FilledButton.icon(
                   onPressed: () =>
@@ -334,6 +440,7 @@ class KhataPersonScreen extends ConsumerWidget {
                       person: person,
                       currency: currency,
                       accountName: accountName[entries[i].accountId],
+                      balanceMinor: balance,
                     ),
                   ],
                 ],
@@ -351,6 +458,7 @@ class _EntryRow extends ConsumerWidget {
     required this.person,
     required this.currency,
     required this.accountName,
+    required this.balanceMinor,
   });
 
   final KhataEntry entry;
@@ -358,17 +466,38 @@ class _EntryRow extends ConsumerWidget {
   final String currency;
   final String? accountName;
 
+  /// Person's current balance: a settled balance hides due urgency
+  /// even on entries that still carry an old due date.
+  final int balanceMinor;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final moneyIn = entry.kind.moneyIn;
+    final dueAt = entry.dueAt;
+    final now = DateTime.now();
+    final showDue = dueAt != null && balanceMinor != 0;
     return ListTile(
       title: Text(entry.kind.label),
-      subtitle: Text(
-        [
-          '${formatDate(entry.dateTime)} · ${_timeLabel(entry.dateTime)}',
-          ?accountName,
-          if (entry.note.isNotEmpty) entry.note,
-        ].join(' · '),
+      subtitle: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: [
+                '${formatDate(entry.dateTime)} · ${_timeLabel(entry.dateTime)}',
+                ?accountName,
+                if (entry.note.isNotEmpty) entry.note,
+              ].join(' · '),
+            ),
+            if (showDue)
+              TextSpan(
+                text: ' · Due ${formatDate(dueAt)}',
+                style: TextStyle(
+                  color: khataDueColor(context, khataDueUrgency(dueAt, now)),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+          ],
+        ),
       ),
       trailing: Text(
         '${moneyIn ? '+' : '−'}${Money.format(entry.amountMinor, currency)}',
@@ -401,6 +530,8 @@ void showKhataEntrySheet(
   final noteController = TextEditingController(text: existing?.note ?? '');
   var kind = existing?.kind ?? KhataKind.borrowed;
   var dateTime = existing?.dateTime ?? DateTime.now();
+  // Phase 12: optional repayment due date ("30 Dec ko dene hain").
+  DateTime? dueAt = existing?.dueAt;
   String? accountId =
       existing?.accountId ??
       (data.accounts.isEmpty ? null : data.accounts.first.id);
@@ -410,13 +541,15 @@ void showKhataEntrySheet(
   final initialKind = kind;
   final initialDateTime = dateTime;
   final initialAccountId = accountId;
+  final initialDueAt = dueAt;
   bool isDirty() =>
       nameController.text != initialName ||
       amountController.text != initialAmount ||
       noteController.text != initialNote ||
       kind != initialKind ||
       dateTime != initialDateTime ||
-      accountId != initialAccountId;
+      accountId != initialAccountId ||
+      dueAt != initialDueAt;
 
   showModalBottomSheet<void>(
     context: context,
@@ -518,6 +651,42 @@ void showKhataEntrySheet(
                     });
                   },
                 ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.event_outlined),
+                  title: const Text('Wapsi ki date (due date, optional)'),
+                  subtitle: Text(
+                    dueAt == null
+                        ? 'Reminder k liye date set karein'
+                        : formatDate(dueAt!),
+                  ),
+                  trailing: dueAt == null
+                      ? const Icon(Icons.chevron_right)
+                      : IconButton(
+                          icon: const Icon(Icons.close),
+                          tooltip: 'Due date hatayein',
+                          onPressed: () => setSheetState(() => dueAt = null),
+                        ),
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: sheetContext,
+                      initialDate:
+                          dueAt ?? DateTime.now().add(const Duration(days: 7)),
+                      firstDate: DateTime(2000),
+                      lastDate: DateTime.now().add(
+                        const Duration(days: 365 * 5),
+                      ),
+                    );
+                    if (picked == null || !sheetContext.mounted) return;
+                    setSheetState(
+                      () => dueAt = DateTime(
+                        picked.year,
+                        picked.month,
+                        picked.day,
+                      ),
+                    );
+                  },
+                ),
                 TextField(
                   controller: noteController,
                   decoration: const InputDecoration(
@@ -549,6 +718,7 @@ void showKhataEntrySheet(
                         dateTime: dateTime,
                         note: noteController.text.trim(),
                         accountId: accountId,
+                        dueAt: dueAt,
                       );
                     } else {
                       controller.updateKhataEntry(
@@ -558,6 +728,8 @@ void showKhataEntrySheet(
                           dateTime: dateTime,
                           note: noteController.text.trim(),
                           accountId: accountId,
+                          dueAt: dueAt,
+                          clearDueAt: dueAt == null,
                         ),
                       );
                     }

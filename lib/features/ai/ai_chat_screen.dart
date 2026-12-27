@@ -39,6 +39,10 @@ class _ChatMessage {
     this.transactionIds = const [],
     this.khataEntryIds = const [],
     this.khataPersonId,
+    this.planGoalIds = const [],
+    this.planBudgetIds = const [],
+    this.planBillIds = const [],
+    this.planRestores = const [],
     this.undone = false,
   });
 
@@ -50,6 +54,16 @@ class _ChatMessage {
   final List<String> transactionIds;
   final List<String> khataEntryIds;
   final String? khataPersonId;
+
+  /// Phase 12 plan actions auto-added by this message, for Undo.
+  final List<String> planGoalIds;
+  final List<String> planBudgetIds;
+  final List<String> planBillIds;
+
+  /// Previous goal/budget/bill JSON replaced by an upsert (e.g. a
+  /// duplicate-category budget), restored on Undo instead of
+  /// deleting something that existed before.
+  final List<Map<String, dynamic>> planRestores;
   bool undone;
 
   Map<String, dynamic> toJson() => {
@@ -59,6 +73,10 @@ class _ChatMessage {
     'transactionIds': transactionIds,
     'khataEntryIds': khataEntryIds,
     'khataPersonId': khataPersonId,
+    'planGoalIds': planGoalIds,
+    'planBudgetIds': planBudgetIds,
+    'planBillIds': planBillIds,
+    'planRestores': planRestores,
     'undone': undone,
   };
 
@@ -71,6 +89,13 @@ class _ChatMessage {
     khataEntryIds: ((json['khataEntryIds'] as List?) ?? const [])
         .cast<String>(),
     khataPersonId: json['khataPersonId'] as String?,
+    planGoalIds: ((json['planGoalIds'] as List?) ?? const []).cast<String>(),
+    planBudgetIds: ((json['planBudgetIds'] as List?) ?? const [])
+        .cast<String>(),
+    planBillIds: ((json['planBillIds'] as List?) ?? const []).cast<String>(),
+    planRestores: ((json['planRestores'] as List?) ?? const [])
+        .map((e) => (e as Map).cast<String, dynamic>())
+        .toList(),
     undone: json['undone'] as bool? ?? false,
   );
 }
@@ -127,8 +152,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           );
         }
         if (decoded['lastAdded'] is Map) {
-          _lastAdded = (decoded['lastAdded'] as Map)
-              .cast<String, dynamic>();
+          _lastAdded = (decoded['lastAdded'] as Map).cast<String, dynamic>();
         }
       }
     } catch (_) {
@@ -176,9 +200,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
         if (MediaQuery.disableAnimationsOf(context)) {
-          _scrollController.jumpTo(
-            _scrollController.position.maxScrollExtent,
-          );
+          _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
           return;
         }
         _scrollController.animateTo(
@@ -334,15 +356,34 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final partial = extractPartialIntent(text);
     final merged = _pending?.merge(partial) ?? partial;
 
+    // Phase 12 personality: a salam/hello is a hello, never a
+    // clarification error.
+    if (isGreeting(text) && _pending?.hasPendingPlan != true) {
+      _addMessage(_ChatMessage(isUser: false, text: greetingReply(text)));
+      return;
+    }
+
+    // Phase 12 multi-turn plan: a remembered goal/budget/bill
+    // missing its amount or target date is completed by this
+    // message ("10000, dec 2027 tak") instead of being forgotten.
+    if (_pending?.hasPendingPlan == true) {
+      if (await _completePendingPlan(text, now)) return;
+    }
+
+    // Local plan intent first when plan cues are present: a plan
+    // must NEVER reach the expense parser (Ahmed's MacBook bug).
+    final localPlan = parsePlanIntent(text, now);
+
     // Questions go straight to grounded answering (unless a
-    // partial transaction intent is being completed).
-    if (isQuestionLike(text) && _pending == null) {
+    // partial intent or a plan is being completed/created).
+    if (isQuestionLike(text) && _pending == null && localPlan == null) {
       await _answerQuestion(text, data, now);
       return;
     }
 
     // Fragment of the entry just added: acknowledge, never dup.
-    if (_isDuplicateOfLastAdded(const [], partial) &&
+    if (localPlan == null &&
+        _isDuplicateOfLastAdded(const [], partial) &&
         parseQuickAdd(text, now: now) == null) {
       _pending = null;
       _persistPending();
@@ -362,34 +403,85 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         );
       } on AiException catch (e) {
         result = _localParseMerged(text, merged, now);
-        sourceNote = result.transactions.isEmpty
-            ? ''
-            : ' (Gemini unavailable, parsed on-device)';
-        if (result.transactions.isEmpty) {
-          _rememberPending(merged);
-          _addMessage(_ChatMessage(isUser: false, text: e.message));
+        final hasAnything =
+            result.transactions.isNotEmpty || result.planActions.isNotEmpty;
+        sourceNote = hasAnything
+            ? ' (Gemini unavailable, parsed on-device)'
+            : '';
+        if (!hasAnything) {
+          if (localPlan != null) {
+            _askPlanClarification(localPlan, text);
+          } else {
+            _rememberPending(merged);
+            _addMessage(_ChatMessage(isUser: false, text: e.message));
+          }
           return;
         }
       }
-      // Gemini unsure but remembered fragments complete it.
-      if (result.transactions.isEmpty) {
+      // Gemini unsure but remembered/local fragments complete it.
+      if (result.transactions.isEmpty && result.planActions.isEmpty) {
         final local = _localParseMerged(text, merged, now);
-        if (local.transactions.isNotEmpty) {
+        if (local.transactions.isNotEmpty || local.planActions.isNotEmpty) {
           result = local;
           sourceNote = ' (parsed on-device)';
         }
       }
+      // Ahmed-bug guard: Gemini said "expense", the user's own
+      // words confidently say "plan" — the plan wins.
+      if (localPlan != null &&
+          localPlan.amountMinor > 0 &&
+          localPlan.confidence >= 0.8 &&
+          result.planActions.isEmpty &&
+          result.transactions.any((t) => t.type == TxType.expense)) {
+        result = AiParseResult(
+          transactions: result.transactions
+              .where(
+                (t) =>
+                    !(t.type == TxType.expense &&
+                        t.amountMinor == localPlan.amountMinor),
+              )
+              .toList(),
+          planActions: [localPlan],
+        );
+        sourceNote = ' (parsed on-device)';
+      }
     } else {
       result = _localParseMerged(text, merged, now);
-      sourceNote = result.transactions.isEmpty
+      sourceNote = (result.transactions.isEmpty && result.planActions.isEmpty)
           ? ''
           : ' (parsed on-device; Gemini not connected)';
+    }
+
+    // Plan actions: complete ones auto-add; incomplete ones ask a
+    // friendly clarification and are remembered for next turn.
+    final plans = result.planActions
+        .where((plan) => plan.confidence >= 0.55)
+        .toList();
+    if (plans.isNotEmpty) {
+      final incomplete = plans.where(planNeedsClarification).firstOrNull;
+      if (incomplete != null && plans.length == 1) {
+        _askPlanClarification(incomplete, text);
+        return;
+      }
+      _pending = null;
+      _persistPending();
+      _autoAddPlanActions(
+        plans.where((plan) => !planNeedsClarification(plan)).toList(),
+        sourceNote,
+      );
+      if (result.transactions.isEmpty) return;
+    } else if (localPlan != null && planNeedsClarification(localPlan)) {
+      // Plan understood locally but details missing (and Gemini,
+      // if any, did not complete it): ask, remember, add nothing.
+      _askPlanClarification(localPlan, text);
+      return;
     }
 
     final confident = result.transactions
         .where((t) => t.confidence >= 0.55)
         .toList();
     if (confident.isEmpty) {
+      if (plans.isNotEmpty) return; // plan already handled above
       _rememberPending(merged);
       _addMessage(
         _ChatMessage(
@@ -418,6 +510,239 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     _persistPending();
   }
 
+  /// Friendly clarification for an incomplete plan; the plan is
+  /// remembered so the next message completes it.
+  void _askPlanClarification(PlanIntent plan, String rawText) {
+    _pending = PartialIntent.fromPlanIntent(plan, rawText);
+    _persistPending();
+    final currency = ref.read(appDataProvider).settings.currencyCode;
+    final String text;
+    if (plan.amountMinor <= 0) {
+      text = switch (plan.kind) {
+        PlanIntentKind.goal =>
+          'Bohat khoob plan hai! 🎯 ${plan.name} kitne ki leni hai? '
+              'Amount bata dein, aur kab tak ka target rakhein — '
+              'main plan bana dunga. Kuch add nahi kiya abhi.',
+        PlanIntentKind.budget =>
+          'Zaroor! ${plan.name} ka budget kitna rakhun mahine ka? '
+              'Amount bata dein, main set kar dunga.',
+        PlanIntentKind.bill =>
+          'Theek hai dost! ${plan.name} kitne ka aata hai? '
+              'Amount bata dein, main yaad rakh lunga.',
+      };
+    } else {
+      // Goal with amount but no target date.
+      text =
+          'Bohat khoob! 🎯 ${plan.name} ka target '
+          '${Money.format(plan.amountMinor, currency)}'
+          '${plan.currentMinor > 0 ? ', ${Money.format(plan.currentMinor, currency)} already saved' : ''} '
+          'note kar liya. Kab tak lena hai? Date bata dein '
+          '(e.g. "31 dec 2027" ya "agle saal"), ya "bina date ke" '
+          'likh dein to waisay hi bana dunga.';
+    }
+    _addMessage(_ChatMessage(isUser: false, text: text));
+  }
+
+  /// Completes a remembered plan from this message. Returns true
+  /// when the message was consumed by the pending plan.
+  Future<bool> _completePendingPlan(String text, DateTime now) async {
+    final pending = _pending!.toPlanIntent()!;
+    final lower = text.toLowerCase();
+    if (RegExp(r'\b(cancel|rehne do|rehnay do|nahi banana|mat banao)\b')
+        .hasMatch(lower)) {
+      _pending = null;
+      _persistPending();
+      _addMessage(
+        _ChatMessage(
+          isUser: false,
+          text:
+              'Theek hai dost, plan cancel kar diya. Jab dil kare, '
+              'bas bol dein — main hazir hun! 😊',
+        ),
+      );
+      return true;
+    }
+    // A brand-new complete plan replaces the pending one.
+    final fresh = parsePlanIntent(text, now);
+    if (fresh != null &&
+        !planNeedsClarification(fresh) &&
+        (fresh.kind != pending.kind || fresh.name != pending.name)) {
+      _pending = null;
+      _persistPending();
+      return false;
+    }
+    final amounts = extractAllAmounts(lower);
+    var amount = pending.amountMinor;
+    var current = pending.currentMinor;
+    if (amounts.isNotEmpty) {
+      if (amount <= 0) {
+        amount = amounts.first.$1;
+        if (amounts.length > 1 && current == 0) {
+          current = amounts[1].$1.clamp(0, amount);
+        }
+      } else if (current == 0 &&
+          RegExp(r'\b(savings?|bachat|pas|saved|jama)\b').hasMatch(lower)) {
+        current = amounts.first.$1.clamp(0, amount);
+      }
+    }
+    var targetDate = pending.targetDate ?? extractTargetDate(lower, now);
+    final noDate = RegExp(
+      r'\b(bina date|date nahi|koi date nahi|abhi nahi|no date)\b',
+    ).hasMatch(lower);
+    final completed = PlanIntent(
+      kind: pending.kind,
+      name: pending.name,
+      amountMinor: amount,
+      currentMinor: current,
+      targetDate: targetDate,
+      category: pending.category,
+      cadence: pending.cadence,
+      dueDate: pending.dueDate,
+      confidence: 0.9,
+      note: pending.note,
+    );
+    final stillMissing =
+        amount <= 0 ||
+        (completed.kind == PlanIntentKind.goal &&
+            targetDate == null &&
+            !noDate);
+    if (stillMissing) {
+      // Only consume short fragment replies; a full new sentence
+      // with its own intent falls through to normal handling.
+      final looksLikeFragment =
+          amounts.isNotEmpty ||
+          targetDate != null ||
+          text.trim().split(RegExp(r'\s+')).length <= 6;
+      if (!looksLikeFragment) return false;
+      _askPlanClarification(completed, text);
+      return true;
+    }
+    _pending = null;
+    _persistPending();
+    _autoAddPlanActions([completed], '');
+    return true;
+  }
+
+  /// Auto-adds goal/budget/bill plans via the controller with a
+  /// warm confirmation card. Duplicate budget category (and same
+  /// goal/bill) upserts the existing record; Undo restores it.
+  void _autoAddPlanActions(List<PlanIntent> plans, String sourceNote) {
+    final controller = ref.read(appDataProvider.notifier);
+    final currency = ref.read(appDataProvider).settings.currencyCode;
+    final now = DateTime.now();
+    final summary = <String>[];
+    final goalIds = <String>[];
+    final budgetIds = <String>[];
+    final billIds = <String>[];
+    final restores = <Map<String, dynamic>>[];
+    String headline = 'Ho gaya! 🎯';
+
+    for (final plan in plans) {
+      final data = ref.read(appDataProvider);
+      switch (plan.kind) {
+        case PlanIntentKind.goal:
+          final existing = data.goals
+              .where(
+                (g) =>
+                    g.status == GoalStatus.active &&
+                    g.name.toLowerCase() == plan.name.toLowerCase(),
+              )
+              .firstOrNull;
+          final goal = SavingsGoal(
+            id: existing?.id ?? newId(),
+            name: plan.name,
+            targetMinor: plan.amountMinor,
+            currentMinor: plan.currentMinor.clamp(0, plan.amountMinor),
+            targetDate: plan.targetDate,
+          );
+          if (existing != null) {
+            restores.add({'kind': 'goal', ...existing.toJson()});
+          } else {
+            goalIds.add(goal.id);
+          }
+          controller.upsertGoal(goal);
+          final pace = Calc.goalMonthlyPace(goal, now);
+          headline = 'Ho gaya! ${plan.name} goal bana diya 🎯';
+          summary.add(
+            '${plan.name} goal: ${Money.format(plan.amountMinor, currency)} '
+            'target, ${Money.format(goal.currentMinor, currency)} saved'
+            '${plan.targetDate == null ? '' : ' — ${formatDate(plan.targetDate!)} tak'
+                      '${pace == null ? '' : ' har mahine takreeban ${Money.format(pace, currency)} jama karne honge'}'}'
+            '. Aap kar sakte hain! 💪',
+          );
+        case PlanIntentKind.budget:
+          final existing = data.budgets
+              .where((b) => b.category == plan.category)
+              .firstOrNull;
+          final budget = Budget(
+            id: existing?.id ?? newId(),
+            category: plan.category,
+            amountMinor: plan.amountMinor,
+            rollover: existing?.rollover ?? false,
+          );
+          if (existing != null) {
+            restores.add({'kind': 'budget', ...existing.toJson()});
+          } else {
+            budgetIds.add(budget.id);
+          }
+          controller.upsertBudget(budget);
+          headline = existing == null
+              ? 'Ho gaya! Budget set kar diya ✅'
+              : 'Ho gaya! Budget update kar diya ✅';
+          summary.add(
+            '${plan.category ?? 'Overall'} budget: '
+            '${Money.format(plan.amountMinor, currency)} har mahina. '
+            'Main nazar rakhunga, fikar na karein! 😊',
+          );
+        case PlanIntentKind.bill:
+          final today = DateTime(now.year, now.month, now.day);
+          var due = plan.dueDate;
+          if (due == null || due.isBefore(today)) {
+            due = nextDueDate(due?.day ?? 1, now, cadence: plan.cadence);
+          }
+          final existing = data.bills
+              .where(
+                (b) =>
+                    b.name.toLowerCase() == plan.name.toLowerCase() &&
+                    b.cadence == plan.cadence &&
+                    b.state == BillState.confirmed,
+              )
+              .firstOrNull;
+          final bill = Bill(
+            id: existing?.id ?? newId(),
+            name: plan.name,
+            amountMinor: plan.amountMinor,
+            dueDate: due,
+            cadence: plan.cadence,
+          );
+          if (existing != null) {
+            restores.add({'kind': 'bill', ...existing.toJson()});
+          } else {
+            billIds.add(bill.id);
+          }
+          controller.upsertBill(bill);
+          headline = 'Ho gaya! Bill yaad rakh liya 🧾';
+          summary.add(
+            '${plan.name}: ${Money.format(plan.amountMinor, currency)} '
+            '· ${plan.cadence.toLowerCase()} · agli due date '
+            '${formatDate(due)}. Waqt par yaad dila dunga!',
+          );
+      }
+    }
+
+    _addMessage(
+      _ChatMessage(
+        isUser: false,
+        text: '$headline$sourceNote',
+        addedSummary: summary,
+        planGoalIds: goalIds,
+        planBudgetIds: budgetIds,
+        planBillIds: billIds,
+        planRestores: restores,
+      ),
+    );
+  }
+
   void _rememberPending(PartialIntent merged) {
     _pending = merged.isEmpty ? null : merged;
     _persistPending();
@@ -426,19 +751,20 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   String _clarificationFor(PartialIntent merged, String? fromAi) {
     final person = merged.personName;
     if (person != null && merged.amountMinor == null) {
-      return '$person se kitne liye thay? Amount likh dein, '
-          'main yaad rakh raha hun — kuch add nahi kiya abhi.';
+      return '$person se kitne liye thay dost? Amount likh dein, '
+          'main yaad rakh raha hun — kuch add nahi kiya abhi. 😊';
     }
     if (merged.amountMinor != null && person == null) {
-      return 'Amount mil gaya. Ye kis ke saath tha, ya kis cheez '
-          'par kharcha hua? Kuch add nahi kiya abhi.';
+      return 'Amount mil gaya, shukriya! Ye kis ke saath tha, ya kis '
+          'cheez par kharcha hua? Kuch add nahi kiya abhi.';
     }
     final clarification = fromAi?.trim() ?? '';
     return clarification.isNotEmpty
         ? clarification
-        : 'Samajh nahi aaya — amount ke saath likhein, '
-              'e.g. "rashid se hazar manga" ya '
-              '"aaj 2000 ka khana khaya". Kuch add nahi kiya.';
+        : 'Samajh nahi aaya dost — amount ke saath likh dein, '
+              'e.g. "rashid se hazar manga", "aaj 2000 ka khana '
+              'khaya" ya "macbook ke liye plan bnao". Kuch add '
+              'nahi kiya, fikar na karein.';
   }
 
   /// Local parse that completes remembered fragments: tries the
@@ -449,6 +775,12 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     PartialIntent merged,
     DateTime now,
   ) {
+    // Plan cues route to plan handling before any transaction
+    // parse, so a goal/budget/bill can never become an expense.
+    final plan = parsePlanIntent(text, now);
+    if (plan != null) {
+      return AiParseResult(transactions: const [], planActions: [plan]);
+    }
     final alone = _localParse(text, now);
     if (alone.transactions.isNotEmpty) return alone;
     if (merged.rawText != text) {
@@ -472,6 +804,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
             confidence: 0.85,
             khataAction: merged.khataAction,
             personName: merged.personName,
+            dueAt: merged.dueAt,
           ),
         ],
       );
@@ -502,6 +835,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           confidence: 0.8,
           khataAction: parsed.khataAction,
           personName: parsed.personName,
+          dueAt: parsed.dueAt,
         ),
       ],
     );
@@ -536,6 +870,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           ),
           note: parsed.note,
           source: 'ai_quick_add',
+          dueAt: parsed.dueAt,
         );
         entryIds.add(entry.id);
         if (entry.transactionId != null) txIds.add(entry.transactionId!);
@@ -548,7 +883,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           '${kind.label.split(' (').first}: '
           '${Money.format(parsed.amountMinor, currency)} · '
           '${parsed.personName} · ab '
-          '${khataBalanceLabel(newBalance, currency)}',
+          '${khataBalanceLabel(newBalance, currency)}'
+          '${parsed.dueAt == null ? '' : ' · due ${formatDate(parsed.dueAt!)} — waqt par yaad dila dunga!'}',
         );
       } else {
         final accountId = _matchAccountId(parsed.accountName, data);
@@ -590,7 +926,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     _addMessage(
       _ChatMessage(
         isUser: false,
-        text: 'Add kar diya ✅$sourceNote',
+        text: 'Ho gaya dost! Add kar diya ✅$sourceNote',
         addedSummary: summary,
         transactionIds: txIds,
         khataEntryIds: entryIds,
@@ -653,6 +989,26 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
 
   void _undo(_ChatMessage message) {
     final controller = ref.read(appDataProvider.notifier);
+    for (final id in message.planGoalIds) {
+      controller.deleteGoal(id);
+    }
+    for (final id in message.planBudgetIds) {
+      controller.deleteBudget(id);
+    }
+    for (final id in message.planBillIds) {
+      controller.deleteBill(id);
+    }
+    // Records replaced by an upsert come back as they were.
+    for (final restore in message.planRestores) {
+      switch (restore['kind']) {
+        case 'goal':
+          controller.upsertGoal(SavingsGoal.fromJson(restore));
+        case 'budget':
+          controller.upsertBudget(Budget.fromJson(restore));
+        case 'bill':
+          controller.upsertBill(Bill.fromJson(restore));
+      }
+    }
     for (final entryId in message.khataEntryIds) {
       controller.deleteKhataEntry(entryId);
     }
@@ -673,7 +1029,23 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   }
 
   void _edit(_ChatMessage message) {
-    if (message.khataPersonId != null) {
+    if (message.planGoalIds.isNotEmpty ||
+        message.planBudgetIds.isNotEmpty ||
+        message.planBillIds.isNotEmpty ||
+        message.planRestores.isNotEmpty) {
+      // Goals/budgets/bills are edited in the Plan tab; pop back
+      // there with a note instead of a second editor in chat.
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.of(context).pop();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Plan tab mein ja kar goal/budget/bill edit '
+            'kar lein, dost!',
+          ),
+        ),
+      );
+    } else if (message.khataPersonId != null) {
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => KhataPersonScreen(personId: message.khataPersonId!),
@@ -746,12 +1118,13 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 ? const Center(child: CircularProgressIndicator())
                 : _messages.isEmpty
                 ? _EmptyChat(
-                      onExample: (example) {
-                        _inputController.text = example;
-                        _inputController.selection =
-                            TextSelection.collapsed(offset: example.length);
-                      },
-                    )
+                    onExample: (example) {
+                      _inputController.text = example;
+                      _inputController.selection = TextSelection.collapsed(
+                        offset: example.length,
+                      );
+                    },
+                  )
                 : ListView.builder(
                     controller: _scrollController,
                     padding: const EdgeInsets.all(AppSpacing.lg),
@@ -896,7 +1269,7 @@ class _EmptyChat extends StatelessWidget {
               children: [
                 for (final example in const [
                   'Ahmed se 5000 udhar liye hain aaj',
-                  'aaj 2000 ka khana khaya',
+                  'MacBook ke liye plan bnao',
                 ])
                   ActionChip(
                     label: Text(example),

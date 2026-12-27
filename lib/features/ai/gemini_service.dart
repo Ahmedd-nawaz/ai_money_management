@@ -9,6 +9,7 @@ import '../../app/config/app_config.dart';
 import '../../core/calculations.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
+import '../insights/ai_assistant_service.dart';
 
 /// Real Gemini AI (Phase 8, testing build).
 ///
@@ -82,6 +83,7 @@ class AiParsedTransaction {
     this.confidence = 0.5,
     this.khataAction,
     this.personName,
+    this.dueAt,
   });
 
   final TxType type;
@@ -101,12 +103,25 @@ class AiParsedTransaction {
   /// given|received (see resolveKhataKind), with [personName].
   final String? khataAction;
   final String? personName;
+
+  /// Khata repayment due date (Phase 12): "30 Dec ko Ahmed k
+  /// 1000 dene hain" -> entry today, dueAt 30 Dec.
+  final DateTime? dueAt;
 }
 
 class AiParseResult {
-  const AiParseResult({required this.transactions, this.clarification});
+  const AiParseResult({
+    required this.transactions,
+    this.clarification,
+    this.planActions = const [],
+  });
 
   final List<AiParsedTransaction> transactions;
+
+  /// Phase 12 plan intents (goal/budget/bill). A plan is NEVER an
+  /// expense: "MacBook leni hai 10000 ki, savings 1000, target
+  /// 31 Dec 2027" lands here, not in [transactions].
+  final List<PlanIntent> planActions;
 
   /// Set when something essential (amount, destination account…)
   /// was missing or ambiguous.
@@ -228,7 +243,7 @@ class GeminiAiService implements AiService {
         'responseSchema': _parseSchema,
       },
     );
-    return decodeParseResult(text, data: data, now: now);
+    return decodeParseResult(text, data: data, now: now, input: input);
   }
 
   Future<String> _generate({
@@ -332,9 +347,35 @@ class GeminiAiService implements AiService {
               ],
             },
             'personName': {'type': 'STRING'},
+            'dueDate': {'type': 'STRING'},
             'confidence': {'type': 'NUMBER'},
           },
           'required': ['type', 'amount', 'name', 'category', 'confidence'],
+        },
+      },
+      'planActions': {
+        'type': 'ARRAY',
+        'items': {
+          'type': 'OBJECT',
+          'properties': {
+            'kind': {
+              'type': 'STRING',
+              'enum': ['goal', 'budget', 'bill'],
+            },
+            'name': {'type': 'STRING'},
+            'amount': {'type': 'NUMBER'},
+            'currentAmount': {'type': 'NUMBER'},
+            'targetDate': {'type': 'STRING'},
+            'category': {'type': 'STRING'},
+            'cadence': {
+              'type': 'STRING',
+              'enum': ['Weekly', 'Monthly', 'Quarterly', 'Yearly', 'Once'],
+            },
+            'dueDate': {'type': 'STRING'},
+            'note': {'type': 'STRING'},
+            'confidence': {'type': 'NUMBER'},
+          },
+          'required': ['kind', 'name', 'amount', 'confidence'],
         },
       },
       'clarification': {'type': 'STRING'},
@@ -357,7 +398,9 @@ List<(bool, String)> _recentHistory(List<(bool, String)> history) {
 
 String _chatSystemPrompt(String currency) =>
     '''
-You are the assistant inside a personal money-management app. You are NOT a financial adviser; you only help the user understand their own recorded data.
+You are the warm, friendly assistant inside a personal money-management app — like a helpful dost (friend) who genuinely cares. You are NOT a financial adviser; you only help the user understand their own recorded data.
+- Personality: warm, encouraging, lovely Roman Urdu when the user writes Roman Urdu (mix in English words naturally, the way Pakistanis chat). Short replies, a little encouragement ("bohat khoob", "aap kar sakte hain"), and at most one tasteful emoji when it fits. Never cold, never robotic, never shaming.
+- A greeting ("salam", "hello") gets a friendly greeting back, then offer help. Never treat it as an error.
 
 Rules:
 - Answer ONLY from the USER DATA JSON provided. It is computed from the user's own records. Never invent transactions, balances, or figures. If the data does not contain the answer, say so plainly and say what is missing.
@@ -410,13 +453,24 @@ Rules:
   * Person name is the name before se/ko/ne. Never treat aaj/kal/mene/bank/cash as a person.
   * For non-udhar transactions set khataAction "none" and omit personName.
 - confidence: 0..1, honest. Below 0.6 when category or type is a guess.
+- INTENT ROUTING (critical): decide first whether the message is a PLAN (goal/budget/bill), a TRANSACTION, a KHATA entry, or a QUESTION. A plan is NEVER an expense — no money has been spent yet.
+  * GOAL -> planActions kind "goal": cues "plan bnao/banao", "lena hai/leni hai/lena chahta hun", "chahiye", "bachat", "saving/savings", "jama karne hain", "goal", "target". amount = target price, currentAmount = already saved ("meri savings 1000 hain", "bachat 1000 hai", "pas 1000 hain"), targetDate = "31 dec 2027" -> 2027-12-31, "dec 2027" -> 2027-12-31, "agle saal" -> end of next year. name = the item ("MacBook"). Example: "plan bnao k mujhe aik macbook leni hai jo 10000 ki hai aur meri savings 1000 hain aur target date hai 31 dec 2027" -> ONE goal planAction {name MacBook, amount 10000, currentAmount 1000, targetDate 2027-12-31, confidence 0.95} and ZERO transactions. "Ek plan bnao mein aik macbook lena chahta hun" -> goal MacBook with amount missing: return empty planActions and a warm clarification asking the price and target date.
+  * BUDGET -> planActions kind "budget": "khana ka budget 20000 monthly" -> {name "Food & Dining", amount 20000, category "Food & Dining", cadence Monthly}; "mahine ka budget 50000" -> overall budget, omit category. Never an expense.
+  * BILL -> planActions kind "bill": recurring/future bills: "bijli ka bill har mahine 5 tareekh ko 8000" -> {name "Bijli bill", amount 8000, cadence Monthly, dueDate = next 5th}; "rent/kiraya 25000 har month" -> {name "Rent (kiraya)", amount 25000, cadence Monthly}. Cadence: har hafte=Weekly, har mahine=Monthly, har 3 mahine=Quarterly, har saal=Yearly. But a bill already PAID ("bijli ka bill 4500 bhara") is an expense transaction, not a bill plan.
+  * KHATA DUE DATE: "30 dec ko ahmed k 1000 dene hain" and "ahmed se liye thay, 30 dec ko wapas karne hain" -> borrowed transaction, personName Ahmed, category Udhar, type income, dueDate = that 30 Dec (next occurrence). The money was already taken; the date is when it must be repaid. "ahmed se 1000 lene hain 30 dec ko" -> lent with dueDate.
+  * QUESTION ("kitna kharcha hua?") -> no transactions/planActions, clarification briefly saying it will be answered from records. Greeting ("salam", "hello") -> no entries, clarification is a warm greeting offering help.
+- Clarifications are warm, friendly Roman Urdu like a helpful dost, short, one question at a time, e.g. "Bohat khoob plan hai! MacBook kitne ki leni hai aur kab tak ka target rakhein?" Never scold, never sound like an error message.
 
 Examples:
 "aaj mene 2000 ka khana kha liye doston ne treat mang li thi" -> expense 2000, Food & Dining, name "Food with friends", note "Doston ne treat mang li thi", date $today, confidence 0.9.
 "tankhwa 80000 mil gayi" -> income 80000, Salary.
 "kal petrol 3 hazar ka dalwaya" -> expense 3000, Transport, yesterday.
 "bijli ka bill 4500 bhara easypaisa se" -> expense 4500, Bills & Utilities, accountName matching easypaisa if present.
-"rashid se hazar manga" -> borrowed 1000, personName Rashid, category Udhar, type income, confidence 0.9.''';
+"rashid se hazar manga" -> borrowed 1000, personName Rashid, category Udhar, type income, confidence 0.9.
+"plan bnao k mujhe aik macbook leni hai jo 10000 ki hai aur meri savings 1000 hain aur target date hai 31 dec 2027" -> planActions [goal MacBook amount 10000 currentAmount 1000 targetDate 2027-12-31 confidence 0.95], transactions [].
+"khana ka budget 20000 monthly" -> planActions [budget Food & Dining 20000 Monthly], transactions [].
+"bijli ka bill har mahine 5 tareekh ko 8000" -> planActions [bill Bijli bill 8000 Monthly dueDate next 5th], transactions [].
+"30 dec ko ahmed k 1000 dene hain" -> borrowed 1000 Ahmed Udhar dueDate 30 Dec next occurrence.''';
 }
 
 /// Compact, capped context computed locally from the user's own
@@ -662,6 +716,7 @@ AiParseResult decodeParseResult(
   String text, {
   required AppData data,
   required DateTime now,
+  String? input,
 }) {
   final Object? decoded;
   try {
@@ -682,7 +737,7 @@ AiParseResult decodeParseResult(
   }
   final rawList = decoded['transactions'];
   final clarification = decoded['clarification']?.toString().trim();
-  final result = <AiParsedTransaction>[];
+  var result = <AiParsedTransaction>[];
   var dropped = 0;
   if (rawList is List) {
     for (final raw in rawList.take(10)) {
@@ -694,18 +749,165 @@ AiParseResult decodeParseResult(
       }
     }
   }
+  var plans = <PlanIntent>[];
+  final rawPlans = decoded['planActions'];
+  if (rawPlans is List) {
+    for (final raw in rawPlans.take(5)) {
+      final parsed = _validatePlan(raw, now);
+      if (parsed == null) {
+        dropped++;
+      } else {
+        plans.add(parsed);
+      }
+    }
+  }
+
+  // Ahmed-bug guard: if the on-device parser confidently sees a
+  // plan in the user's own words but Gemini returned an expense
+  // (or nothing) for it, the plan wins — a MacBook goal must
+  // never become money spent. The matching expense is dropped.
+  if (input != null && plans.isEmpty) {
+    final localPlan = parsePlanIntent(input, now);
+    if (localPlan != null &&
+        localPlan.amountMinor > 0 &&
+        localPlan.confidence >= 0.8) {
+      plans = [localPlan];
+      result = result
+          .where(
+            (t) =>
+                !(t.type == TxType.expense &&
+                    t.amountMinor == localPlan.amountMinor),
+          )
+          .toList();
+    }
+  }
+  // Khata due-date guard: fill a missing dueAt from the user's
+  // words ("30 dec ko ahmed k 1000 dene hain").
+  if (input != null) {
+    final local = parseQuickAdd(input, now: now);
+    if (local?.dueAt != null) {
+      result = [
+        for (final t in result)
+          if (t.khataAction != null && t.dueAt == null)
+            AiParsedTransaction(
+              type: t.type,
+              amountMinor: t.amountMinor,
+              name: t.name,
+              category: t.category,
+              date: t.date,
+              note: t.note,
+              accountName: t.accountName,
+              toAccountName: t.toAccountName,
+              confidence: t.confidence,
+              khataAction: t.khataAction,
+              personName: t.personName,
+              dueAt: local!.dueAt,
+            )
+          else
+            t,
+      ];
+    }
+  }
+
+  final hasAnything = result.isNotEmpty || plans.isNotEmpty;
   return AiParseResult(
     transactions: result,
+    planActions: plans,
     clarification: [
-      if (clarification != null && clarification.isNotEmpty) clarification,
+      if (!hasAnything && clarification != null && clarification.isNotEmpty)
+        clarification,
       if (dropped > 0)
         '$dropped entr${dropped == 1 ? 'y was' : 'ies were'} unclear '
             'and left out — add ${dropped == 1 ? 'it' : 'them'} manually '
             'if needed.',
-      if (result.isEmpty && (clarification == null || clarification.isEmpty))
-        'I could not find a clear amount and transaction in that. '
-            'Try e.g. "aaj 2000 ka khana khaya" or add it manually.',
+      if (!hasAnything && (clarification == null || clarification.isEmpty))
+        'Samajh nahi aaya dost — amount ke saath likh dein, '
+            'e.g. "aaj 2000 ka khana khaya" ya "macbook ke liye '
+            'plan bnao". Kuch add nahi kiya.',
     ].join(' '),
+  );
+}
+
+/// Strict validation of one plan action: known kind, positive
+/// amount, sane dates, whitelisted cadence/category. Bad entries
+/// are dropped, never saved.
+PlanIntent? _validatePlan(Object? raw, DateTime now) {
+  if (raw is! Map) return null;
+  final kind = PlanIntentKind.values
+      .where((k) => k.name == raw['kind']?.toString().toLowerCase())
+      .firstOrNull;
+  if (kind == null) return null;
+  final amount = raw['amount'];
+  if (amount is! num || amount <= 0 || amount > 1000000000) return null;
+  final amountMinor = (amount * 100).round();
+  var name = raw['name']?.toString().trim() ?? '';
+  final rawCategory = raw['category']?.toString().trim();
+  final category = (rawCategory != null && kCategories.contains(rawCategory))
+      ? rawCategory
+      : null;
+  if (name.isEmpty) {
+    if (kind == PlanIntentKind.budget) {
+      name = category ?? 'Overall';
+    } else {
+      return null;
+    }
+  }
+  if (name.length > 80) name = name.substring(0, 80);
+  final currentRaw = raw['currentAmount'];
+  var currentMinor = currentRaw is num && currentRaw > 0
+      ? (currentRaw * 100).round()
+      : 0;
+  if (currentMinor > amountMinor) currentMinor = amountMinor;
+  DateTime? parseDate(Object? v) {
+    final d = DateTime.tryParse(v?.toString() ?? '');
+    return d == null ? null : DateTime(d.year, d.month, d.day);
+  }
+
+  var targetDate = parseDate(raw['targetDate']);
+  final today = DateTime(now.year, now.month, now.day);
+  if (targetDate != null &&
+      (targetDate.isBefore(today) ||
+          targetDate.isAfter(today.add(const Duration(days: 365 * 30))))) {
+    targetDate = null;
+  }
+  const cadences = ['Weekly', 'Monthly', 'Quarterly', 'Yearly', 'Once'];
+  final rawCadence = raw['cadence']?.toString().trim();
+  final cadence = cadences.firstWhere(
+    (c) => c.toLowerCase() == rawCadence?.toLowerCase(),
+    orElse: () => 'Monthly',
+  );
+  var dueDate = parseDate(raw['dueDate']);
+  if (kind == PlanIntentKind.bill) {
+    // Roll a past due date forward to its next occurrence.
+    dueDate ??= nextDueDate(1, now, cadence: cadence);
+    var guard = 0;
+    while (dueDate!.isBefore(today) && guard++ < 60) {
+      dueDate = switch (cadence) {
+        'Weekly' => dueDate.add(const Duration(days: 7)),
+        'Quarterly' => DateTime(dueDate.year, dueDate.month + 3, dueDate.day),
+        'Yearly' => DateTime(dueDate.year + 1, dueDate.month, dueDate.day),
+        'Once' => today,
+        _ => DateTime(dueDate.year, dueDate.month + 1, dueDate.day),
+      };
+    }
+  }
+  final confidenceRaw = raw['confidence'];
+  return PlanIntent(
+    kind: kind,
+    name: name,
+    amountMinor: amountMinor,
+    currentMinor: kind == PlanIntentKind.goal ? currentMinor : 0,
+    targetDate: kind == PlanIntentKind.goal ? targetDate : null,
+    category: kind == PlanIntentKind.budget
+        ? category
+        : (category ??
+              (kind == PlanIntentKind.bill ? 'Bills & Utilities' : null)),
+    cadence: cadence,
+    dueDate: kind == PlanIntentKind.bill ? dueDate : null,
+    confidence: confidenceRaw is num
+        ? confidenceRaw.toDouble().clamp(0.0, 1.0)
+        : 0.8,
+    note: raw['note']?.toString().trim() ?? '',
   );
 }
 
@@ -751,6 +953,19 @@ AiParsedTransaction? _validateParsed(Object? raw, DateTime now) {
     return (s == null || s.isEmpty) ? null : s;
   }
 
+  final dueRaw = DateTime.tryParse(raw['dueDate']?.toString() ?? '');
+  final dueAt =
+      (dueRaw != null &&
+          !dueRaw.isBefore(
+            DateTime(
+              now.year,
+              now.month,
+              now.day,
+            ).subtract(const Duration(days: 1)),
+          ) &&
+          dueRaw.isBefore(now.add(const Duration(days: 365 * 5))))
+      ? DateTime(dueRaw.year, dueRaw.month, dueRaw.day)
+      : null;
   return AiParsedTransaction(
     type: type,
     amountMinor: (amount * 100).round(),
@@ -765,6 +980,7 @@ AiParsedTransaction? _validateParsed(Object? raw, DateTime now) {
         ? null
         : khataAction,
     personName: (personName == null || personName.isEmpty) ? null : personName,
+    dueAt: khataAction == null ? null : dueAt,
   );
 }
 

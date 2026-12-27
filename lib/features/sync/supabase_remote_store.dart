@@ -13,9 +13,53 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'sync_engine.dart';
 
+/// Phase 12 columns (migration 12): accounts.preset,
+/// khata_entries.due_at, user_preferences.notify_khata. Until the
+/// migration is applied, upserts carrying these keys fail with a
+/// missing-column error; the store retries once without them so
+/// core sync never breaks. The values stay on the device and sync
+/// on the next edit after the migration lands.
+const Set<String> phase12Columns = {'preset', 'due_at', 'notify_khata'};
+
+/// Copies of [rows] with every Phase 12 key removed.
+List<Row> stripPhase12Columns(List<Row> rows) => [
+  for (final row in rows)
+    Map<String, dynamic>.of(row)
+      ..removeWhere((key, _) => phase12Columns.contains(key)),
+];
+
+/// True for PostgREST/Postgres "column does not exist" failures:
+/// 42703 (undefined_column) or PGRST204 (column not in schema cache).
+bool isMissingColumnError(Object error) =>
+    error is PostgrestException &&
+    (error.code == '42703' || error.code == 'PGRST204');
+
 class SupabaseRemoteStore implements RemoteStore {
   SupabaseRemoteStore(this._client);
   final SupabaseClient _client;
+
+  /// Upserts [rows] into [table]; on a missing-column error retries
+  /// once with Phase 12 keys stripped (see [phase12Columns]). Any
+  /// other failure — or a failed retry — goes through [_guard]'s
+  /// normal error mapping.
+  Future<void> _upsertWithPhase12Fallback(
+    String operation,
+    String table,
+    List<Row> rows,
+  ) => _guard(operation, () async {
+    try {
+      await _client.from(table).upsert(rows);
+    } catch (e) {
+      if (!isMissingColumnError(e)) rethrow;
+      if (kDebugMode) {
+        debugPrint(
+          '[sync] $operation: Phase 12 column missing, retrying '
+          'without preset/due_at/notify_khata (apply migration 12)',
+        );
+      }
+      await _client.from(table).upsert(stripPhase12Columns(rows));
+    }
+  });
 
   Future<T> _guard<T>(String operation, Future<T> Function() run) async {
     try {
@@ -77,10 +121,8 @@ class SupabaseRemoteStore implements RemoteStore {
       _guard('fetchAccounts', () => _fetchAll('accounts', userId: userId));
 
   @override
-  Future<void> upsertAccounts(List<Row> rows) => _guard(
-    'upsertAccounts',
-    () async => _client.from('accounts').upsert(rows),
-  );
+  Future<void> upsertAccounts(List<Row> rows) =>
+      _upsertWithPhase12Fallback('upsertAccounts', 'accounts', rows);
 
   @override
   Future<List<Row>> fetchTransactions(String userId) => _guard(
@@ -164,10 +206,8 @@ class SupabaseRemoteStore implements RemoteStore {
   );
 
   @override
-  Future<void> upsertKhataEntries(List<Row> rows) => _guard(
-    'upsertKhataEntries',
-    () async => _client.from('khata_entries').upsert(rows),
-  );
+  Future<void> upsertKhataEntries(List<Row> rows) =>
+      _upsertWithPhase12Fallback('upsertKhataEntries', 'khata_entries', rows);
 
   @override
   Future<Row?> fetchPreferences(String userId) => _guard(
@@ -180,9 +220,10 @@ class SupabaseRemoteStore implements RemoteStore {
   );
 
   @override
-  Future<void> upsertPreferences(Row row) => _guard(
+  Future<void> upsertPreferences(Row row) => _upsertWithPhase12Fallback(
     'upsertPreferences',
-    () async => _client.from('user_preferences').upsert(row),
+    'user_preferences',
+    [row],
   );
 
   @override
@@ -244,7 +285,7 @@ SyncException mapSyncError(Object error) {
       return SyncException(
         SyncErrorKind.schema,
         'A sync column is missing in the database. Apply '
-        'migrations 09+10 in the Supabase SQL Editor — see '
+        'migrations 09+10+12 in the Supabase SQL Editor — see '
         'docs/PHASE_9_SETUP.md. Your data is safe on this device.',
         code: code,
       );

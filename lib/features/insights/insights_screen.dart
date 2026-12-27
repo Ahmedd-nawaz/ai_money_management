@@ -99,60 +99,10 @@ class _ReportsSection extends ConsumerWidget {
                   title: 'No spending this month',
                   message: 'Category shares appear once expenses are recorded.',
                 )
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    DonutChart(
-                      slices: donutSlices,
-                      centerLabel: Money.format(categoryTotal, currency),
-                    ),
-                    const SizedBox(width: AppSpacing.lg),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          for (var i = 0; i < donutSlices.length; i++)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 3),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 10,
-                                    height: 10,
-                                    decoration: BoxDecoration(
-                                      color: DonutChart.colorForCategory(
-                                        context,
-                                        donutSlices[i].$1,
-                                      ),
-                                      borderRadius: BorderRadius.circular(3),
-                                    ),
-                                  ),
-                                  const SizedBox(width: AppSpacing.sm),
-                                  Expanded(
-                                    child: Text(
-                                      donutSlices[i].$1,
-                                      style: context.text.bodyMedium,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  MoneyText(
-                                    donutSlices[i].$2,
-                                    currencyCode: currency,
-                                    style: context.text.bodyMedium,
-                                  ),
-                                  const SizedBox(width: AppSpacing.xs),
-                                  Text(
-                                    categoryTotal == 0
-                                        ? ''
-                                        : '${(donutSlices[i].$2 / categoryTotal * 100).round()}%',
-                                    style: context.text.bodySmall,
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
+              : _CategoryBreakdown(
+                  slices: donutSlices,
+                  totalMinor: categoryTotal,
+                  currency: currency,
                 ),
         ),
         const SizedBox(height: AppSpacing.xl),
@@ -265,6 +215,117 @@ class _ReportsSection extends ConsumerWidget {
                 ),
         ),
       ],
+    );
+  }
+}
+
+/// Category donut + legend (Phase 12 legend fix).
+///
+/// The old side-by-side row squeezed the legend into the space left
+/// beside a 150dp donut, so names like "Bills & Utilities" were
+/// ellipsized into fragments on a 360dp phone. Now the donut sits
+/// on top (centered) at phone widths and on the left only when the
+/// card is wide, and every legend row is full-width: color dot +
+/// FULL category name (wraps to a second line, never ellipsis) +
+/// amount + percent.
+class _CategoryBreakdown extends StatelessWidget {
+  const _CategoryBreakdown({
+    required this.slices,
+    required this.totalMinor,
+    required this.currency,
+  });
+
+  final List<(String, int)> slices;
+  final int totalMinor;
+  final String currency;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final legend = Column(
+          children: [
+            for (final slice in slices)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: DonutChart.colorForCategory(context, slice.$1),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        slice.$1,
+                        style: context.text.bodyMedium,
+                        // Full name always: wrap, never truncate.
+                        softWrap: true,
+                        overflow: TextOverflow.visible,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    MoneyText(
+                      slice.$2,
+                      currencyCode: currency,
+                      style: context.text.bodyMedium,
+                    ),
+                    SizedBox(
+                      width: 44,
+                      child: Text(
+                        totalMinor == 0
+                            ? ''
+                            : '${(slice.$2 / totalMinor * 100).round()}%',
+                        textAlign: TextAlign.end,
+                        style: context.text.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        );
+
+        if (constraints.maxWidth >= 560) {
+          // Wide card: donut left, legend takes the rest.
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              DonutChart(
+                slices: slices,
+                size: 170,
+                centerLabel: Money.format(totalMinor, currency),
+              ),
+              const SizedBox(width: AppSpacing.xl),
+              Expanded(child: legend),
+            ],
+          );
+        }
+        // Phone width: donut on top, legend rows full-width below.
+        final donutSize = constraints.maxWidth.clamp(140.0, 190.0);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: DonutChart(
+                slices: slices,
+                size: donutSize,
+                centerLabel: Money.format(totalMinor, currency),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            legend,
+          ],
+        );
+      },
     );
   }
 }

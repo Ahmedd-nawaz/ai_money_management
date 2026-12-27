@@ -236,7 +236,12 @@ class AppDataController extends Notifier<AppData> {
   }
 
   void updateAccount(Account account) {
-    final stamped = account.copyWith(updatedAt: DateTime.now());
+    // Cash is always ON (Ahmed, Phase 12): it can be renamed/
+    // rebalanced but never excluded from the overview.
+    final guarded = _isCashAccount(account)
+        ? account.copyWith(includedInOverview: true)
+        : account;
+    final stamped = guarded.copyWith(updatedAt: DateTime.now());
     _update(
       state.copyWith(
         accounts: [
@@ -248,7 +253,12 @@ class AppDataController extends Notifier<AppData> {
     _emit(CoreChange(accountIds: {stamped.id}));
   }
 
+  static bool _isCashAccount(Account a) =>
+      a.preset == 'cash' || (a.type == AccountType.cash && a.name == 'Cash');
+
   void deleteAccount(String id) {
+    // Cash can never be deleted/archived (always ON).
+    if (state.accounts.any((a) => a.id == id && _isCashAccount(a))) return;
     final deleted = state.accounts.where((a) => a.id == id).toList();
     _update(
       state.copyWith(
@@ -430,6 +440,7 @@ class AppDataController extends Notifier<AppData> {
     String note = '',
     String? accountId,
     String source = 'manual',
+    DateTime? dueAt,
   }) {
     final existing = khataPersonByName(personName);
     final person =
@@ -450,6 +461,7 @@ class AppDataController extends Notifier<AppData> {
           accountId ??
           (state.accounts.isEmpty ? null : state.accounts.first.id),
       updatedAt: DateTime.now(),
+      dueAt: dueAt,
     );
     final transaction = _khataTransaction(entry, person.name, source: source);
     final stored = entry.copyWith(transactionId: transaction.id);

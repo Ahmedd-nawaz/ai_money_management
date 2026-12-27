@@ -6,10 +6,14 @@ plugins {
 
 android {
     namespace = "com.ahmed.ai_money_management"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications 23.x AAR metadata requires 37
+    // (Flutter 3.50.4 default is 36). Phase 12.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // Required by flutter_local_notifications (Phase 12).
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -46,4 +50,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

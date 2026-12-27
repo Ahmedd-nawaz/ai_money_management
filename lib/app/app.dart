@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,6 +12,8 @@ import '../features/auth/auth_providers.dart';
 import '../features/auth/auth_screens.dart';
 import '../features/home/home_screen.dart';
 import '../features/insights/insights_screen.dart';
+import '../features/notifications/notification_service.dart';
+import '../features/notifications/reminder_plan.dart';
 import '../features/plan/plan_screen.dart';
 import '../features/profile/profile_screen.dart';
 import '../features/sync/sync_coordinator.dart';
@@ -63,8 +67,70 @@ class _Root extends ConsumerStatefulWidget {
 class _RootState extends ConsumerState<_Root> {
   bool _enteredApp = false;
 
+  // Phase 12 local notifications: rebuild the reminder plan on app
+  // start and (debounced) after every data change, then hand it to
+  // the notification service, which replaces pending reminders.
+  // Permission is asked once when the first reminder exists, and
+  // again if the user turns a notification toggle on; denial is
+  // graceful (the OS just does not display). All service calls are
+  // fire-and-forget and never throw into the UI.
+  Timer? _notificationTimer;
+  Future<void> _notificationChain = Future.value();
+  AppSettings? _previousSettings;
+  bool _permissionAskedThisSession = false;
+
+  static const String _permissionAskedKey = 'notifications_permission_asked_v1';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _rescheduleNotifications();
+    });
+  }
+
+  @override
+  void dispose() {
+    _notificationTimer?.cancel();
+    super.dispose();
+  }
+
+  void _onDataChanged(AppData? previous, AppData next) {
+    final prev = previous?.settings ?? _previousSettings;
+    _previousSettings = next.settings;
+    final turnedOn =
+        prev != null &&
+        ((!prev.notifyBills && next.settings.notifyBills) ||
+            (!prev.notifyBudgets && next.settings.notifyBudgets) ||
+            (!prev.notifyGoals && next.settings.notifyGoals) ||
+            (!prev.notifyKhata && next.settings.notifyKhata));
+    _notificationTimer?.cancel();
+    _notificationTimer = Timer(const Duration(milliseconds: 800), () {
+      if (mounted) _rescheduleNotifications(askPermission: turnedOn);
+    });
+  }
+
+  void _rescheduleNotifications({bool askPermission = false}) {
+    final data = ref.read(appDataProvider);
+    final plan = buildReminderPlan(data, DateTime.now());
+    final service = ref.read(notificationServiceProvider);
+    final prefs = ref.read(sharedPreferencesProvider);
+    final askedBefore =
+        _permissionAskedThisSession ||
+        (prefs?.getBool(_permissionAskedKey) ?? false);
+    _notificationChain = _notificationChain.then((_) async {
+      if (!plan.isEmpty && (askPermission || !askedBefore)) {
+        _permissionAskedThisSession = true;
+        await prefs?.setBool(_permissionAskedKey, true);
+        await service.requestPermission();
+      }
+      await service.applyPlan(plan);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(appDataProvider, _onDataChanged);
     // Phase 6A: starts owner-cache switching + sync on sign-in/out.
     ref.watch(syncCoordinatorProvider);
     // Phase 4 age gate: a Google account with no date of birth on
