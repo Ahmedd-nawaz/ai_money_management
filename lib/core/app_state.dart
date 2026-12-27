@@ -577,17 +577,21 @@ class AppDataController extends Notifier<AppData> {
     );
   }
 
-  /// Deletes all local financial data and returns to first-run state,
-  /// keeping appearance/currency preferences.
+  /// Deletes all GUEST local financial data and returns to
+  /// first-run state, keeping appearance/currency preferences.
+  /// Guest data has no cloud copy, so this is permanent.
+  ///
+  /// Signed-in users must NOT use this path for "delete data on
+  /// this device": Phase 10 originally emitted deletions here,
+  /// which sync pushed to the cloud as soft deletes — so the data
+  /// never came back on Sync now / re-login (Ahmed, 2026-12-27).
+  /// Signed-in local wipe goes through
+  /// SyncCoordinator.wipeLocalDataAndRedownload, which clears the
+  /// cache + sync queue WITHOUT tombstoning anything, then pulls
+  /// the cloud copy back. As a safety net this method also refuses
+  /// to emit deletions while an owner is signed in.
   void deleteAllData() {
     final fresh = AppData.initial();
-    final deletedAccounts = state.accounts;
-    final deletedTransactions = state.transactions;
-    final deletedBudgets = state.budgets;
-    final deletedGoals = state.goals;
-    final deletedBills = state.bills;
-    final deletedKhataPeople = state.khataPeople;
-    final deletedKhataEntries = state.khataEntries;
     _update(
       fresh.copyWith(
         settings: state.settings.copyWith(
@@ -597,20 +601,20 @@ class AppDataController extends Notifier<AppData> {
         ),
       ),
     );
-    // Signed in, the wipe must propagate (soft deletes) or the next
-    // pull would resurrect everything.
-    _emit(
-      CoreChange(
-        accountIds: fresh.accounts.map((a) => a.id).toSet(),
-        deletedAccounts: deletedAccounts,
-        deletedTransactions: deletedTransactions,
-        deletedBudgets: deletedBudgets,
-        deletedGoals: deletedGoals,
-        deletedBills: deletedBills,
-        deletedKhataPeople: deletedKhataPeople,
-        deletedKhataEntries: deletedKhataEntries,
-        preferencesChanged: true,
-      ),
-    );
+    if (_ownerId == null) {
+      _emit(const CoreChange(preferencesChanged: true));
+    }
+  }
+
+  /// Signed-in "delete data on this device": clears ONLY the local
+  /// cache document. Emits nothing, so no tombstone can reach the
+  /// cloud; the coordinator resets the sync queue and re-downloads.
+  /// Settings are kept locally until the pull overwrites them with
+  /// the cloud preferences.
+  void wipeLocalCacheOnly() {
+    final fresh = AppData.initial();
+    state = fresh.copyWith(settings: state.settings.copyWith(onboarded: true));
+    _pendingSave = state;
+    _flushSave();
   }
 }

@@ -1,6 +1,13 @@
 # AI Money Management
 
 A premium, calm, local-first AI money management app built with Flutter.
+Phase 10 fixes (docs/PHASE_10_FIXES.md): local wipe no longer
+soft-deletes cloud data (re-downloads instead; restore SQL for
+already-affected rows), branded splash/loading instead of a
+black screen, change password verifies the old password first,
+Google-only accounts hide Change email/password, and account
+deletion needs migration 11 grants + function redeploy.
+
 Phase 10: account & data controls — Export my data (full JSON
 backup or transactions CSV shared as a file) and real Delete
 account via the delete-account Supabase Edge Function

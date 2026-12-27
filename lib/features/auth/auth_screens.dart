@@ -802,6 +802,154 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   }
 }
 
+/// Change password while signed in (Ahmed, Phase 10 fix): the
+/// CURRENT password must verify first; only then do the new
+/// password fields appear. Google-only accounts never reach this
+/// screen (Profile hides the option).
+class ChangePasswordScreen extends ConsumerStatefulWidget {
+  const ChangePasswordScreen({super.key});
+
+  @override
+  ConsumerState<ChangePasswordScreen> createState() =>
+      _ChangePasswordScreenState();
+}
+
+class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
+  final _oldFormKey = GlobalKey<FormState>();
+  final _newFormKey = GlobalKey<FormState>();
+  final _oldController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _confirmController = TextEditingController();
+  bool _verified = false;
+  bool _loading = false;
+
+  @override
+  void dispose() {
+    _oldController.dispose();
+    _passwordController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _verify() async {
+    if (!_oldFormKey.currentState!.validate()) return;
+    setState(() => _loading = true);
+    final result = await ref
+        .read(authServiceProvider)
+        .verifyCurrentPassword(_oldController.text);
+    if (!mounted) return;
+    setState(() => _loading = false);
+    if (result is AuthInfo || result is AuthSuccess) {
+      setState(() => _verified = true);
+    } else {
+      await _handleAuthResult(context, result);
+    }
+  }
+
+  Future<void> _submit() async {
+    if (!_verified || !_newFormKey.currentState!.validate()) return;
+    setState(() => _loading = true);
+    final result = await ref
+        .read(authServiceProvider)
+        .updatePassword(_passwordController.text);
+    if (!mounted) return;
+    setState(() => _loading = false);
+    if (result is AuthInfo) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(result.message)));
+      Navigator.of(context).pop();
+    } else {
+      await _handleAuthResult(context, result);
+    }
+  }
+
+  Widget _loadingChild(String label) => _loading
+      ? const SizedBox(
+          width: 20,
+          height: 20,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        )
+      : Text(label);
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Change password')),
+      body: ListView(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        children: [
+          if (!_verified) ...[
+            Text(
+              'First enter your current password. The new password '
+              'fields appear only after it matches.',
+              style: context.text.bodyMedium,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            Form(
+              key: _oldFormKey,
+              child: PasswordField(
+                controller: _oldController,
+                labelText: 'Current password',
+                autofillHints: const [AutofillHints.password],
+                textInputAction: TextInputAction.done,
+                validator: (value) => (value == null || value.isEmpty)
+                    ? 'Enter your current password'
+                    : null,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            FilledButton(
+              onPressed: _loading ? null : _verify,
+              child: _loadingChild('Verify current password'),
+            ),
+          ] else ...[
+            Text(
+              'Current password verified. Choose a new password.',
+              style: context.text.bodyMedium,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            Form(
+              key: _newFormKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  PasswordField(
+                    controller: _passwordController,
+                    labelText: 'New password',
+                    helperText: 'At least 8 characters',
+                    autofillHints: const [AutofillHints.newPassword],
+                    textInputAction: TextInputAction.next,
+                    validator: (value) => (value == null || value.length < 8)
+                        ? 'Use at least 8 characters'
+                        : value == _oldController.text
+                        ? 'New password must be different'
+                        : null,
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  PasswordField(
+                    controller: _confirmController,
+                    labelText: 'Confirm new password',
+                    autofillHints: const [AutofillHints.newPassword],
+                    textInputAction: TextInputAction.done,
+                    validator: (value) => value != _passwordController.text
+                        ? 'Passwords do not match'
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            FilledButton(
+              onPressed: _loading ? null : _submit,
+              child: _loadingChild('Update password'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 /// Change the account email; confirmation goes to the new address and
 /// the current email stays active until confirmed.
 class ChangeEmailScreen extends ConsumerStatefulWidget {

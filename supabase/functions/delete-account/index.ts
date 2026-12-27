@@ -30,16 +30,24 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-// Secret key: new-style SUPABASE_SECRET_KEYS when present, else the
-// legacy service-role key. Both are auto-provided to functions.
+// Secret key, auto-provided to functions. Prefer the legacy
+// service-role JWT: it is the proven PostgREST/admin credential.
+// Phase 10 fix (Ahmed): deletion failed at the FIRST table
+// (khata_entries) — every row delete was being rejected, which
+// points at the credential/grants, not FK order (khata_entries
+// is already deleted before khata_people/accounts/transactions).
+// Migration 11 also grants service_role explicitly on every
+// owned table, in case default privileges did not.
 function secretKey(): string | undefined {
+  const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (legacy) return legacy;
   try {
     const keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}");
     if (typeof keys?.default === "string") return keys.default;
   } catch (_) {
-    // Fall through to the legacy key.
+    // No usable key.
   }
-  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  return undefined;
 }
 
 // User-owned tables, children first so composite foreign keys with
@@ -127,10 +135,22 @@ Deno.serve(async (req: Request) => {
   for (const [table, column] of OWNED_TABLES) {
     const { error } = await admin.from(table).delete().eq(column, user.id);
     if (error) {
-      // 42P01 = table does not exist (migration not applied yet).
+      // 42P01/PGRST205 = table does not exist (migration not
+      // applied yet): nothing to delete there, keep going.
       if (error.code === "42P01" || error.code === "PGRST205") continue;
+      // Accurate stage error: table + Postgres/PostgREST code, so
+      // one screenshot identifies the cause. 42501 = permission
+      // denied -> migration 11 grants were not applied.
+      const hint = error.code === "42501"
+        ? " Apply migration 11 (service-role grants) in the SQL editor, then retry."
+        : "";
       return json(
-        { error: `Could not delete your data (${table}).` },
+        {
+          error:
+            `Could not delete your data (${table}, code ${error.code ?? "unknown"}).${hint}`,
+          table,
+          code: error.code ?? null,
+        },
         500,
       );
     }

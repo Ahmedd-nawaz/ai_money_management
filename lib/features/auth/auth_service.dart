@@ -40,6 +40,16 @@ class AuthUserInfo {
   final String? avatarUrl;
 
   bool get hasGoogle => providers.contains('google');
+
+  /// True when an email/password credential exists (manual sign-up,
+  /// possibly with Google linked later).
+  bool get hasEmailPassword => providers.contains('email');
+
+  /// Google sign-up with no email/password credential: Change
+  /// email / Change password must be hidden (Ahmed, Phase 10 fix).
+  /// Unknown/empty providers are NOT treated as Google-only, so a
+  /// stale session never hides options from an email user.
+  bool get isGoogleOnly => hasGoogle && !hasEmailPassword;
 }
 
 /// Whether the profiles row holds a date of birth. [unknown] means
@@ -175,7 +185,14 @@ abstract interface class AuthService {
   /// outcome whether or not the account exists.
   Future<AuthResult> sendPasswordReset(String email);
 
-  /// Set a new password (after a recovery link, or while signed in).
+  /// Verify the signed-in user's CURRENT password before allowing
+  /// a password change (Ahmed, Phase 10 fix). Success is
+  /// [AuthSuccess]/[AuthInfo]; a wrong password is [AuthFailure]
+  /// and nothing changes.
+  Future<AuthResult> verifyCurrentPassword(String password);
+
+  /// Set a new password (after a recovery link, or while signed in
+  /// after [verifyCurrentPassword] succeeded).
   Future<AuthResult> updatePassword(String newPassword);
 
   /// Start an email change; confirmation goes to the new address.
@@ -251,6 +268,10 @@ class NotConnectedAuthService implements AuthService {
   @override
   Future<AuthResult> sendPasswordReset(String email) async =>
       const AuthNotConnected('Password reset email');
+
+  @override
+  Future<AuthResult> verifyCurrentPassword(String password) async =>
+      const AuthNotConnected('Password change');
 
   @override
   Future<AuthResult> updatePassword(String newPassword) async =>

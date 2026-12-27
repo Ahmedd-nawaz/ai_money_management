@@ -247,6 +247,24 @@ class SyncCoordinator {
     _debounce = Timer(const Duration(seconds: 2), syncNow);
   }
 
+  /// "Delete data on this device" while signed in (Phase 10 fix):
+  /// clear the local cache AND the persisted sync queue, then pull
+  /// the full cloud copy back. Nothing is tombstoned, so cloud
+  /// rows are never soft-deleted by a local wipe. Guest mode falls
+  /// back to the permanent guest wipe.
+  Future<void> wipeLocalDataAndRedownload() async {
+    if (_controller.ownerId == null) {
+      _controller.deleteAllData();
+      return;
+    }
+    _debounce?.cancel();
+    _retry?.cancel();
+    _meta = SyncMeta();
+    _saveMeta();
+    _controller.wipeLocalCacheOnly();
+    await syncNow();
+  }
+
   // ---- Sync ----------------------------------------------------------------
 
   Future<void> syncNow() async {

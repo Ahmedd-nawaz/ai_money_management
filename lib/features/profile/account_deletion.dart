@@ -21,6 +21,34 @@ import '../../core/app_state.dart';
 import '../../shared/widgets.dart';
 import '../auth/auth_providers.dart';
 
+/// Owned tables in deletion order (children first), mirrored from
+/// supabase/functions/delete-account/index.ts OWNED_TABLES so a
+/// test can pin the FK-safe order: khata_entries before
+/// khata_people/accounts/transactions, transactions before
+/// accounts, profiles last.
+const List<String> accountDeletionTableOrder = [
+  'khata_entries',
+  'khata_people',
+  'goal_contributions',
+  'bills',
+  'recurring_transactions',
+  'budgets',
+  'goals',
+  'transactions',
+  'accounts',
+  'categories',
+  'reports',
+  'ai_insights',
+  'ai_chat_messages',
+  'notifications',
+  'user_devices',
+  'audit_logs',
+  'user_entitlements',
+  'subscription_events',
+  'user_preferences',
+  'profiles',
+];
+
 sealed class DeletionResult {
   const DeletionResult();
 }

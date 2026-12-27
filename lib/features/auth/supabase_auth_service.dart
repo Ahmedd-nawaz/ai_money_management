@@ -375,6 +375,30 @@ class SupabaseAuthService implements AuthService {
   }
 
   @override
+  Future<AuthResult> verifyCurrentPassword(String password) async {
+    final email = _auth.currentUser?.email;
+    if (email == null || email.isEmpty) {
+      return const AuthFailure('Sign in again before changing your password.');
+    }
+    try {
+      // Re-authenticate with the current password. Same user, so
+      // the session/owner does not change; a wrong password throws
+      // invalid-credentials and nothing is modified.
+      await _auth.signInWithPassword(email: email, password: password);
+      return const AuthInfo('Current password verified.');
+    } catch (e) {
+      logAuthErrorDebug('verifyCurrentPassword', e);
+      final mapped = mapAuthError(e);
+      if (mapped.message.contains('do not match')) {
+        return const AuthFailure(
+          'Your current password is incorrect. Nothing was changed.',
+        );
+      }
+      return mapped;
+    }
+  }
+
+  @override
   Future<AuthResult> updatePassword(String newPassword) async {
     try {
       await _auth.updateUser(UserAttributes(password: newPassword));

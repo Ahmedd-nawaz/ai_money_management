@@ -103,36 +103,40 @@ class ProfileScreen extends ConsumerWidget {
                         ),
                       ),
                     ),
-                  ListTile(
-                    leading: const Icon(Icons.alternate_email_outlined),
-                    title: const Text('Change email'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const ChangeEmailScreen(),
+                  // Google-only accounts have no email/password
+                  // credential to change (Ahmed, Phase 10 fix).
+                  if (!authUser.isGoogleOnly) ...[
+                    ListTile(
+                      leading: const Icon(Icons.alternate_email_outlined),
+                      title: const Text('Change email'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const ChangeEmailScreen(),
+                        ),
                       ),
                     ),
-                  ),
-                  const Divider(
-                    height: 1,
-                    indent: 68,
-                    endIndent: AppSpacing.lg,
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.lock_outline),
-                    title: const Text('Change password'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const ResetPasswordScreen(),
+                    const Divider(
+                      height: 1,
+                      indent: 68,
+                      endIndent: AppSpacing.lg,
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.lock_outline),
+                      title: const Text('Change password'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const ChangePasswordScreen(),
+                        ),
                       ),
                     ),
-                  ),
-                  const Divider(
-                    height: 1,
-                    indent: 68,
-                    endIndent: AppSpacing.lg,
-                  ),
+                    const Divider(
+                      height: 1,
+                      indent: 68,
+                      endIndent: AppSpacing.lg,
+                    ),
+                  ],
                   ListTile(
                     leading: const Icon(Icons.logout_outlined),
                     title: const Text('Sign out'),
@@ -439,26 +443,53 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                   subtitle: Text(
                     authUser == null
-                        ? 'Removes guest data from this device'
-                        : 'Local wipe only — your account and cloud '
-                              'data stay (they will sync back)',
+                        ? 'Permanently removes guest data from '
+                              'this device'
+                        : 'Clears this device only — cloud data '
+                              'stays and downloads again on sync',
                   ),
                   onTap: () async {
+                    final signedIn = authUser != null;
                     final confirmed = await showConfirmDialog(
                       context,
-                      title: 'Delete all data on this device?',
-                      message:
-                          'Transactions, budgets, goals, bills, and '
-                          'accounts stored locally will be permanently '
-                          'removed. This cannot be undone.',
-                      confirmLabel: 'Delete everything',
+                      title: signedIn
+                          ? 'Clear data on this device?'
+                          : 'Delete all data on this device?',
+                      message: signedIn
+                          ? 'The copy on this device will be cleared '
+                                'and downloaded again from your '
+                                'account. Nothing is deleted from '
+                                'the cloud.'
+                          : 'Transactions, budgets, goals, bills, '
+                                'khata and accounts stored locally '
+                                'will be permanently removed. Guest '
+                                'data has no cloud copy, so this '
+                                'cannot be undone.',
+                      confirmLabel: signedIn
+                          ? 'Clear and re-download'
+                          : 'Delete everything',
                       destructive: true,
                     );
                     if (!confirmed || !context.mounted) return;
-                    controller.deleteAllData();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('All local data deleted')),
-                    );
+                    if (signedIn) {
+                      await ref
+                          .read(syncCoordinatorProvider)
+                          .wipeLocalDataAndRedownload();
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Device copy cleared — cloud data '
+                            'downloaded again',
+                          ),
+                        ),
+                      );
+                    } else {
+                      controller.deleteAllData();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('All local data deleted')),
+                      );
+                    }
                   },
                 ),
                 if (authUser != null) ...[
@@ -877,14 +908,18 @@ class ConnectedMethodsScreen extends ConsumerWidget {
                   leading: const Icon(Icons.email_outlined),
                   title: const Text('Email and password'),
                   subtitle: Text(
-                    authUser != null
-                        ? 'Connected · ${authUser.email}'
-                        : (auth.isConnected
+                    authUser == null
+                        ? (auth.isConnected
                               ? 'Available — log in or create account'
-                              : 'Not connected'),
+                              : 'Not connected')
+                        : authUser.isGoogleOnly
+                        ? 'Not set up — you sign in with Google'
+                        : 'Connected · ${authUser.email}',
                   ),
                   trailing: authUser != null
-                      ? const Icon(Icons.check_circle_outline)
+                      ? (authUser.isGoogleOnly
+                            ? const SizedBox.shrink()
+                            : const Icon(Icons.check_circle_outline))
                       : TextButton(
                           onPressed: () => auth.isConnected
                               ? Navigator.of(context).push(
