@@ -47,7 +47,7 @@ class PlanScreen extends ConsumerWidget {
           AppSpacing.lg,
           AppSpacing.sm,
           AppSpacing.lg,
-          AppSpacing.fabClearance,
+          AppSpacing.tabBottomClearance,
         ),
         children: [
           // Budgets ------------------------------------------------------

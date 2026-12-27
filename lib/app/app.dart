@@ -14,6 +14,7 @@ import '../features/plan/plan_screen.dart';
 import '../features/profile/profile_screen.dart';
 import '../features/sync/sync_coordinator.dart';
 import '../features/transactions/add_transaction_sheet.dart';
+import 'ai_button_label.dart';
 import 'config/app_config.dart';
 import 'theme.dart';
 
@@ -92,15 +93,18 @@ class _RootState extends ConsumerState<_Root> {
 /// navigation item — it is a separate circular floating action button
 /// in the bottom-right corner, just above the navigation bar, so it
 /// never covers a destination (the earlier centered placement hid
-/// Plan; Ahmed asked for bottom-right on 2026-12-25).
-class AppShell extends StatefulWidget {
+/// Plan; Ahmed asked for bottom-right on 2026-12-25). Phase 10
+/// (Ahmed): the + button and the labeled AI button show ONLY on
+/// Home; other tabs keep their own in-screen actions (Plan's
+/// budget/goal/bill/khata add buttons still work).
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
 
   @override
-  State<AppShell> createState() => _AppShellState();
+  ConsumerState<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends ConsumerState<AppShell> {
   int _index = 0;
 
   /// Tabs are built lazily on first visit, then kept alive in an
@@ -137,18 +141,38 @@ class _AppShellState extends State<AppShell> {
               const SizedBox.shrink(),
         ],
       ),
-      // WhatsApp-style stack (Ahmed, Phase 9): the AI button floats
-      // ABOVE the + Add FAB, bottom-right, clear of the nav bar.
-      floatingActionButton: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _AiFab(
-            onPressed: () => Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => const AiChatScreen())),
+      // WhatsApp-style stack (Ahmed, Phase 9): the labeled AI
+      // button floats ABOVE the + Add FAB, bottom-right, clear of
+      // the nav bar. Phase 10: Home only — hidden on every other
+      // tab, with a short fade/scale so it does not pop.
+      floatingActionButton: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 180),
+        switchInCurve: Curves.easeOut,
+        switchOutCurve: Curves.easeIn,
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.92, end: 1).animate(animation),
+            child: child,
           ),
-          const SizedBox(height: AppSpacing.md),
-          _AddFab(onPressed: () => _showAddMenu(context)),
-        ],
+        ),
+        child: _index == 0
+            ? Column(
+                key: const ValueKey('home_fab_stack'),
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  _AiFab(
+                    label: ref.watch(aiButtonLabelProvider),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const AiChatScreen()),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  _AddFab(onPressed: () => _showAddMenu(context)),
+                ],
+              )
+            : const SizedBox.shrink(key: ValueKey('no_fab_stack')),
       ),
       // Standard end-float placement: bottom-right, above the bar.
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
@@ -157,34 +181,51 @@ class _AppShellState extends State<AppShell> {
   }
 }
 
-/// AI chat button floating above the + FAB, like WhatsApp's Meta
-/// AI button above +. Separate from navigation state.
+/// Labeled AI button floating above the + FAB, like WhatsApp's
+/// Meta AI button above +. The label alternates between "Ask AI"
+/// and "Add expense using AI" on every app open (see
+/// [AiButtonLabel]). Separate from navigation state.
 class _AiFab extends StatelessWidget {
-  const _AiFab({required this.onPressed});
+  const _AiFab({required this.label, required this.onPressed});
 
+  final String label;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: 'AI assistant chat',
+      label: '$label — AI assistant chat',
       child: Material(
         key: const ValueKey('ai_chat_fab'),
         color: context.scheme.surface,
-        shape: CircleBorder(side: BorderSide(color: context.borderColor)),
+        shape: StadiumBorder(side: BorderSide(color: context.borderColor)),
         elevation: 2,
         shadowColor: Colors.black.withValues(alpha: 0.18),
         child: InkWell(
-          customBorder: const CircleBorder(),
+          customBorder: const StadiumBorder(),
           onTap: onPressed,
-          child: SizedBox(
-            width: 48,
+          child: Container(
             height: 48,
-            child: Icon(
-              Icons.auto_awesome_outlined,
-              size: 24,
-              color: context.accent,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.auto_awesome_outlined,
+                  size: 20,
+                  color: context.accent,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: context.scheme.onSurface,
+                  ),
+                ),
+              ],
             ),
           ),
         ),

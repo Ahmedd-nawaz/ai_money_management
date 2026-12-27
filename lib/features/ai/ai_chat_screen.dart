@@ -554,13 +554,18 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                     },
                   ),
           ),
+          // Compact WhatsApp-like input bar (Ahmed, Phase 10: the
+          // writing box was too big). Single line, grows to 4,
+          // dense padding, 40dp mic/send aligned to the bottom.
+          // SafeArea keeps it clear of the system nav; the
+          // Scaffold resizes for the keyboard.
           SafeArea(
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
-                AppSpacing.md,
                 AppSpacing.sm,
-                AppSpacing.md,
+                AppSpacing.xs,
+                AppSpacing.sm,
                 AppSpacing.sm,
               ),
               child: Row(
@@ -568,6 +573,13 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 children: [
                   IconButton(
                     onPressed: _toggleVoice,
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 40,
+                      minHeight: 40,
+                    ),
+                    padding: EdgeInsets.zero,
+                    iconSize: 22,
                     icon: Icon(
                       _listening ? Icons.stop_circle_outlined : Icons.mic_none,
                     ),
@@ -575,27 +587,50 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                   ),
                   Expanded(
                     child: TextField(
+                      key: const ValueKey('ai_chat_input'),
                       controller: _inputController,
                       minLines: 1,
                       maxLines: 4,
+                      style: context.text.bodyMedium,
                       textCapitalization: TextCapitalization.sentences,
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => _send(),
-                      decoration: const InputDecoration(
-                        hintText:
-                            'Message likhein… e.g. Ahmed se 5000 udhar liye',
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: 'Message…',
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.md,
+                          vertical: 10,
+                        ),
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.all(
-                            Radius.circular(AppRadius.xl),
+                          borderRadius: BorderRadius.circular(22),
+                          borderSide: BorderSide(color: context.borderColor),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(22),
+                          borderSide: BorderSide(color: context.borderColor),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(22),
+                          borderSide: BorderSide(
+                            color: context.accent,
+                            width: 1.4,
                           ),
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.sm),
+                  const SizedBox(width: AppSpacing.xs),
                   IconButton.filled(
                     key: const ValueKey('ai_chat_send'),
                     onPressed: _sending ? null : () => _send(),
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 40,
+                      minHeight: 40,
+                    ),
+                    padding: EdgeInsets.zero,
+                    iconSize: 20,
                     icon: const Icon(Icons.send),
                     tooltip: 'Send',
                   ),

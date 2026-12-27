@@ -128,10 +128,9 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                   )
                 : ListView.builder(
                     // Lazy: day groups below the fold are not built
-                    // until scrolled to. Bottom padding lets the last
-                    // row scroll clear of the FAB + navigation bar.
+                    // until scrolled to.
                     padding: const EdgeInsets.only(
-                      bottom: AppSpacing.fabClearance,
+                      bottom: AppSpacing.tabBottomClearance,
                     ),
                     itemCount: days.length,
                     itemBuilder: (context, index) {

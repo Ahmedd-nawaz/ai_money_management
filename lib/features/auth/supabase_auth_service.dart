@@ -24,6 +24,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../app/config/app_config.dart';
 import 'auth_service.dart';
+import '../profile/account_deletion.dart';
 import 'auth_validation.dart';
 
 class SupabaseAuthService implements AuthService {
@@ -427,12 +428,38 @@ class SupabaseAuthService implements AuthService {
     }
   }
 
+  /// Phase 10: real deletion via the delete-account Edge Function
+  /// (service-role key stays server-side). On success the local
+  /// session is cleared best-effort — the auth user no longer
+  /// exists, so sign-out may fail and that is fine. Local cache
+  /// clearing is the caller's job, only after this succeeds.
   @override
-  Future<AuthResult> deleteAccount() async => const AuthFailure(
-    'Account deletion is not available yet — it needs a secure '
-    'server-side step planned for a later phase. You can delete all '
-    'local data now from Profile, and sign out at any time.',
-  );
+  Future<AuthResult> deleteAccount() async {
+    if (_auth.currentUser == null) {
+      return const AuthFailure(
+        'You are not signed in, so there is no account to delete.',
+      );
+    }
+    final result = await SupabaseAccountDeletionService.fromClient(_client)
+        .deleteAccount();
+    switch (result) {
+      case DeletionFailure(:final message):
+        return AuthFailure(message);
+      case DeletionSuccess():
+        try {
+          await _auth.signOut();
+        } catch (_) {
+          // User already deleted server-side; session is gone.
+        }
+        if (AppConfig.googleSignInEnabled) {
+          try {
+            await _ensureGoogleInitialized();
+            await GoogleSignIn.instance.signOut();
+          } catch (_) {}
+        }
+        return const AuthInfo('Your account has been deleted.');
+    }
+  }
 
   /// Fill in display_name / date_of_birth on the trigger-created
   /// profiles row. Defensive: any failure (migrations not applied

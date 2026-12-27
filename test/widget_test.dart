@@ -111,7 +111,11 @@ void main() {
 
     await tester.tap(tab('Insights'));
     await tester.pumpAndSettle();
-    expect(find.text('AI assistant'), findsOneWidget);
+    // Phase 10 (Ahmed): AI assistant removed from Insights;
+    // reports remain, AI entry is the Home button only.
+    expect(find.text('AI assistant'), findsNothing);
+    expect(find.text('Open AI chat (voice or type)'), findsNothing);
+    expect(find.text('Spending by category (this month)'), findsOneWidget);
 
     await tester.tap(tab('Profile'));
     await tester.pumpAndSettle();

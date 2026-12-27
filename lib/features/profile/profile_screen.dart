@@ -15,6 +15,8 @@ import '../auth/auth_screens.dart';
 import '../auth/auth_service.dart';
 import '../subscription/subscription_screen.dart';
 import '../sync/sync_coordinator.dart';
+import 'account_deletion.dart';
+import 'data_export.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -35,7 +37,7 @@ class ProfileScreen extends ConsumerWidget {
           AppSpacing.lg,
           AppSpacing.sm,
           AppSpacing.lg,
-          AppSpacing.fabClearance,
+          AppSpacing.tabBottomClearance,
         ),
         children: [
           // Account ------------------------------------------------------
@@ -397,9 +399,13 @@ class ProfileScreen extends ConsumerWidget {
               children: [
                 ListTile(
                   leading: const Icon(Icons.download_outlined),
-                  title: const Text('Export transactions (CSV)'),
+                  title: const Text('Export my data'),
+                  subtitle: const Text(
+                    'Full JSON backup or transactions CSV, '
+                    'shared as a file',
+                  ),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _showCsvExport(context, data),
+                  onTap: () => _showExportSheet(context, ref, data),
                 ),
                 const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
                 ListTile(
@@ -426,8 +432,16 @@ class ProfileScreen extends ConsumerWidget {
                     color: context.negativeColor,
                   ),
                   title: Text(
-                    'Delete all my data',
+                    authUser == null
+                        ? 'Delete all my data'
+                        : 'Delete data on this device',
                     style: TextStyle(color: context.negativeColor),
+                  ),
+                  subtitle: Text(
+                    authUser == null
+                        ? 'Removes guest data from this device'
+                        : 'Local wipe only — your account and cloud '
+                              'data stay (they will sync back)',
                   ),
                   onTap: () async {
                     final confirmed = await showConfirmDialog(
@@ -447,6 +461,33 @@ class ProfileScreen extends ConsumerWidget {
                     );
                   },
                 ),
+                if (authUser != null) ...[
+                  const Divider(
+                    height: 1,
+                    indent: 68,
+                    endIndent: AppSpacing.lg,
+                  ),
+                  ListTile(
+                    leading: Icon(
+                      Icons.person_remove_outlined,
+                      color: context.negativeColor,
+                    ),
+                    title: Text(
+                      'Delete account',
+                      style: TextStyle(color: context.negativeColor),
+                    ),
+                    subtitle: const Text(
+                      'Permanently deletes your account and all '
+                      'synced data from the server',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const DeleteAccountScreen(),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -461,8 +502,42 @@ class ProfileScreen extends ConsumerWidget {
     );
   }
 
-  void _showCsvExport(BuildContext context, AppData data) {
-    final csv = Calc.transactionsCsv(data);
+  /// Phase 10 export: full JSON or transactions CSV as a real
+  /// file via the native share sheet; clipboard fallback if the
+  /// platform share fails. Works guest and signed-in.
+  void _showExportSheet(BuildContext context, WidgetRef ref, AppData data) {
+    final email = ref.read(authUserProvider).value?.email;
+    Future<void> runExport(ExportKind kind) async {
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.of(context).pop();
+      try {
+        final fileName = await ref
+            .read(dataExportServiceProvider)
+            .exportAndShare(kind, data, accountEmail: email);
+        messenger.showSnackBar(
+          SnackBar(content: Text('Export ready: $fileName')),
+        );
+      } catch (_) {
+        // Share sheet unavailable/failed: clipboard fallback so the
+        // export is never a dead end.
+        final content = buildExportContent(
+          kind,
+          data,
+          exportedAt: DateTime.now(),
+          accountEmail: email,
+        );
+        await Clipboard.setData(ClipboardData(text: content));
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'File sharing failed, so the export was copied '
+              'to your clipboard instead.',
+            ),
+          ),
+        );
+      }
+    }
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -478,46 +553,30 @@ class ProfileScreen extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Export transactions', style: context.text.titleLarge),
+            Text('Export my data', style: context.text.titleLarge),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              'Copy the CSV below and paste it into a spreadsheet or '
-              'save it as a .csv file. Native file sharing arrives '
-              'with a later phase.',
+              'Your records only — no passwords or keys. The file '
+              'contains your financial data, so share it carefully.',
               style: context.text.bodySmall,
             ),
             const SizedBox(height: AppSpacing.md),
-            Container(
-              constraints: const BoxConstraints(maxHeight: 260),
-              padding: const EdgeInsets.all(AppSpacing.md),
-              decoration: BoxDecoration(
-                color: context.scheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                border: Border.all(color: context.borderColor),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.data_object_outlined),
+              title: const Text('Full backup (JSON)'),
+              subtitle: const Text(
+                'Accounts, transactions, budgets, goals, bills, '
+                'Udhar Khata and preferences',
               ),
-              child: SingleChildScrollView(
-                child: SelectableText(
-                  csv,
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 11.5,
-                  ),
-                ),
-              ),
+              onTap: () => runExport(ExportKind.json),
             ),
-            const SizedBox(height: AppSpacing.lg),
-            FilledButton.icon(
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: csv));
-                if (!context.mounted) return;
-                final messenger = ScaffoldMessenger.of(context);
-                Navigator.of(context).pop();
-                messenger.showSnackBar(
-                  const SnackBar(content: Text('CSV copied to clipboard')),
-                );
-              },
-              icon: const Icon(Icons.copy_outlined),
-              label: const Text('Copy CSV'),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.table_chart_outlined),
+              title: const Text('Transactions (CSV)'),
+              subtitle: const Text('For spreadsheets'),
+              onTap: () => runExport(ExportKind.csv),
             ),
           ],
         ),
@@ -871,33 +930,19 @@ class ConnectedMethodsScreen extends ConsumerWidget {
               foregroundColor: context.negativeColor,
             ),
             onPressed: () async {
-              final confirmed = await showConfirmDialog(
-                context,
-                title: 'Delete account?',
-                message:
-                    'When accounts launch, this will delete your '
-                    'account and synced financial data after '
-                    'confirmation. Local data can be deleted now from '
-                    'Profile → Delete all my data.',
-                confirmLabel: 'Continue',
-                destructive: true,
-              );
-              if (!confirmed || !context.mounted) return;
-              final result = await auth.deleteAccount();
-              if (!context.mounted) return;
-              if (result is AuthNotConnected) {
+              if (authUser == null) {
                 await showNotConnectedDialog(
                   context,
-                  title: 'Account deletion not connected yet',
-                  message: result.message,
+                  title: 'No account to delete',
+                  message:
+                      'You are in guest mode. Guest data can be '
+                      'deleted from Profile → Delete all my data.',
                 );
-              } else if (result is AuthFailure) {
-                await showNotConnectedDialog(
-                  context,
-                  title: 'Account deletion not available yet',
-                  message: result.message,
-                );
+                return;
               }
+              await Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const DeleteAccountScreen()),
+              );
             },
             child: const Text('Delete account'),
           ),
@@ -912,6 +957,17 @@ class PrivacyScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Widget section(String title, String body) => Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: context.text.titleMedium),
+          const SizedBox(height: AppSpacing.sm),
+          Text(body, style: context.text.bodyMedium),
+        ],
+      ),
+    );
     return Scaffold(
       appBar: AppBar(title: const Text('Privacy and AI data use')),
       body: ListView(
@@ -921,28 +977,50 @@ class PrivacyScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Your data in this build',
-                  style: context.text.titleMedium,
+                section(
+                  'What is stored, and where',
+                  'Guest mode: everything stays on this device. '
+                      'Signed in: your accounts, transactions, '
+                      'categories, budgets, goals, bills, Udhar '
+                      'Khata and preferences sync to your own '
+                      'Supabase account, protected by row-level '
+                      'security so only your account can read them. '
+                      'There is no bank connection. Passwords are '
+                      'handled only by Supabase Auth and are never '
+                      'stored or logged by the app.',
                 ),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  'Your transactions, budgets, goals, bills, and '
-                  'accounts are stored on this device and, when you '
-                  'are signed in, synced to your own Supabase '
-                  'account. There is no bank connection.\n\n'
-                  'The AI assistant is not a financial adviser; it '
-                  'only helps you understand your own records. When '
-                  'Gemini is connected, a compact summary of your '
-                  'balances, totals, budgets, goals, bills and '
-                  'recent transactions is sent to Google to answer '
-                  '— never your email, date of birth, passwords, or '
-                  'transaction notes. Without a Gemini key, answers '
-                  'are calculated on-device. AI quick-add always '
-                  'shows a preview before saving and can be undone.\n\n'
-                  'Voice quick-add uses the microphone only when '
-                  'you tap Speak.',
-                  style: context.text.bodyMedium,
+                section(
+                  'AI and Gemini',
+                  'The AI assistant is not a financial adviser; '
+                      'it only helps you understand your own '
+                      'records. When Gemini is connected, a compact '
+                      'summary of your balances, totals, budgets, '
+                      'goals, bills, Udhar Khata balances and recent '
+                      'transactions is sent to Google to answer or '
+                      'to parse a quick-add message — never your '
+                      'email, date of birth, passwords, or '
+                      'transaction notes. On Google\'s free tier, '
+                      'content may be used to improve their '
+                      'products; without a Gemini key, answers are '
+                      'calculated on-device. Sending a chat message '
+                      'adds the entry immediately, with Undo/Edit '
+                      'on the confirmation card. Voice input uses '
+                      'the microphone only when you tap Speak.',
+                ),
+                section(
+                  'Your controls',
+                  'Export: Profile → Export my data downloads a '
+                      'full JSON backup or a transactions CSV as a '
+                      'file you can keep or share.\n\n'
+                      'Delete on this device: Profile → Delete '
+                      'data on this device wipes the local copy '
+                      'only; signed-in cloud data stays and will '
+                      'sync back.\n\n'
+                      'Delete account: Profile → Delete account '
+                      'permanently deletes your account and all '
+                      'synced data from the server and clears this '
+                      'account from the device. It cannot be '
+                      'undone, so export first if you want a copy.',
                 ),
               ],
             ),
@@ -970,11 +1048,15 @@ class HelpScreen extends StatelessWidget {
                 Text('Getting started', style: context.text.titleMedium),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  '1. Add income and expenses with the + button.\n'
-                  '2. Set budgets and goals in Plan.\n'
-                  '3. Add recurring bills so Home can plan around them.\n'
-                  '4. Ask the AI assistant in Insights where your money '
-                  'went — answers show their evidence.\n\n'
+                  '1. On Home, add income and expenses with the + '
+                  'button.\n'
+                  '2. Tap the AI button above + to add by voice or '
+                  'typing ("Ahmed se 5000 udhar liye") or to ask '
+                  'where your money went.\n'
+                  '3. Set budgets, goals, bills and Udhar Khata '
+                  'in Plan.\n'
+                  '4. Export a backup or delete your account from '
+                  'Profile → Data and privacy.\n\n'
                   'Transfers between your own accounts never count as '
                   'spending, refunds reduce spending, and pending '
                   'transactions are excluded until posted.\n\n'

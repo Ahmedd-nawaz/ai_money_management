@@ -77,10 +77,13 @@ abstract final class AppSpacing {
   static const double xl = 24;
   static const double xxl = 32;
 
-  /// Bottom scroll padding for tab screens so the last row can always
-  /// scroll clear of the bottom-right FAB stack (AI 48dp + gap +
-  /// Add 56dp + margin, Phase 9) and the navigation bar.
+  /// Bottom scroll padding on Home so the last row can always
+  /// scroll clear of the bottom-right FAB stack (AI pill 48dp +
+  /// gap + Add 56dp + margin) and the navigation bar. Phase 10:
+  /// the + and AI buttons show ONLY on Home (Ahmed's choice), so
+  /// other tabs use [tabBottomClearance] — no phantom gap.
   static const double fabClearance = 176;
+  static const double tabBottomClearance = xl;
 }
 
 abstract final class AppRadius {

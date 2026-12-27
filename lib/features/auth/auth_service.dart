@@ -183,8 +183,9 @@ abstract interface class AuthService {
 
   Future<AuthResult> signOut();
 
-  /// Account deletion needs a server-side function (Phase 8); until
-  /// then this reports honestly instead of pretending.
+  /// Account deletion (Phase 10) via the delete-account Edge
+  /// Function; the service-role key stays server-side. Local cache
+  /// clearing is the caller's job, only after this succeeds.
   Future<AuthResult> deleteAccount();
 }
 

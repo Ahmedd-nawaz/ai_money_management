@@ -1,18 +1,27 @@
 # AI Money Management
 
 A premium, calm, local-first AI money management app built with Flutter.
-Phase 9: WhatsApp-style AI chat (AI button floating above the +
-FAB; send a message and the entry auto-adds with an Undo/Edit
-confirmation card — no preview/approval; udhar direction
-understanding in Roman Urdu; grounded answers; clear
-not-a-financial-adviser disclaimer; real Gemini for testing via
---dart-define=GEMINI_API_KEY, labeled on-device fallback) plus
-Udhar Khata, a per-person borrow/lend/repay ledger with date+time
-history and remaining balances (principal moves account balances
-but is excluded from income/spending reports). Sync degrades
-gracefully: if migrations 09+10 are not applied, core sync
-continues and planning/khata queue safely on-device until they
-are (docs/PHASE_9_SETUP.md has the one-paste SQL).
+Phase 10: account & data controls — Export my data (full JSON
+backup or transactions CSV shared as a file) and real Delete
+account via the delete-account Supabase Edge Function
+(type-DELETE confirm; service-role key stays server-side; local
+cache cleared only after the server confirms), updated privacy
+screen, plus Ahmed's fixes: compact chat writing box, + and AI
+buttons only on Home, AI button label alternating "Ask AI" /
+"Add expense using AI" on every app open, and the AI assistant
+removed from Insights. Phase 9: WhatsApp-style AI chat (labeled
+AI button floating above the + FAB on Home; send a message and
+the entry auto-adds with an Undo/Edit confirmation card — no
+preview/approval; udhar direction understanding in Roman Urdu;
+grounded answers; clear not-a-financial-adviser disclaimer; real
+Gemini for testing via --dart-define=GEMINI_API_KEY, labeled
+on-device fallback) plus Udhar Khata, a per-person
+borrow/lend/repay ledger with date+time history and remaining
+balances (principal moves account balances but is excluded from
+income/spending reports). Sync degrades gracefully: if migrations
+09+10 are not applied, core sync continues and planning/khata
+queue safely on-device until they are (docs/PHASE_9_SETUP.md has
+the one-paste SQL).
 plus complete local features, real Supabase email/password
 auth (required name, 18+ date-of-birth age gate at sign-up,
 verification, reset, change email/password, show/hide password),
@@ -25,7 +34,7 @@ as soft deletes; migration 09 adds the planning soft-delete
 columns). All of it activates when configured via --dart-define.
 See docs/PHASE_3_SETUP.md, docs/PHASE_4_SETUP.md,
 docs/PHASE_6A_SETUP.md, docs/PHASE_6B_SETUP.md,
-docs/PHASE_8_SETUP.md and docs/PHASE_9_SETUP.md. Phone OTP
+docs/PHASE_8_SETUP.md, docs/PHASE_9_SETUP.md and docs/PHASE_10_SETUP.md. Phone OTP
 (Phase 5) was skipped by decision and its buttons were removed.
 The age gate is self-declared date of birth,
 not identity/KYC verification; date of birth is stored only on the
@@ -50,18 +59,21 @@ billing arrive in later phases, if ever.
   required monthly pace, pause/archive, bills & recurring payments with
   mark-paid, and a labeled 30-day cash-flow estimate.
 - Insights: spending by category (red donut) and merchant, comparable
-  month-over-month, budget performance, 30-day balance trend, and an AI
-  assistant (Gemini when configured, deterministic on-device answers
-  otherwise, clearly labeled). The AI button above the + FAB opens
-  a full chat: speak or type in English/Roman Urdu/Urdu, send, and
-  the entry auto-adds with an Undo/Edit confirmation card. Plan
-  also has Udhar Khata: per-person borrow/lend/repay hisaab with
-  date+time history and dene/lene balances.
+  month-over-month, budget performance, 30-day balance trend. (The
+  AI assistant was removed from Insights in Phase 10.) On Home, the
+  labeled AI button above the + FAB — label alternating "Ask AI" /
+  "Add expense using AI" per app open — opens a full chat: speak or
+  type in English/Roman Urdu/Urdu, send, and the entry auto-adds
+  with an Undo/Edit confirmation card. The + and AI buttons show
+  only on Home. Plan also has Udhar Khata: per-person
+  borrow/lend/repay hisaab with date+time history and dene/lene
+  balances.
 - Profile: manual accounts (checking/savings/credit card/cash) with
   included-in-overview toggles, currency (PKR default), starting
   balance, safety buffer, System/Light/Dark appearance, notification
-  preferences, CSV export (copy to clipboard), privacy/help, and
-  delete-all-data.
+  preferences, Export my data (full JSON / transactions CSV file
+  via share sheet), privacy/help, delete-data-on-device, and
+  Delete account (Edge Function, signed-in).
 - Welcome/onboarding, Login/Sign Up (email/password form, then
   Continue with Google with the official Google logo below it),
   connected sign-in methods, and Free vs Premium Monthly/Annual plan
@@ -86,7 +98,6 @@ billing arrive in later phases, if ever.
   back to deterministic on-device answers, labeled as such. The
   direct client key is testing-only — production must proxy via a
   Supabase Edge Function (docs/PHASE_8_SETUP.md).
-- CSV export copies to the clipboard; native file sharing comes later.
 - The app starts empty (one zero-balance Cash account). No demo or
   fake financial data is presented as real.
 

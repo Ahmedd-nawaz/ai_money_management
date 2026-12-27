@@ -41,6 +41,10 @@ abstract final class LocalStore {
     AppData data, {
     String? ownerId,
   }) => prefs.setString(keyFor(ownerId), jsonEncode(data.toJson()));
+
+  /// Removes one owner's cache document (account deletion).
+  static Future<void> removeOwner(SharedPreferences prefs, String ownerId) =>
+      prefs.remove(keyFor(ownerId));
 }
 
 /// Overridden in main() with the loaded data and preferences instance.
@@ -76,6 +80,27 @@ class AppDataController extends Notifier<AppData> {
     state = data;
     _pendingSave = data;
     _flushSave();
+  }
+
+  /// Account deletion (Phase 10), called ONLY after the server
+  /// confirms the account is gone: removes this user's local
+  /// cache, sync queue and AI chat history, then switches the
+  /// visible data back to the guest document. Guest data is not
+  /// touched.
+  Future<void> clearOwnerCacheAfterAccountDeletion(String ownerId) async {
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    _pendingSave = null;
+    final prefs = _prefs;
+    var guest = AppData.initial();
+    if (prefs != null) {
+      await LocalStore.removeOwner(prefs, ownerId);
+      await prefs.remove('sync_meta_$ownerId');
+      await prefs.remove('ai_chat_$ownerId');
+      guest = await LocalStore.load(prefs);
+    }
+    _ownerId = null;
+    state = guest;
   }
 
   /// Applies a sync outcome to the current owner's cache without

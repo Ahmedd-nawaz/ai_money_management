@@ -501,28 +501,22 @@ void main() {
     expect(find.textContaining('parsed on-device'), findsOneWidget);
   });
 
-  testWidgets('insights AI: disclaimer + grounded Gemini answer', (
-    tester,
-  ) async {
+  // Phase 10: AI assistant removed from Insights (Ahmed); the
+  // grounded-answer + disclaimer coverage now runs through the
+  // Home AI chat, the only AI entry point.
+  testWidgets('AI chat: disclaimer + grounded Gemini answer', (tester) async {
     await pumpApp(tester, ai: _FakeAi(), voice: _FakeVoice());
     await tester.tap(find.text('Insights').last);
     await tester.pumpAndSettle();
-    expect(find.textContaining('not a financial adviser'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.widgetWithText(TextField, 'Ask where your money went…'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Ask where your money went…'),
-      'is mahine khana par kitna kharcha hua?',
-    );
-    await tester.testTextInput.receiveAction(TextInputAction.send);
+    expect(find.text('AI assistant'), findsNothing);
+    await tester.tap(find.text('Home').last);
     await tester.pumpAndSettle();
+    await openChat(tester);
+    expect(find.textContaining('financial adviser nahi hai'), findsWidgets);
+    await sendChat(tester, 'is mahine khana par kitna kharcha hua?');
     expect(
       find.text('Is mahine Food & Dining par PKR 2,000 kharcha hua.'),
       findsOneWidget,
     );
-    expect(find.textContaining('From your recorded data'), findsOneWidget);
   });
 }

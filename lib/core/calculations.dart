@@ -472,7 +472,14 @@ abstract final class Calc {
     final buffer = StringBuffer(
       'date,name,type,category,account,amount,status,note,tags\n',
     );
-    String esc(String value) => value.contains(',') || value.contains('"')
+    // RFC 4180 quoting: commas, quotes AND line breaks force
+    // quotes; embedded quotes double. Notes/names with newlines
+    // must not split a row (Phase 10 export).
+    String esc(String value) =>
+        value.contains(',') ||
+            value.contains('"') ||
+            value.contains('\n') ||
+            value.contains('\r')
         ? '"${value.replaceAll('"', '""')}"'
         : value;
     for (final t in sorted) {
