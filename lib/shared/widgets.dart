@@ -48,6 +48,69 @@ double sheetOuterBottomInset(BuildContext context) => math.max(
   MediaQuery.viewPaddingOf(context).bottom,
 );
 
+/// Guards a data-entry bottom sheet against accidental dismissal
+/// (Ahmed, 2026-12-27: a stray slide-down wiped the whole budget /
+/// goal / bill form). Pair with `isDismissible: false` +
+/// `enableDrag: false` on showModalBottomSheet so swipe and
+/// scrim-tap cannot close it; the explicit close button and the
+/// system back button land here and ask before discarding a dirty
+/// form. Saving still pops directly (Navigator.pop is the
+/// documented PopScope escape), so Add/Save is never blocked.
+class FormSheetGuard extends StatelessWidget {
+  const FormSheetGuard({super.key, required this.isDirty, required this.child});
+
+  /// Read at close time, so it sees the latest field values.
+  final bool Function() isDirty;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope<void>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        if (!isDirty()) {
+          Navigator.of(context).pop();
+          return;
+        }
+        final discard = await showConfirmDialog(
+          context,
+          title: 'Discard changes?',
+          message:
+              'You have unsaved changes in this form. '
+              'Discard them and close?',
+          confirmLabel: 'Discard',
+          destructive: true,
+        );
+        if (discard && context.mounted) Navigator.of(context).pop();
+      },
+      child: child,
+    );
+  }
+}
+
+/// Sheet title row with an explicit close (X) button. Closing goes
+/// through maybePop so [FormSheetGuard] can ask about discarding.
+class SheetHeader extends StatelessWidget {
+  const SheetHeader({super.key, required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(child: Text(title, style: context.text.titleLarge)),
+        IconButton(
+          icon: const Icon(Icons.close),
+          tooltip: 'Close',
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+      ],
+    );
+  }
+}
+
 /// Slim grouped surface used instead of heavy dashboard cards.
 class SectionCard extends StatelessWidget {
   const SectionCard({super.key, required this.child, this.padding});

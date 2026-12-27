@@ -2,6 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/app_state.dart';
+import '../core/models.dart';
+import '../features/ai/quick_add_ai_screen.dart';
+import '../shared/widgets.dart';
 import '../features/activity/activity_screen.dart';
 import '../features/auth/auth_providers.dart';
 import '../features/auth/auth_screens.dart';
@@ -134,9 +137,7 @@ class _AppShellState extends State<AppShell> {
               const SizedBox.shrink(),
         ],
       ),
-      floatingActionButton: _AddFab(
-        onPressed: () => showAddTransactionSheet(context),
-      ),
+      floatingActionButton: _AddFab(onPressed: () => _showAddMenu(context)),
       // Standard end-float placement: bottom-right, above the bar.
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       bottomNavigationBar: _BottomNav(index: _index, onChanged: _openTab),
@@ -308,4 +309,63 @@ class _NavItem extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Add menu behind the + FAB (Ahmed, 2026-12-27): "Quick add with
+/// AI" sits ABOVE the manual income/expense/transfer/refund
+/// options and opens the voice/type AI screen directly.
+void _showAddMenu(BuildContext context) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (sheetContext) => SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.sm,
+        AppSpacing.lg,
+        sheetBottomPadding(sheetContext),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.of(sheetContext).pop();
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const QuickAddAiScreen()),
+              );
+            },
+            icon: const Icon(Icons.auto_awesome_outlined),
+            label: const Text('Quick add with AI'),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'Bol kar ya likh kar add karein — e.g. "aaj 2000 ka '
+            'khana khaya". Preview check karke save hoga.',
+            style: sheetContext.text.bodySmall,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          const Divider(height: 1),
+          for (final (type, icon) in const [
+            (TxType.expense, Icons.arrow_upward_outlined),
+            (TxType.income, Icons.arrow_downward_outlined),
+            (TxType.transfer, Icons.swap_horiz_outlined),
+            (TxType.refund, Icons.undo_outlined),
+          ])
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(icon),
+              title: Text('Add ${type.label.toLowerCase()}'),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                showAddTransactionSheet(context, initialType: type);
+              },
+            ),
+        ],
+      ),
+    ),
+  );
 }

@@ -31,6 +31,7 @@ class LocalAiAssistantService implements AiAssistantService {
   const LocalAiAssistantService();
 
   static const List<String> suggestedQuestions = [
+    'Is mahine khana par kitna kharcha hua?',
     'Where did I spend the most this month?',
     'How much did I spend this week?',
     'Give me my monthly report',
@@ -292,34 +293,61 @@ class QuickAddParse {
     required this.amountMinor,
     required this.name,
     required this.category,
+    this.note = '',
+    this.date,
   });
 
   final TxType type;
   final int amountMinor;
   final String name;
   final String category;
+  final String note;
+  final DateTime? date;
 }
 
 /// Deterministic quick-add parser. Returns null when the phrase does
 /// not clearly contain an amount and a description.
-QuickAddParse? parseQuickAdd(String input) {
+QuickAddParse? parseQuickAdd(String input, {DateTime? now}) {
   final text = input.trim();
   if (text.isEmpty) return null;
   final lower = text.toLowerCase();
+  final today = now ?? DateTime.now();
 
-  final amountMatch = RegExp(r'(\d[\d,]*\.?\d*)').firstMatch(lower);
+  // Amount with optional multiplier: 2000, 2k, 2 hazar, 1.5 lakh.
+  final amountMatch = RegExp(r'(\d[\d,]*\.?\d*)\s*(k|hazar|hazaar|lakh|lac)?\b')
+      .firstMatch(lower);
   if (amountMatch == null) return null;
-  final amountMinor = Money.parseToMinor(amountMatch.group(1)!);
+  var amountMinor = Money.parseToMinor(amountMatch.group(1)!);
   if (amountMinor == null) return null;
+  final multiplier = switch (amountMatch.group(2)) {
+    'k' || 'hazar' || 'hazaar' => 1000,
+    'lakh' || 'lac' => 100000,
+    _ => 1,
+  };
+  amountMinor *= multiplier;
 
   var type = TxType.expense;
-  if (RegExp(r'\b(earned|received|income|salary|got paid)\b').hasMatch(lower)) {
+  if (RegExp(
+    r'\b(earned|received|income|salary|got paid|tankhwa|tankhwah|mil gayi|mil gaye|milay|mile|kamaye|aayi|aaye)\b',
+  ).hasMatch(lower)) {
     type = TxType.income;
-  } else if (RegExp(r'\b(refund|refunded)\b').hasMatch(lower)) {
+  } else if (RegExp(r'\b(refund|refunded|wapas mil)\b').hasMatch(lower)) {
     type = TxType.refund;
+  } else if (RegExp(r'\b(transfer|bheje|bheja)\b').hasMatch(lower) &&
+      lower.contains('account')) {
+    type = TxType.transfer;
   }
 
-  // Description: text after "on"/"for", else the words around the amount.
+  // Date cues (Roman Urdu): aaj = today, kal/parso in past context.
+  var date = DateTime(today.year, today.month, today.day);
+  if (RegExp(r'\bparso\b').hasMatch(lower)) {
+    date = date.subtract(const Duration(days: 2));
+  } else if (RegExp(r'\bkal\b').hasMatch(lower)) {
+    date = date.subtract(const Duration(days: 1));
+  }
+
+  // Description: text after "on"/"for", else the words around the
+  // amount with filler (English + Roman Urdu) removed.
   var description = '';
   final onMatch = RegExp(r'\b(?:on|for)\s+(.+)$').firstMatch(lower);
   if (onMatch != null) {
@@ -329,34 +357,57 @@ QuickAddParse? parseQuickAdd(String input) {
         .replaceAll(amountMatch.group(0)!, ' ')
         .replaceAll(
           RegExp(
-            r'\b(spent|paid|bought|earned|received|income|refund|refunded|pkr|rs\.?|usd|eur|gbp)\b',
+            r'\b(spent|paid|bought|earned|received|income|refund|refunded|pkr|rs\.?|rupay|rupaye|usd|eur|gbp|aaj|kal|parso|mene|maine|mein|ne|ka|ki|ke|ko|par|se|tha|thi|thay|hai|hain|liya|liye|li|diya|diye|di|khaya|khaye|khana|kha)\b',
           ),
           ' ',
         )
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
   }
-  if (description.isEmpty) return null;
+  // Category from the full sentence (khana -> Food & Dining even
+  // when the cleaned description lost the keyword).
+  final category = type == TxType.transfer
+      ? 'Transfer'
+      : guessCategory(lower, type);
+  if (description.isEmpty) {
+    if (category == 'Other') return null;
+    description = category;
+  }
 
   final name = description[0].toUpperCase() + description.substring(1);
   return QuickAddParse(
     type: type,
     amountMinor: amountMinor,
     name: name,
-    category: guessCategory(description, type),
+    category: category,
+    note: text,
+    date: date,
   );
 }
 
 String guessCategory(String description, TxType type) {
   final d = description.toLowerCase();
   if (type == TxType.income) {
-    if (d.contains('salary')) return 'Salary';
+    if (d.contains('salary') || d.contains('tankhwa')) return 'Salary';
     return 'Business';
   }
   const hints = <String, List<String>>{
-    'Groceries': ['grocer', 'supermarket', 'vegetable', 'fruit', 'milk'],
+    'Groceries': [
+      'grocer',
+      'supermarket',
+      'vegetable',
+      'fruit',
+      'milk',
+      'rashan',
+      'sabzi',
+    ],
     'Food & Dining': [
       'coffee',
+      'khana',
+      'treat',
+      'chai',
+      'biryani',
+      'nashta',
       'restaurant',
       'lunch',
       'dinner',
@@ -366,8 +417,18 @@ String guessCategory(String description, TxType type) {
       'burger',
       'tea',
     ],
-    'Transport': ['taxi', 'uber', 'fuel', 'petrol', 'bus', 'train', 'ride'],
-    'Rent & Home': ['rent', 'home', 'furniture'],
+    'Transport': [
+      'taxi',
+      'uber',
+      'fuel',
+      'petrol',
+      'bus',
+      'train',
+      'ride',
+      'rickshaw',
+      'careem',
+    ],
+    'Rent & Home': ['rent', 'home', 'furniture', 'kiraya'],
     'Bills & Utilities': [
       'electric',
       'water',
@@ -375,9 +436,11 @@ String guessCategory(String description, TxType type) {
       'phone bill',
       'utility',
       'gas bill',
+      'bijli',
+      'bill bhara',
     ],
     'Shopping': ['shopping', 'clothes', 'shoes', 'amazon'],
-    'Health': ['medicine', 'doctor', 'pharmacy', 'hospital'],
+    'Health': ['medicine', 'doctor', 'pharmacy', 'hospital', 'dawaai', 'dawai'],
     'Education': ['course', 'book', 'school', 'tuition'],
     'Entertainment': ['movie', 'game', 'netflix', 'concert'],
     'Travel': ['flight', 'hotel', 'airport', 'trip'],

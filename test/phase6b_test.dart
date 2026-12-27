@@ -243,6 +243,8 @@ void main() {
     await pumpApp(tester, seed());
     await tester.tap(find.bySemanticsLabel('Add transaction'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Add expense').last);
+    await tester.pumpAndSettle();
     final button = find.text('Add expense').last;
     await tester.ensureVisible(button);
     await tester.pumpAndSettle();

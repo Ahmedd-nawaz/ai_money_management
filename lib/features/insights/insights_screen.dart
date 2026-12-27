@@ -8,6 +8,9 @@ import '../../core/models.dart';
 import '../../core/money.dart';
 import '../../shared/charts.dart';
 import '../../shared/widgets.dart';
+import '../ai/gemini_service.dart';
+import '../ai/quick_add_ai_screen.dart';
+import '../ai/voice_input.dart';
 import 'ai_assistant_service.dart';
 
 class InsightsScreen extends StatelessWidget {
@@ -45,10 +48,10 @@ class _AiAssistantCard extends ConsumerStatefulWidget {
 }
 
 class _AiAssistantCardState extends ConsumerState<_AiAssistantCard> {
-  final _ai = const LocalAiAssistantService();
+  final _localAi = const LocalAiAssistantService();
   final _questionController = TextEditingController();
   final List<(bool, String, AiAnswer?)> _chat = [];
-  bool _quickAddMode = false;
+  bool _asking = false;
 
   @override
   void dispose() {
@@ -56,62 +59,50 @@ class _AiAssistantCardState extends ConsumerState<_AiAssistantCard> {
     super.dispose();
   }
 
-  void _ask(String question) {
+  Future<void> _ask(String question) async {
     final trimmed = question.trim();
-    if (trimmed.isEmpty) return;
+    if (trimmed.isEmpty || _asking) return;
     final data = ref.read(appDataProvider);
+    final ai = ref.read(aiServiceProvider);
+    final history = [for (final (isUser, text, _) in _chat) (isUser, text)];
     setState(() {
       _chat.add((true, trimmed, null));
-      if (_quickAddMode) {
-        _handleQuickAdd(trimmed, data);
-      } else {
-        final answer = _ai.answer(trimmed, data, DateTime.now());
-        _chat.add((false, answer.text, answer));
-      }
       _questionController.clear();
+      _asking = ai.isConfigured;
     });
-  }
-
-  void _handleQuickAdd(String input, AppData data) {
-    final parsed = parseQuickAdd(input);
-    if (parsed == null) {
-      _chat.add((
-        false,
-        'I could not read an amount and description from that. Try '
-            '"spent 1200 on groceries" or "earned 50000 salary".',
-        null,
-      ));
+    if (!ai.isConfigured) {
+      // Honest fallback: deterministic on-device answers, clearly
+      // labeled as such — never presented as Gemini.
+      final answer = _localAi.answer(trimmed, data, DateTime.now());
+      setState(() => _chat.add((false, answer.text, answer)));
       return;
     }
-    final currency = data.settings.currencyCode;
-    final transaction = Transaction(
-      id: newId(),
-      name: parsed.name,
-      amountMinor: parsed.amountMinor,
-      type: parsed.type,
-      category: parsed.category,
-      accountId: data.accounts.isEmpty ? '' : data.accounts.first.id,
-      date: DateTime.now(),
-      source: 'ai_quick_add',
-    );
-    final controller = ref.read(appDataProvider.notifier);
-    controller.addTransaction(transaction);
-    _chat.add((
-      false,
-      'Added ${parsed.type.label.toLowerCase()}: ${parsed.name} · '
-          '${Money.format(parsed.amountMinor, currency)} · '
-          '${parsed.category}.',
-      AiAnswer(
-        text: '',
-        dateRangeLabel: 'Just now',
-        evidence: const ['Use Undo below if this is wrong.'],
-      ),
-    ));
-    showUndoSnackBar(
-      context,
-      message: 'Transaction added by quick add',
-      onUndo: () => controller.deleteTransaction(transaction.id),
-    );
+    try {
+      final text = await ai.ask(
+        question: trimmed,
+        data: data,
+        now: DateTime.now(),
+        history: history,
+      );
+      if (!mounted) return;
+      setState(() {
+        _asking = false;
+        _chat.add((
+          false,
+          text,
+          const AiAnswer(
+            text: '',
+            dateRangeLabel: 'From your recorded data · Gemini',
+          ),
+        ));
+      });
+    } on AiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _asking = false;
+        _chat.add((false, e.message, null));
+      });
+    }
   }
 
   @override
@@ -125,10 +116,24 @@ class _AiAssistantCardState extends ConsumerState<_AiAssistantCard> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Ask about your recorded money. Answers are calculated '
-                'on this device from your entries, with the figures '
-                'shown — nothing is invented.',
+                ref.watch(aiServiceProvider).isConfigured
+                    ? 'Ask about your recorded money in English or '
+                          'Roman Urdu — e.g. "is mahine khana par '
+                          'kitna kharcha hua?" Gemini answers only '
+                          'from your own records.'
+                    : 'Gemini AI is not connected yet, so answers '
+                          'below are calculated on this device from '
+                          'your entries. Connect the free Gemini '
+                          'key (docs/PHASE_8_SETUP.md) for real AI '
+                          'answers.',
                 style: context.text.bodySmall,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                kAiDisclaimer,
+                style: context.text.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               const SizedBox(height: AppSpacing.md),
               Wrap(
@@ -139,10 +144,7 @@ class _AiAssistantCardState extends ConsumerState<_AiAssistantCard> {
                       in LocalAiAssistantService.suggestedQuestions)
                     ActionChip(
                       label: Text(question),
-                      onPressed: () {
-                        setState(() => _quickAddMode = false);
-                        _ask(question);
-                      },
+                      onPressed: () => _ask(question),
                     ),
                 ],
               ),
@@ -152,15 +154,12 @@ class _AiAssistantCardState extends ConsumerState<_AiAssistantCard> {
                   _ChatBubble(isUser: isUser, text: text, answer: answer),
               ],
               const SizedBox(height: AppSpacing.md),
-              SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(value: false, label: Text('Ask AI')),
-                  ButtonSegment(value: true, label: Text('Quick add')),
-                ],
-                selected: {_quickAddMode},
-                showSelectedIcon: false,
-                onSelectionChanged: (selection) =>
-                    setState(() => _quickAddMode = selection.first),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const QuickAddAiScreen()),
+                ),
+                icon: const Icon(Icons.auto_awesome_outlined),
+                label: const Text('Quick add with AI (voice or type)'),
               ),
               const SizedBox(height: AppSpacing.md),
               Row(
@@ -170,21 +169,29 @@ class _AiAssistantCardState extends ConsumerState<_AiAssistantCard> {
                       controller: _questionController,
                       textInputAction: TextInputAction.send,
                       onSubmitted: _ask,
-                      decoration: InputDecoration(
-                        hintText: _quickAddMode
-                            ? 'e.g. spent 1200 on groceries'
-                            : 'Ask where your money went…',
+                      decoration: const InputDecoration(
+                        hintText: 'Ask where your money went…',
                       ),
                     ),
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   IconButton.filled(
-                    onPressed: () => _ask(_questionController.text),
-                    icon: const Icon(Icons.arrow_upward),
+                    onPressed: _asking
+                        ? null
+                        : () => _ask(_questionController.text),
+                    icon: _asking
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.arrow_upward),
                     tooltip: 'Send',
                   ),
                 ],
               ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(kAiPrivacyNote, style: context.text.bodySmall),
             ],
           ),
         ),

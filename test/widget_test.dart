@@ -75,8 +75,16 @@ void main() {
         reason: 'FAB must not cover the Plan destination',
       );
 
-      // Tapping the FAB opens the Add Transaction sheet.
+      // Tapping the FAB opens the add menu: Quick add with AI on
+      // top, manual types below (Ahmed, 2026-12-27).
       await tester.tap(find.bySemanticsLabel('Add transaction'));
+      await tester.pumpAndSettle();
+      expect(find.text('Quick add with AI'), findsOneWidget);
+      expect(
+        tester.getCenter(find.text('Quick add with AI')).dy,
+        lessThan(tester.getCenter(find.text('Add expense').last).dy),
+      );
+      await tester.tap(find.text('Add expense').last);
       await tester.pumpAndSettle();
       expect(find.text('Add transaction'), findsWidgets);
       expect(find.text('Expense'), findsWidgets);

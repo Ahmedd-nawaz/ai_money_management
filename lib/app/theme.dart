@@ -43,6 +43,30 @@ abstract final class AppColors {
   /// which stays reserved for errors/overspending text.
   static const expenseChart = Color(0xFFD96C6C);
   static const expenseChartDark = Color(0xFFF28B82);
+
+  /// Spend-by-category donut (Ahmed, 2026-12-27: "circle ko bhi red
+  /// kar dein"). A red-family ramp anchored on [expenseChart] /
+  /// [expenseChartDark] so it matches the expense bars: deep to pale
+  /// rose, distinguishable by lightness, never garish. The legend
+  /// carries labels + amounts, so color is never the only cue.
+  static const List<Color> categoryChartLight = [
+    Color(0xFFC04545),
+    Color(0xFFD96C6C),
+    Color(0xFFE08A7B),
+    Color(0xFFB85C6E),
+    Color(0xFFE5A08E),
+    Color(0xFFD98C8C),
+    Color(0xFFEDB7A8),
+  ];
+  static const List<Color> categoryChartDark = [
+    Color(0xFFF28B82),
+    Color(0xFFE57373),
+    Color(0xFFF0A08A),
+    Color(0xFFF48FB1),
+    Color(0xFFFFAB91),
+    Color(0xFFEF9A9A),
+    Color(0xFFFFCCBC),
+  ];
 }
 
 abstract final class AppSpacing {

@@ -66,6 +66,10 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>AI Money Management uses the microphone only when you tap Speak in Quick add with AI, to turn your voice into a transaction you review before saving.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>AI Money Management uses speech recognition only when you tap Speak in Quick add with AI, to convert your voice to text.</string>
 	<key>GIDClientID</key>
 	<string>$(GOOGLE_IOS_CLIENT_ID)</string>
 	<key>CFBundleURLTypes</key>

@@ -255,95 +255,109 @@ class PlanScreen extends ConsumerWidget {
     );
     String? category = existing?.category;
     var rollover = existing?.rollover ?? false;
+    final initialAmount = amountController.text;
+    final initialCategory = category;
+    final initialRollover = rollover;
+    bool isDirty() =>
+        amountController.text != initialAmount ||
+        category != initialCategory ||
+        rollover != initialRollover;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.sm,
-              AppSpacing.lg,
-              sheetBottomPadding(context),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  existing == null ? 'Add budget' : 'Edit budget',
-                  style: context.text.titleLarge,
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                DropdownButtonFormField<String?>(
-                  initialValue: category,
-                  decoration: const InputDecoration(labelText: 'Applies to'),
-                  items: [
-                    const DropdownMenuItem(
-                      value: null,
-                      child: Text('Overall spending'),
+      // Ahmed 2026-12-27: an accidental slide-down must not wipe the
+      // form. Close only via Save, Delete, or the X (guard asks
+      // before discarding unsaved changes).
+      isDismissible: false,
+      enableDrag: false,
+      builder: (context) => FormSheetGuard(
+        isDirty: isDirty,
+        child: StatefulBuilder(
+          builder: (context, setSheetState) => Padding(
+            padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.sm,
+                AppSpacing.lg,
+                sheetBottomPadding(context),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SheetHeader(
+                    title: existing == null ? 'Add budget' : 'Edit budget',
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  DropdownButtonFormField<String?>(
+                    initialValue: category,
+                    decoration: const InputDecoration(labelText: 'Applies to'),
+                    items: [
+                      const DropdownMenuItem(
+                        value: null,
+                        child: Text('Overall spending'),
+                      ),
+                      ...kCategories.map(
+                        (c) => DropdownMenuItem(value: c, child: Text(c)),
+                      ),
+                    ],
+                    onChanged: (value) => setSheetState(() => category = value),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  TextField(
+                    controller: amountController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
                     ),
-                    ...kCategories.map(
-                      (c) => DropdownMenuItem(value: c, child: Text(c)),
+                    decoration: InputDecoration(
+                      labelText: 'Monthly amount',
+                      prefixText: '${data.settings.currencyCode} ',
                     ),
-                  ],
-                  onChanged: (value) => setSheetState(() => category = value),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                TextField(
-                  controller: amountController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
                   ),
-                  decoration: InputDecoration(
-                    labelText: 'Monthly amount',
-                    prefixText: '${data.settings.currencyCode} ',
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Rollover'),
+                    subtitle: const Text(
+                      'Carry last month\'s unspent amount into this month',
+                    ),
+                    value: rollover,
+                    onChanged: (value) => setSheetState(() => rollover = value),
                   ),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Rollover'),
-                  subtitle: const Text(
-                    'Carry last month\'s unspent amount into this month',
-                  ),
-                  value: rollover,
-                  onChanged: (value) => setSheetState(() => rollover = value),
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                FilledButton(
-                  onPressed: () {
-                    final amount = Money.parseToMinor(amountController.text);
-                    if (amount == null) return;
-                    ref
-                        .read(appDataProvider.notifier)
-                        .upsertBudget(
-                          Budget(
-                            id: existing?.id ?? newId(),
-                            category: category,
-                            amountMinor: amount,
-                            rollover: rollover,
-                          ),
-                        );
-                    Navigator.of(context).pop();
-                  },
-                  child: const Text('Save budget'),
-                ),
-                if (existing != null) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  OutlinedButton(
+                  const SizedBox(height: AppSpacing.lg),
+                  FilledButton(
                     onPressed: () {
+                      final amount = Money.parseToMinor(amountController.text);
+                      if (amount == null) return;
                       ref
                           .read(appDataProvider.notifier)
-                          .deleteBudget(existing.id);
+                          .upsertBudget(
+                            Budget(
+                              id: existing?.id ?? newId(),
+                              category: category,
+                              amountMinor: amount,
+                              rollover: rollover,
+                            ),
+                          );
                       Navigator.of(context).pop();
                     },
-                    child: const Text('Delete budget'),
+                    child: const Text('Save budget'),
                   ),
+                  if (existing != null) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    OutlinedButton(
+                      onPressed: () {
+                        ref
+                            .read(appDataProvider.notifier)
+                            .deleteBudget(existing.id);
+                        Navigator.of(context).pop();
+                      },
+                      child: const Text('Delete budget'),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -366,134 +380,156 @@ class PlanScreen extends ConsumerWidget {
     );
     var targetDate = existing?.targetDate;
     var status = existing?.status ?? GoalStatus.active;
+    final initialName = nameController.text;
+    final initialTarget = targetController.text;
+    final initialCurrent = currentController.text;
+    final initialDate = targetDate;
+    final initialStatus = status;
+    bool isDirty() =>
+        nameController.text != initialName ||
+        targetController.text != initialTarget ||
+        currentController.text != initialCurrent ||
+        targetDate != initialDate ||
+        status != initialStatus;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.sm,
-              AppSpacing.lg,
-              sheetBottomPadding(context),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  existing == null ? 'Add savings goal' : 'Edit goal',
-                  style: context.text.titleLarge,
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                TextField(
-                  controller: nameController,
-                  decoration: const InputDecoration(labelText: 'Goal name'),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                TextField(
-                  controller: targetController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+      // Ahmed 2026-12-27: an accidental slide-down must not wipe the
+      // form. Close only via Save, Delete, or the X (guard asks
+      // before discarding unsaved changes).
+      isDismissible: false,
+      enableDrag: false,
+      builder: (context) => FormSheetGuard(
+        isDirty: isDirty,
+        child: StatefulBuilder(
+          builder: (context, setSheetState) => Padding(
+            padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.sm,
+                AppSpacing.lg,
+                sheetBottomPadding(context),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SheetHeader(
+                    title: existing == null ? 'Add savings goal' : 'Edit goal',
                   ),
-                  decoration: InputDecoration(
-                    labelText: 'Target amount',
-                    prefixText: '${data.settings.currencyCode} ',
+                  const SizedBox(height: AppSpacing.lg),
+                  TextField(
+                    controller: nameController,
+                    decoration: const InputDecoration(labelText: 'Goal name'),
                   ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                TextField(
-                  controller: currentController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+                  const SizedBox(height: AppSpacing.md),
+                  TextField(
+                    controller: targetController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: 'Target amount',
+                      prefixText: '${data.settings.currencyCode} ',
+                    ),
                   ),
-                  decoration: InputDecoration(
-                    labelText: 'Already saved',
-                    prefixText: '${data.settings.currencyCode} ',
+                  const SizedBox(height: AppSpacing.md),
+                  TextField(
+                    controller: currentController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: 'Already saved',
+                      prefixText: '${data.settings.currencyCode} ',
+                    ),
                   ),
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.calendar_today_outlined),
-                  title: const Text('Target date'),
-                  trailing: Text(
-                    targetDate == null ? 'Not set' : formatDate(targetDate!),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.calendar_today_outlined),
+                    title: const Text('Target date'),
+                    trailing: Text(
+                      targetDate == null ? 'Not set' : formatDate(targetDate!),
+                    ),
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate:
+                            targetDate ??
+                            DateTime.now().add(const Duration(days: 180)),
+                        firstDate: DateTime.now(),
+                        lastDate: DateTime.now().add(
+                          const Duration(days: 3650),
+                        ),
+                      );
+                      if (picked != null) {
+                        setSheetState(() => targetDate = picked);
+                      }
+                    },
                   ),
-                  onTap: () async {
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate:
-                          targetDate ??
-                          DateTime.now().add(const Duration(days: 180)),
-                      firstDate: DateTime.now(),
-                      lastDate: DateTime.now().add(const Duration(days: 3650)),
-                    );
-                    if (picked != null) {
-                      setSheetState(() => targetDate = picked);
-                    }
-                  },
-                ),
-                if (existing != null)
-                  SegmentedButton<GoalStatus>(
-                    segments: const [
-                      ButtonSegment(
-                        value: GoalStatus.active,
-                        label: Text('Active'),
-                      ),
-                      ButtonSegment(
-                        value: GoalStatus.paused,
-                        label: Text('Paused'),
-                      ),
-                      ButtonSegment(
-                        value: GoalStatus.archived,
-                        label: Text('Archived'),
-                      ),
-                    ],
-                    selected: {status},
-                    showSelectedIcon: false,
-                    onSelectionChanged: (selection) =>
-                        setSheetState(() => status = selection.first),
-                  ),
-                const SizedBox(height: AppSpacing.lg),
-                FilledButton(
-                  onPressed: () {
-                    final target = Money.parseToMinor(targetController.text);
-                    if (target == null || nameController.text.trim().isEmpty) {
-                      return;
-                    }
-                    ref
-                        .read(appDataProvider.notifier)
-                        .upsertGoal(
-                          SavingsGoal(
-                            id: existing?.id ?? newId(),
-                            name: nameController.text.trim(),
-                            targetMinor: target,
-                            currentMinor:
-                                Money.parseToMinor(currentController.text) ?? 0,
-                            targetDate: targetDate,
-                            status: status,
-                          ),
-                        );
-                    Navigator.of(context).pop();
-                  },
-                  child: const Text('Save goal'),
-                ),
-                if (existing != null) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  OutlinedButton(
+                  if (existing != null)
+                    SegmentedButton<GoalStatus>(
+                      segments: const [
+                        ButtonSegment(
+                          value: GoalStatus.active,
+                          label: Text('Active'),
+                        ),
+                        ButtonSegment(
+                          value: GoalStatus.paused,
+                          label: Text('Paused'),
+                        ),
+                        ButtonSegment(
+                          value: GoalStatus.archived,
+                          label: Text('Archived'),
+                        ),
+                      ],
+                      selected: {status},
+                      showSelectedIcon: false,
+                      onSelectionChanged: (selection) =>
+                          setSheetState(() => status = selection.first),
+                    ),
+                  const SizedBox(height: AppSpacing.lg),
+                  FilledButton(
                     onPressed: () {
+                      final target = Money.parseToMinor(targetController.text);
+                      if (target == null ||
+                          nameController.text.trim().isEmpty) {
+                        return;
+                      }
                       ref
                           .read(appDataProvider.notifier)
-                          .deleteGoal(existing.id);
+                          .upsertGoal(
+                            SavingsGoal(
+                              id: existing?.id ?? newId(),
+                              name: nameController.text.trim(),
+                              targetMinor: target,
+                              currentMinor:
+                                  Money.parseToMinor(currentController.text) ??
+                                  0,
+                              targetDate: targetDate,
+                              status: status,
+                            ),
+                          );
                       Navigator.of(context).pop();
                     },
-                    child: const Text('Delete goal'),
+                    child: const Text('Save goal'),
                   ),
+                  if (existing != null) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    OutlinedButton(
+                      onPressed: () {
+                        ref
+                            .read(appDataProvider.notifier)
+                            .deleteGoal(existing.id);
+                        Navigator.of(context).pop();
+                      },
+                      child: const Text('Delete goal'),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -508,106 +544,124 @@ class PlanScreen extends ConsumerWidget {
     var dueDate = DateTime.now().add(const Duration(days: 7));
     var isIncome = false;
     var cadence = 'Monthly';
+    final initialDueDate = dueDate;
+    bool isDirty() =>
+        nameController.text.isNotEmpty ||
+        amountController.text.isNotEmpty ||
+        isIncome ||
+        cadence != 'Monthly' ||
+        dueDate != initialDueDate;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.sm,
-              AppSpacing.lg,
-              sheetBottomPadding(context),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Add bill or recurring income',
-                  style: context.text.titleLarge,
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(value: false, label: Text('Bill')),
-                    ButtonSegment(value: true, label: Text('Expected income')),
-                  ],
-                  selected: {isIncome},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (selection) =>
-                      setSheetState(() => isIncome = selection.first),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                TextField(
-                  controller: nameController,
-                  decoration: const InputDecoration(labelText: 'Name'),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                TextField(
-                  controller: amountController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+      // Ahmed 2026-12-27: an accidental slide-down must not wipe the
+      // form. Close only via Save, Delete, or the X (guard asks
+      // before discarding unsaved changes).
+      isDismissible: false,
+      enableDrag: false,
+      builder: (context) => FormSheetGuard(
+        isDirty: isDirty,
+        child: StatefulBuilder(
+          builder: (context, setSheetState) => Padding(
+            padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.sm,
+                AppSpacing.lg,
+                sheetBottomPadding(context),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SheetHeader(title: 'Add bill or recurring income'),
+                  const SizedBox(height: AppSpacing.lg),
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(value: false, label: Text('Bill')),
+                      ButtonSegment(
+                        value: true,
+                        label: Text('Expected income'),
+                      ),
+                    ],
+                    selected: {isIncome},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (selection) =>
+                        setSheetState(() => isIncome = selection.first),
                   ),
-                  decoration: InputDecoration(
-                    labelText: 'Expected amount',
-                    prefixText: '${data.settings.currencyCode} ',
+                  const SizedBox(height: AppSpacing.md),
+                  TextField(
+                    controller: nameController,
+                    decoration: const InputDecoration(labelText: 'Name'),
                   ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                DropdownButtonFormField<String>(
-                  initialValue: cadence,
-                  decoration: const InputDecoration(labelText: 'Cadence'),
-                  items: const ['Weekly', 'Monthly', 'Quarterly', 'Yearly']
-                      .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                      .toList(),
-                  onChanged: (value) =>
-                      setSheetState(() => cadence = value ?? 'Monthly'),
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.calendar_today_outlined),
-                  title: const Text('Next due date'),
-                  trailing: Text(formatDate(dueDate)),
-                  onTap: () async {
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: dueDate,
-                      firstDate: DateTime(2000),
-                      lastDate: DateTime.now().add(const Duration(days: 3650)),
-                    );
-                    if (picked != null) {
-                      setSheetState(() => dueDate = picked);
-                    }
-                  },
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                FilledButton(
-                  onPressed: () {
-                    final amount = Money.parseToMinor(amountController.text);
-                    if (amount == null || nameController.text.trim().isEmpty) {
-                      return;
-                    }
-                    ref
-                        .read(appDataProvider.notifier)
-                        .upsertBill(
-                          Bill(
-                            id: newId(),
-                            name: nameController.text.trim(),
-                            amountMinor: amount,
-                            dueDate: dueDate,
-                            cadence: cadence,
-                            isIncome: isIncome,
-                          ),
-                        );
-                    Navigator.of(context).pop();
-                  },
-                  child: const Text('Save'),
-                ),
-              ],
+                  const SizedBox(height: AppSpacing.md),
+                  TextField(
+                    controller: amountController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: 'Expected amount',
+                      prefixText: '${data.settings.currencyCode} ',
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  DropdownButtonFormField<String>(
+                    initialValue: cadence,
+                    decoration: const InputDecoration(labelText: 'Cadence'),
+                    items: const ['Weekly', 'Monthly', 'Quarterly', 'Yearly']
+                        .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                        .toList(),
+                    onChanged: (value) =>
+                        setSheetState(() => cadence = value ?? 'Monthly'),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.calendar_today_outlined),
+                    title: const Text('Next due date'),
+                    trailing: Text(formatDate(dueDate)),
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: dueDate,
+                        firstDate: DateTime(2000),
+                        lastDate: DateTime.now().add(
+                          const Duration(days: 3650),
+                        ),
+                      );
+                      if (picked != null) {
+                        setSheetState(() => dueDate = picked);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  FilledButton(
+                    onPressed: () {
+                      final amount = Money.parseToMinor(amountController.text);
+                      if (amount == null ||
+                          nameController.text.trim().isEmpty) {
+                        return;
+                      }
+                      ref
+                          .read(appDataProvider.notifier)
+                          .upsertBill(
+                            Bill(
+                              id: newId(),
+                              name: nameController.text.trim(),
+                              amountMinor: amount,
+                              dueDate: dueDate,
+                              cadence: cadence,
+                              isIncome: isIncome,
+                            ),
+                          );
+                      Navigator.of(context).pop();
+                    },
+                    child: const Text('Save'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

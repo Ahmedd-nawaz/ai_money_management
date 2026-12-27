@@ -535,48 +535,54 @@ class ProfileScreen extends ConsumerWidget {
     final controller = TextEditingController(
       text: Money.toInputText(initialMinor),
     );
+    final initialText = controller.text;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (context) => Padding(
-        padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
+      isDismissible: false,
+      enableDrag: false,
+      builder: (context) => FormSheetGuard(
+        isDirty: () => controller.text != initialText,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.sm,
-            AppSpacing.lg,
-            sheetBottomPadding(context),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(title, style: context.text.titleLarge),
-              const SizedBox(height: AppSpacing.lg),
-              TextField(
-                controller: controller,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+          padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.sm,
+              AppSpacing.lg,
+              sheetBottomPadding(context),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SheetHeader(title: title),
+                const SizedBox(height: AppSpacing.lg),
+                TextField(
+                  controller: controller,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: 'Amount',
+                    prefixText: '$currency ',
+                  ),
                 ),
-                autofocus: true,
-                decoration: InputDecoration(
-                  labelText: 'Amount',
-                  prefixText: '$currency ',
+                const SizedBox(height: AppSpacing.lg),
+                FilledButton(
+                  onPressed: () {
+                    final text = controller.text.trim();
+                    final minor = text == '0' ? 0 : Money.parseToMinor(text);
+                    if (minor == null) return;
+                    onSave(minor);
+                    Navigator.of(context).pop();
+                  },
+                  child: const Text('Save'),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              FilledButton(
-                onPressed: () {
-                  final text = controller.text.trim();
-                  final minor = text == '0' ? 0 : Money.parseToMinor(text);
-                  if (minor == null) return;
-                  onSave(minor);
-                  Navigator.of(context).pop();
-                },
-                child: const Text('Save'),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -597,100 +603,116 @@ class ProfileScreen extends ConsumerWidget {
     );
     var type = existing?.type ?? AccountType.checking;
     var included = existing?.includedInOverview ?? true;
+    final initialName = nameController.text;
+    final initialBalance = balanceController.text;
+    final initialType = type;
+    final initialIncluded = included;
+    bool isDirty() =>
+        nameController.text != initialName ||
+        balanceController.text != initialBalance ||
+        type != initialType ||
+        included != initialIncluded;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.sm,
-              AppSpacing.lg,
-              sheetBottomPadding(context),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  existing == null ? 'Add account' : 'Edit account',
-                  style: context.text.titleLarge,
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                TextField(
-                  controller: nameController,
-                  decoration: const InputDecoration(labelText: 'Account name'),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                DropdownButtonFormField<AccountType>(
-                  initialValue: type,
-                  decoration: const InputDecoration(labelText: 'Type'),
-                  items: AccountType.values
-                      .map(
-                        (t) => DropdownMenuItem(value: t, child: Text(t.label)),
-                      )
-                      .toList(),
-                  onChanged: (value) =>
-                      setSheetState(() => type = value ?? type),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                TextField(
-                  controller: balanceController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+      isDismissible: false,
+      enableDrag: false,
+      builder: (context) => FormSheetGuard(
+        isDirty: isDirty,
+        child: StatefulBuilder(
+          builder: (context, setSheetState) => Padding(
+            padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.sm,
+                AppSpacing.lg,
+                sheetBottomPadding(context),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SheetHeader(
+                    title: existing == null ? 'Add account' : 'Edit account',
                   ),
-                  decoration: InputDecoration(
-                    labelText: 'Opening balance',
-                    prefixText: '${data.settings.currencyCode} ',
+                  const SizedBox(height: AppSpacing.lg),
+                  TextField(
+                    controller: nameController,
+                    decoration: const InputDecoration(
+                      labelText: 'Account name',
+                    ),
                   ),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Include in overview'),
-                  subtitle: const Text(
-                    'Counted in total balance and available-to-spend',
+                  const SizedBox(height: AppSpacing.md),
+                  DropdownButtonFormField<AccountType>(
+                    initialValue: type,
+                    decoration: const InputDecoration(labelText: 'Type'),
+                    items: AccountType.values
+                        .map(
+                          (t) =>
+                              DropdownMenuItem(value: t, child: Text(t.label)),
+                        )
+                        .toList(),
+                    onChanged: (value) =>
+                        setSheetState(() => type = value ?? type),
                   ),
-                  value: included,
-                  onChanged: (value) => setSheetState(() => included = value),
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                FilledButton(
-                  onPressed: () {
-                    if (nameController.text.trim().isEmpty) return;
-                    final account = Account(
-                      id: existing?.id ?? newId(),
-                      name: nameController.text.trim(),
-                      type: type,
-                      openingBalanceMinor:
-                          Money.parseToMinor(balanceController.text) ?? 0,
-                      includedInOverview: included,
-                    );
-                    final notifier = ref.read(appDataProvider.notifier);
-                    if (existing == null) {
-                      notifier.addAccount(account);
-                    } else {
-                      notifier.updateAccount(account);
-                    }
-                    Navigator.of(context).pop();
-                  },
-                  child: const Text('Save account'),
-                ),
-                if (existing != null) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  OutlinedButton(
+                  const SizedBox(height: AppSpacing.md),
+                  TextField(
+                    controller: balanceController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: 'Opening balance',
+                      prefixText: '${data.settings.currencyCode} ',
+                    ),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Include in overview'),
+                    subtitle: const Text(
+                      'Counted in total balance and available-to-spend',
+                    ),
+                    value: included,
+                    onChanged: (value) => setSheetState(() => included = value),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  FilledButton(
                     onPressed: () {
-                      ref
-                          .read(appDataProvider.notifier)
-                          .deleteAccount(existing.id);
+                      if (nameController.text.trim().isEmpty) return;
+                      final account = Account(
+                        id: existing?.id ?? newId(),
+                        name: nameController.text.trim(),
+                        type: type,
+                        openingBalanceMinor:
+                            Money.parseToMinor(balanceController.text) ?? 0,
+                        includedInOverview: included,
+                      );
+                      final notifier = ref.read(appDataProvider.notifier);
+                      if (existing == null) {
+                        notifier.addAccount(account);
+                      } else {
+                        notifier.updateAccount(account);
+                      }
                       Navigator.of(context).pop();
                     },
-                    child: const Text('Delete account'),
+                    child: const Text('Save account'),
                   ),
+                  if (existing != null) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    OutlinedButton(
+                      onPressed: () {
+                        ref
+                            .read(appDataProvider.notifier)
+                            .deleteAccount(existing.id);
+                        Navigator.of(context).pop();
+                      },
+                      child: const Text('Delete account'),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -905,18 +927,21 @@ class PrivacyScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  'This Phase 0 build is local-first: transactions, '
-                  'budgets, goals, bills, and accounts are stored only '
-                  'on this device. There is no bank connection, no '
-                  'account, and no server receiving your financial '
-                  'data.\n\n'
-                  'The AI assistant calculates answers on-device from '
-                  'your recorded entries and shows the figures behind '
-                  'them. It never invents transactions or balances, '
-                  'and quick-add entries can always be undone.\n\n'
-                  'When cloud accounts launch, this page will explain '
-                  'exactly what is synced, how it is protected, and '
-                  'how to export or delete it before you opt in.',
+                  'Your transactions, budgets, goals, bills, and '
+                  'accounts are stored on this device and, when you '
+                  'are signed in, synced to your own Supabase '
+                  'account. There is no bank connection.\n\n'
+                  'The AI assistant is not a financial adviser; it '
+                  'only helps you understand your own records. When '
+                  'Gemini is connected, a compact summary of your '
+                  'balances, totals, budgets, goals, bills and '
+                  'recent transactions is sent to Google to answer '
+                  '— never your email, date of birth, passwords, or '
+                  'transaction notes. Without a Gemini key, answers '
+                  'are calculated on-device. AI quick-add always '
+                  'shows a preview before saving and can be undone.\n\n'
+                  'Voice quick-add uses the microphone only when '
+                  'you tap Speak.',
                   style: context.text.bodyMedium,
                 ),
               ],

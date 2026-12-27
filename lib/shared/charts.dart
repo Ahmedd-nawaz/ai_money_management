@@ -139,27 +139,18 @@ class _BarsPainter extends CustomPainter {
       old.gridColor != gridColor;
 }
 
-/// Donut chart for category shares. [slices] are (label, valueMinor);
-/// colours cycle through a restrained palette derived from the accent.
+/// Donut chart for category shares. [slices] are (label, valueMinor).
+/// Red-family ramp matching the expense bars (Ahmed, 2026-12-27:
+/// spend-by-category circle red too); see AppColors.categoryChart*.
 class DonutChart extends StatelessWidget {
   const DonutChart({super.key, required this.slices, this.size = 150});
 
   final List<(String, int)> slices;
   final double size;
 
-  static List<Color> palette(BuildContext context) {
-    final accent = context.accent;
-    final secondary = context.secondaryText;
-    return [
-      accent,
-      accent.withValues(alpha: 0.65),
-      secondary.withValues(alpha: 0.8),
-      accent.withValues(alpha: 0.4),
-      secondary.withValues(alpha: 0.5),
-      accent.withValues(alpha: 0.25),
-      secondary.withValues(alpha: 0.3),
-    ];
-  }
+  static List<Color> palette(BuildContext context) => context.isDark
+      ? AppColors.categoryChartDark
+      : AppColors.categoryChartLight;
 
   @override
   Widget build(BuildContext context) {

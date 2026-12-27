@@ -1,7 +1,11 @@
 # AI Money Management
 
 A premium, calm, local-first AI money management app built with Flutter.
-Phase 6B: complete local features plus real Supabase email/password
+Phase 8: real Gemini AI for testing (grounded chat about your own
+records + voice/type Quick add with AI with a checked preview and a
+clear not-a-financial-adviser disclaimer; free AI Studio key via
+--dart-define=GEMINI_API_KEY, on-device fallback when unconfigured),
+plus complete local features, real Supabase email/password
 auth (required name, 18+ date-of-birth age gate at sign-up,
 verification, reset, change email/password, show/hide password),
 native Google sign-in with account linking and a one-time
@@ -12,7 +16,8 @@ sign-in, offline changes queue and upload later, deletes propagate
 as soft deletes; migration 09 adds the planning soft-delete
 columns). All of it activates when configured via --dart-define.
 See docs/PHASE_3_SETUP.md, docs/PHASE_4_SETUP.md,
-docs/PHASE_6A_SETUP.md and docs/PHASE_6B_SETUP.md. Phone OTP
+docs/PHASE_6A_SETUP.md, docs/PHASE_6B_SETUP.md and
+docs/PHASE_8_SETUP.md. Phone OTP
 (Phase 5) was skipped by decision and its buttons were removed.
 The age gate is self-declared date of birth,
 not identity/KYC verification; date of birth is stored only on the
@@ -36,10 +41,12 @@ billing arrive in later phases, if ever.
 - Plan: overall + category budgets (with rollover), savings goals with
   required monthly pace, pause/archive, bills & recurring payments with
   mark-paid, and a labeled 30-day cash-flow estimate.
-- Insights: spending by category (donut) and merchant, comparable
+- Insights: spending by category (red donut) and merchant, comparable
   month-over-month, budget performance, 30-day balance trend, and an AI
-  assistant that answers deterministically from your recorded data with
-  visible evidence — plus quick-add ("spent 1200 on groceries") with undo.
+  assistant (Gemini when configured, deterministic on-device answers
+  otherwise, clearly labeled) — plus Quick add with AI from the +
+  menu: speak or type in English/Roman Urdu/Urdu, check the preview,
+  then save with undo.
 - Profile: manual accounts (checking/savings/credit card/cash) with
   included-in-overview toggles, currency (PKR default), starting
   balance, safety buffer, System/Light/Dark appearance, notification
@@ -63,10 +70,12 @@ billing arrive in later phases, if ever.
 - Premium prices are placeholders ("Price to be announced") in
   `lib/app/config/app_config.dart`. No billing is connected; core data
   is never locked behind a plan.
-- The AI assistant is a deterministic on-device engine over your
-  records (no external AI API key in the app). It never invents
-  figures. A backend AI can replace it behind
-  `AiAssistantService` later.
+- The AI assistant is not a financial adviser. With a Gemini key
+  supplied locally it answers only from a compact summary of your
+  records (never email/DOB/passwords/notes); without a key it falls
+  back to deterministic on-device answers, labeled as such. The
+  direct client key is testing-only — production must proxy via a
+  Supabase Edge Function (docs/PHASE_8_SETUP.md).
 - CSV export copies to the clipboard; native file sharing comes later.
 - The app starts empty (one zero-balance Cash account). No demo or
   fake financial data is presented as real.

@@ -35,6 +35,33 @@ abstract final class AppConfig {
     'GOOGLE_IOS_CLIENT_ID',
   );
 
+  // Gemini AI (Phase 8, TESTING ONLY). Ahmed supplies his own free
+  // Google AI Studio key locally via --dart-define=GEMINI_API_KEY.
+  // A client-embedded key can be extracted from the app binary, so
+  // this is acceptable only for his own testing build; production
+  // must proxy through a Supabase Edge Function with the key as a
+  // server secret (docs/PHASE_8_SETUP.md). Never commit a real key.
+  static const String geminiApiKey = String.fromEnvironment('GEMINI_API_KEY');
+
+  /// Model is configurable because free-tier model availability
+  /// changes (Gemini 2.5 was retired for new projects in Dec 2026).
+  /// Default is the current free-tier Flash-Lite; override with
+  /// --dart-define=GEMINI_MODEL=... if Google moves the free tier.
+  static const String geminiModel = String.fromEnvironment(
+    'GEMINI_MODEL',
+    defaultValue: 'gemini-3.5-flash-lite',
+  );
+
+  static bool isValidGeminiConfig(String key, String model) {
+    final k = key.trim();
+    if (k.length < 20 || k.contains('<') || k.contains(' ')) return false;
+    if (k.toUpperCase().contains('YOUR')) return false;
+    return RegExp(r'^[a-z0-9][a-z0-9.\-]*$').hasMatch(model.trim());
+  }
+
+  static bool get geminiAiEnabled =>
+      isValidGeminiConfig(geminiApiKey, geminiModel);
+
   /// Plausible Google OAuth client ID; rejects placeholders.
   static bool isValidGoogleClientId(String value) {
     final v = value.trim();
@@ -84,6 +111,9 @@ abstract final class AppConfig {
   static const bool bankLinkingEnabled = false;
   static const bool revenueCatEnabled = false;
   static const bool pushNotificationsEnabled = false;
+
+  /// Server-proxied AI (production path) is not built yet; Phase 8
+  /// uses the testing-only direct Gemini key above.
   static const bool backendAiEnabled = false;
 
   /// The single Premium entitlement identifier (RevenueCat, later phase).
