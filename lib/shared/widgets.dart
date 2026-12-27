@@ -135,19 +135,29 @@ class SectionHeader extends StatelessWidget {
     required this.title,
     this.actionLabel,
     this.onAction,
+    this.actionSemanticLabel,
   });
 
   final String title;
   final String? actionLabel;
   final VoidCallback? onAction;
 
+  /// Screen-reader name when [actionLabel] alone is ambiguous
+  /// (five identical "Add" buttons, audit F7).
+  final String? actionSemanticLabel;
+
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: Row(
         children: [
-          Expanded(child: Text(title, style: context.text.titleMedium)),
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(title, style: context.text.titleMedium),
+            ),
+          ),
           if (actionLabel != null && onAction != null)
             TextButton(
               onPressed: onAction,
@@ -157,7 +167,10 @@ class SectionHeader extends StatelessWidget {
                 // target, below platform guidance).
                 minimumSize: const Size(48, 48),
               ),
-              child: Text(actionLabel!),
+              child: Semantics(
+                label: actionSemanticLabel,
+                child: Text(actionLabel!),
+              ),
             ),
         ],
       ),

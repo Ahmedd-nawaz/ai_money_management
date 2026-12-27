@@ -32,6 +32,13 @@ class ActivityScreen extends ConsumerStatefulWidget {
 class _ActivityScreenState extends ConsumerState<ActivityScreen> {
   String _query = '';
   _Filter _filter = _Filter.all;
+  final _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   bool _matches(Transaction t) {
     final typeOk = switch (_filter) {
@@ -84,10 +91,22 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
               AppSpacing.sm,
             ),
             child: TextField(
+              controller: _searchController,
               onChanged: (value) => setState(() => _query = value.trim()),
-              decoration: const InputDecoration(
-                hintText: 'Search transactions',
-                prefixIcon: Icon(Icons.search),
+              decoration: InputDecoration(
+                labelText: 'Search transactions',
+                hintText: 'Name, category or note',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.clear),
+                        tooltip: 'Clear search',
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
               ),
             ),
           ),
@@ -110,21 +129,29 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
           const SizedBox(height: AppSpacing.sm),
           Expanded(
             child: filtered.isEmpty
-                ? EmptyState(
-                    icon: Icons.receipt_long_outlined,
-                    title: data.transactions.isEmpty
-                        ? 'No transactions yet'
-                        : 'Nothing matches',
-                    message: data.transactions.isEmpty
-                        ? 'Add your first income or expense with the + '
-                              'button and it will appear here.'
-                        : 'Try a different search or filter.',
-                    actionLabel: data.transactions.isEmpty
-                        ? 'Add transaction'
-                        : null,
-                    onAction: data.transactions.isEmpty
-                        ? () => showAddTransactionSheet(context)
-                        : null,
+                ? Center(
+                    child: EmptyState(
+                      icon: Icons.receipt_long_outlined,
+                      title: data.transactions.isEmpty
+                          ? 'No transactions yet'
+                          : 'Nothing matches',
+                      message: data.transactions.isEmpty
+                          ? 'Add your first income or expense and it '
+                                'will appear here.'
+                          : 'Try a different search or filter.',
+                      actionLabel: data.transactions.isEmpty
+                          ? 'Add transaction'
+                          : 'Clear search & filter',
+                      onAction: data.transactions.isEmpty
+                          ? () => showAddTransactionSheet(context)
+                          : () {
+                              _searchController.clear();
+                              setState(() {
+                                _query = '';
+                                _filter = _Filter.all;
+                              });
+                            },
+                    ),
                   )
                 : ListView.builder(
                     // Lazy: day groups below the fold are not built

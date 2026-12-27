@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../app/theme.dart';
+import '../core/models.dart' show kCategories;
 
 /// Clean custom-painted charts (no chart package dependency).
 /// Every chart is paired with labels and a text summary by its caller,
@@ -140,33 +141,72 @@ class _BarsPainter extends CustomPainter {
 }
 
 /// Donut chart for category shares. [slices] are (label, valueMinor).
-/// Red-family ramp matching the expense bars (Ahmed, 2026-12-27:
-/// spend-by-category circle red too); see AppColors.categoryChart*.
+/// Distinct stable color per category (Ahmed, Phase 11);
+/// see AppColors.categoryChart*.
 class DonutChart extends StatelessWidget {
-  const DonutChart({super.key, required this.slices, this.size = 150});
+  const DonutChart({
+    super.key,
+    required this.slices,
+    this.size = 150,
+    this.centerLabel,
+  });
 
   final List<(String, int)> slices;
   final double size;
+
+  /// Total shown in the donut center (audit F12).
+  final String? centerLabel;
 
   static List<Color> palette(BuildContext context) => context.isDark
       ? AppColors.categoryChartDark
       : AppColors.categoryChartLight;
 
+  /// Stable color for a category name: known categories keep their
+  /// palette slot across sessions/themes; unknown names hash into
+  /// the palette deterministically.
+  static Color colorForCategory(BuildContext context, String category) {
+    final colors = palette(context);
+    final known = kCategories.indexOf(category);
+    if (known >= 0) return colors[known % colors.length];
+    // Unknown/custom categories share the Other color so they can
+    // never collide with a known category in the same donut.
+    return colors[kCategories.indexOf('Other') % colors.length];
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colors = palette(context);
+    final colors = [
+      for (final slice in slices) colorForCategory(context, slice.$1),
+    ];
     return Semantics(
-      label: 'Category spending donut chart',
+      label:
+          'Category spending donut chart: '
+          '${slices.map((s) => s.$1).join(', ')}',
       child: RepaintBoundary(
         child: SizedBox(
           width: size,
           height: size,
-          child: CustomPaint(
-            painter: _DonutPainter(
-              slices: slices,
-              colors: colors,
-              trackColor: context.borderColor,
-            ),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              CustomPaint(
+                size: Size.square(size),
+                painter: _DonutPainter(
+                  slices: slices,
+                  colors: colors,
+                  trackColor: context.borderColor,
+                ),
+              ),
+              if (centerLabel != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  child: Text(
+                    centerLabel!,
+                    textAlign: TextAlign.center,
+                    style: context.text.titleMedium,
+                  ),
+                ),
+            ],
           ),
         ),
       ),

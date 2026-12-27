@@ -1,6 +1,10 @@
 # AI Money Management
 
 A premium, calm, local-first AI money management app built with Flutter.
+Phase 11 (docs/PHASE_11_SETUP.md): AI chat memory (history sent
+to Gemini + on-device pending intent, Roman Urdu manga/hazar),
+mic text clears on send, distinct stable color per category in
+Insights, design audit (docs/DESIGN_AUDIT_PHASE11.md).
 Phase 10 fixes (docs/PHASE_10_FIXES.md): local wipe no longer
 soft-deletes cloud data (re-downloads instead; restore SQL for
 already-affected rows), branded splash/loading instead of a

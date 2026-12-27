@@ -267,7 +267,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
                 FilledButton(
                   key: const ValueKey('delete_account_confirm'),
                   style: FilledButton.styleFrom(
-                    backgroundColor: context.negativeColor,
+                    backgroundColor: AppColors.negative,
                     foregroundColor: Colors.white,
                   ),
                   onPressed: _confirmed && !_deleting ? _delete : null,

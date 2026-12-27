@@ -207,6 +207,7 @@ class ProfileScreen extends ConsumerWidget {
           SectionHeader(
             title: 'Accounts',
             actionLabel: 'Add',
+            actionSemanticLabel: 'Add account',
             onAction: () => _showAccountSheet(context, ref),
           ),
           SectionCard(
@@ -385,7 +386,7 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                   child: Text(
                     'Preferences are saved now. Notification delivery is '
-                    'not connected yet in this Phase 0 build, so nothing '
+                    'not connected yet, so nothing '
                     'will be sent until that phase launches.',
                     style: context.text.bodySmall,
                   ),
@@ -524,7 +525,7 @@ class ProfileScreen extends ConsumerWidget {
           ),
           const SizedBox(height: AppSpacing.lg),
           Text(
-            '${AppConfig.appName} · local-first build',
+            AppConfig.appName,
             style: context.text.bodySmall,
             textAlign: TextAlign.center,
           ),

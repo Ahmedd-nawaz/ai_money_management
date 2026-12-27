@@ -414,6 +414,13 @@ String? _personBefore(String lower, String marker) {
   final took = RegExp(r'\b(liye hain|liya hai|liye|liya|li)\b').hasMatch(lower);
   final got = RegExp(r'\b(milay|mile|mil gaye|mil gaya|mil gayi)\b')
       .hasMatch(lower);
+  // "Rashid se hazar manga" = borrowed 1000 from Rashid (Ahmed,
+  // Phase 11). manga/mangay/mangi after "se <person>" means the
+  // user asked for and took the money. "<person> ne manga" alone
+  // is only a request, not a completed loan, so it is not parsed.
+  final manga = RegExp(r'\b(manga|mangay|mangi|maanga|maangay)\b')
+      .hasMatch(lower);
+  if (manga && sePerson != null) return ('borrowed', sePerson);
 
   if (hasWapas && koPerson != null && (gave || lower.contains('kar'))) {
     return ('repaid_given', koPerson);
@@ -444,18 +451,12 @@ QuickAddParse? parseQuickAdd(String input, {DateTime? now}) {
   final lower = text.toLowerCase();
   final today = now ?? DateTime.now();
 
-  // Amount with optional multiplier: 2000, 2k, 2 hazar, 1.5 lakh.
-  final amountMatch = RegExp(r'(\d[\d,]*\.?\d*)\s*(k|hazar|hazaar|lakh|lac)?\b')
-      .firstMatch(lower);
-  if (amountMatch == null) return null;
-  var amountMinor = Money.parseToMinor(amountMatch.group(1)!);
-  if (amountMinor == null) return null;
-  final multiplier = switch (amountMatch.group(2)) {
-    'k' || 'hazar' || 'hazaar' => 1000,
-    'lakh' || 'lac' => 100000,
-    _ => 1,
-  };
-  amountMinor *= multiplier;
+  // Amount: digits (2000, 2k, 2 hazar, 1.5 lakh) or Roman Urdu
+  // words (hazar = 1000, paanch sau = 500, dhai hazar = 2500).
+  final amount = extractAmount(lower);
+  if (amount == null) return null;
+  final amountMinor = amount.$1;
+  final amountText = amount.$2;
 
   // Udhar Khata direction first: "Ahmed se 5000 udhar liye" is
   // money in from Ahmed, "Ahmed ko 2000 de diye" is money out.
@@ -519,10 +520,10 @@ QuickAddParse? parseQuickAdd(String input, {DateTime? now}) {
     description = onMatch.group(1)!.trim();
   } else {
     description = lower
-        .replaceAll(amountMatch.group(0)!, ' ')
+        .replaceAll(amountText, ' ')
         .replaceAll(
           RegExp(
-            r'\b(spent|paid|bought|earned|received|income|refund|refunded|pkr|rs\.?|rupay|rupaye|usd|eur|gbp|aaj|kal|parso|mene|maine|mein|ne|ka|ki|ke|ko|par|se|tha|thi|thay|hai|hain|liya|liye|li|diya|diye|di|khaya|khaye|khana|kha)\b',
+            r'\b(spent|paid|bought|earned|received|income|refund|refunded|pkr|rs\.?|rupay|rupaye|usd|eur|gbp|aaj|kal|parso|mene|maine|mein|ne|ka|ki|ke|ko|par|se|tha|thi|thay|hai|hain|liya|liye|li|diya|diye|di|khaya|khaye|khana|kha|manga|mangay|mangi|udhar|qarz|hazar|hazaar|sau|lakh)\b',
           ),
           ' ',
         )
@@ -614,4 +615,131 @@ String guessCategory(String description, TxType type) {
     if (entry.value.any(d.contains)) return entry.key;
   }
   return 'Other';
+}
+
+
+/// Roman Urdu number words (Ahmed, Phase 11: "hazar manga" must
+/// mean 1000). Values in major units.
+const Map<String, num> _urduNumbers = {
+  'aik': 1, 'ek': 1, 'do': 2, 'teen': 3, 'char': 4, 'chaar': 4,
+  'paanch': 5, 'panch': 5, 'chhe': 6, 'chay': 6, 'saat': 7,
+  'aath': 8, 'nau': 9, 'das': 10, 'gyarah': 11, 'barah': 12,
+  'bees': 20, 'tees': 30, 'chaalees': 40, 'pachaas': 50,
+  'saath': 60, 'sattar': 70, 'assi': 80, 'nabbay': 90,
+  'dedh': 1.5, 'dhai': 2.5, 'sawa': 1.25, 'pauna': 0.75,
+  'aadha': 0.5, 'adha': 0.5,
+};
+
+/// Extracts an amount from digits or Roman Urdu words.
+/// Returns (minorUnits, matchedText) or null. Handles composites
+/// like "do hazar paanch sau" = 2500 and bare "hazar" = 1000.
+(int, String)? extractAmount(String lower) {
+  final digit = RegExp(r'(\d[\d,]*\.?\d*)\s*(k|hazar|hazaar|lakh|lac)?\b')
+      .firstMatch(lower);
+  if (digit != null) {
+    final base = Money.parseToMinor(digit.group(1)!);
+    if (base != null && base > 0) {
+      final multiplier = switch (digit.group(2)) {
+        'k' || 'hazar' || 'hazaar' => 1000,
+        'lakh' || 'lac' => 100000,
+        _ => 1,
+      };
+      return (base * multiplier, digit.group(0)!);
+    }
+  }
+  // Word amounts: segments of [<number>] <scale>, summed.
+  final segment = RegExp(
+    r'\b(aik|ek|do|teen|char|chaar|paanch|panch|chhe|chay|saat|aath|nau|das|gyarah|barah|bees|tees|chaalees|pachaas|saath|sattar|assi|nabbay|dedh|dhai|sawa|pauna|aadha|adha)?\s*(hazar|hazaar|lakh|lac|sau)\b',
+  );
+  var total = 0.0;
+  String? firstText;
+  var end = 0;
+  for (final m in segment.allMatches(lower)) {
+    final scale = switch (m.group(2)) {
+      'hazar' || 'hazaar' => 1000,
+      'lakh' || 'lac' => 100000,
+      _ => 100,
+    };
+    final n = m.group(1) == null ? 1 : _urduNumbers[m.group(1)]!;
+    total += n * scale;
+    firstText ??= m.group(0);
+    end = m.end;
+  }
+  if (total > 0 && firstText != null) {
+    return ((total * 100).round(), lower.substring(0, end).trim());
+  }
+  return null;
+}
+
+/// Partial intent remembered across chat turns (Phase 11): when a
+/// message has a person but no amount, or an amount/action but no
+/// person, the next short message completes it instead of the AI
+/// forgetting ("rashid se hazar manga" -> "1000 liye hain" ->
+/// "rashid se" must stay ONE borrowed-1000-from-Rashid entry).
+class PartialIntent {
+  const PartialIntent({
+    this.personName,
+    this.amountMinor,
+    this.khataAction,
+    this.rawText = '',
+  });
+
+  final String? personName;
+  final int? amountMinor;
+  final String? khataAction;
+  final String rawText;
+
+  bool get isEmpty =>
+      personName == null && amountMinor == null && khataAction == null;
+
+  bool get isCompleteKhata =>
+      personName != null && amountMinor != null && khataAction != null;
+
+  PartialIntent merge(PartialIntent newer) => PartialIntent(
+    personName: newer.personName ?? personName,
+    amountMinor: newer.amountMinor ?? amountMinor,
+    khataAction: newer.khataAction ?? khataAction,
+    rawText: [rawText, newer.rawText].where((s) => s.isNotEmpty).join(' '),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'personName': personName,
+    'amountMinor': amountMinor,
+    'khataAction': khataAction,
+    'rawText': rawText,
+  };
+
+  factory PartialIntent.fromJson(Map<String, dynamic> json) => PartialIntent(
+    personName: json['personName'] as String?,
+    amountMinor: json['amountMinor'] as int?,
+    khataAction: json['khataAction'] as String?,
+    rawText: json['rawText'] as String? ?? '',
+  );
+}
+
+/// Extracts whatever intent fragments a message contains, even
+/// when it is not yet a complete transaction.
+PartialIntent extractPartialIntent(String input) {
+  final lower = input.toLowerCase();
+  final khata = detectKhataAction(lower);
+  final person =
+      khata?.$2 ??
+      _personBefore(lower, 'se') ??
+      _personBefore(lower, 'ko') ??
+      _personBefore(lower, 'ne');
+  String? action = khata?.$1;
+  if (action == null) {
+    if (RegExp(r'\b(liye|liya|li|manga|mangay|mangi)\b').hasMatch(lower)) {
+      // Bare "1000 liye hain" after a person was named = borrowed.
+      action = person != null ? 'borrowed' : 'borrowed';
+    } else if (RegExp(r'\b(diye|diya|di)\b').hasMatch(lower)) {
+      action = 'given';
+    }
+  }
+  return PartialIntent(
+    personName: person,
+    amountMinor: extractAmount(lower)?.$1,
+    khataAction: action,
+    rawText: input.trim(),
+  );
 }

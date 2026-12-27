@@ -72,7 +72,19 @@ class _ReportsSection extends ConsumerWidget {
       lastMonthComparableEnd,
     );
     final monthDelta = thisMonthSpent - lastMonthSpent;
-    final donutColors = DonutChart.palette(context);
+    // Top 6 + aggregated Other so slices sum to total spending
+    // and legend percentages are honest (audit F12).
+    final categoryTotal = categories.fold<int>(0, (s, e) => s + e.$2);
+    final donutSlices = <(String, int)>[];
+    var otherTotal = 0;
+    for (var i = 0; i < categories.length; i++) {
+      if (i < 6 && categories[i].$1 != 'Other') {
+        donutSlices.add(categories[i]);
+      } else {
+        otherTotal += categories[i].$2;
+      }
+    }
+    if (otherTotal > 0) donutSlices.add(('Other', otherTotal));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -90,12 +102,15 @@ class _ReportsSection extends ConsumerWidget {
               : Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    DonutChart(slices: categories.take(7).toList()),
+                    DonutChart(
+                      slices: donutSlices,
+                      centerLabel: Money.format(categoryTotal, currency),
+                    ),
                     const SizedBox(width: AppSpacing.lg),
                     Expanded(
                       child: Column(
                         children: [
-                          for (var i = 0; i < categories.take(7).length; i++)
+                          for (var i = 0; i < donutSlices.length; i++)
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 3),
                               child: Row(
@@ -104,23 +119,32 @@ class _ReportsSection extends ConsumerWidget {
                                     width: 10,
                                     height: 10,
                                     decoration: BoxDecoration(
-                                      color:
-                                          donutColors[i % donutColors.length],
+                                      color: DonutChart.colorForCategory(
+                                        context,
+                                        donutSlices[i].$1,
+                                      ),
                                       borderRadius: BorderRadius.circular(3),
                                     ),
                                   ),
                                   const SizedBox(width: AppSpacing.sm),
                                   Expanded(
                                     child: Text(
-                                      categories[i].$1,
+                                      donutSlices[i].$1,
                                       style: context.text.bodyMedium,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
                                   MoneyText(
-                                    categories[i].$2,
+                                    donutSlices[i].$2,
                                     currencyCode: currency,
                                     style: context.text.bodyMedium,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xs),
+                                  Text(
+                                    categoryTotal == 0
+                                        ? ''
+                                        : '${(donutSlices[i].$2 / categoryTotal * 100).round()}%',
+                                    style: context.text.bodySmall,
                                   ),
                                 ],
                               ),

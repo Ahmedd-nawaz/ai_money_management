@@ -83,6 +83,18 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   bool _listening = false;
   bool _loaded = false;
 
+  /// Phase 11: partial intent remembered across turns, and the
+  /// last auto-added signature so repeated fragments of the same
+  /// transaction ("1000 liye hain" after "rashid se hazar manga"
+  /// already added) never duplicate the entry.
+  PartialIntent? _pending;
+  Map<String, dynamic>? _lastAdded;
+
+  /// Incremented on send/stop so late speech partial results from
+  /// a finished dictation cannot refill the input box (Ahmed:
+  /// dictated text stayed after send).
+  int _voiceGeneration = 0;
+
   String get _historyKey {
     final owner = ref.read(appDataProvider.notifier).ownerId;
     return 'ai_chat_${owner ?? 'guest'}';
@@ -101,8 +113,27 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     super.dispose();
   }
 
+  String get _pendingKey => '${_historyKey}_pending';
+
   Future<void> _loadHistory() async {
     final prefs = ref.read(sharedPreferencesProvider);
+    try {
+      final pendingRaw = prefs?.getString(_pendingKey);
+      if (pendingRaw != null) {
+        final decoded = jsonDecode(pendingRaw) as Map<String, dynamic>;
+        if (decoded['pending'] is Map) {
+          _pending = PartialIntent.fromJson(
+            (decoded['pending'] as Map).cast<String, dynamic>(),
+          );
+        }
+        if (decoded['lastAdded'] is Map) {
+          _lastAdded = (decoded['lastAdded'] as Map)
+              .cast<String, dynamic>();
+        }
+      }
+    } catch (_) {
+      // Corrupt pending state must never break the chat.
+    }
     final raw = prefs?.getString(_historyKey);
     if (raw != null) {
       try {
@@ -132,9 +163,24 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     );
   }
 
+  void _persistPending() {
+    ref
+        .read(sharedPreferencesProvider)
+        ?.setString(
+          _pendingKey,
+          jsonEncode({'pending': _pending?.toJson(), 'lastAdded': _lastAdded}),
+        );
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
+        if (MediaQuery.disableAnimationsOf(context)) {
+          _scrollController.jumpTo(
+            _scrollController.position.maxScrollExtent,
+          );
+          return;
+        }
         _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
           duration: const Duration(milliseconds: 250),
@@ -153,14 +199,18 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   Future<void> _toggleVoice() async {
     final voice = ref.read(voiceInputProvider);
     if (_listening) {
+      _voiceGeneration++;
       await voice.stop();
       if (mounted) setState(() => _listening = false);
       return;
     }
     setState(() => _listening = true);
+    final generation = ++_voiceGeneration;
     final started = await voice.start(
       onWords: (words, isFinal) {
-        if (!mounted) return;
+        // Late partials from a dictation that was already sent or
+        // stopped must not refill the box.
+        if (!mounted || generation != _voiceGeneration) return;
         setState(() {
           _inputController.text = words;
           _inputController.selection = TextSelection.collapsed(
@@ -192,6 +242,11 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   Future<void> _send([String? preset]) async {
     final text = (preset ?? _inputController.text).trim();
     if (text.isEmpty || _sending) return;
+    _voiceGeneration++;
+    if (_listening) {
+      _listening = false;
+      ref.read(voiceInputProvider).stop();
+    }
     _inputController.clear();
     _addMessage(_ChatMessage(isUser: true, text: text));
     setState(() => _sending = true);
@@ -203,36 +258,129 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     }
   }
 
+  /// Prior turns (excluding the just-added user message) for
+  /// Gemini memory: last ~20, confirmation summaries included so
+  /// the model knows what was already added.
+  List<(bool, String)> _priorHistory() {
+    final prior = _messages.length <= 1
+        ? <_ChatMessage>[]
+        : _messages.sublist(0, _messages.length - 1);
+    return [
+      for (final m in prior)
+        (
+          m.isUser,
+          m.addedSummary.isEmpty
+              ? m.text
+              : '${m.text} ${m.addedSummary.join('; ')}',
+        ),
+    ];
+  }
+
+  bool _isDuplicateOfLastAdded(
+    List<AiParsedTransaction> parsed,
+    PartialIntent partial,
+  ) {
+    final last = _lastAdded;
+    if (last == null) return false;
+    final at = DateTime.tryParse(last['at']?.toString() ?? '');
+    if (at == null || DateTime.now().difference(at).inMinutes > 15) {
+      return false;
+    }
+    for (final tx in parsed) {
+      if (tx.amountMinor == last['amountMinor'] &&
+          tx.personName?.toLowerCase() ==
+              (last['personName']?.toString().toLowerCase()) &&
+          tx.khataAction == last['khataAction']) {
+        return true;
+      }
+    }
+    // Fragment repeating part of the last add, e.g. "1000 liye
+    // hain" or "rashid se" right after it was added.
+    final personMatch =
+        partial.personName != null &&
+        partial.personName!.toLowerCase() ==
+            last['personName']?.toString().toLowerCase();
+    final amountMatch =
+        partial.amountMinor != null &&
+        partial.amountMinor == last['amountMinor'];
+    // Only pure fragments count as repeats: "rashid se" (no
+    // action/amount) or "1000 liye hain" (amount, no person).
+    // "Ahmed ko paise de diye" has an action but no amount — that
+    // is a new intent needing clarification, not a repeat.
+    return (personMatch &&
+            partial.amountMinor == null &&
+            partial.khataAction == null) ||
+        (amountMatch && partial.personName == null);
+  }
+
+  String _alreadyAddedText() {
+    final last = _lastAdded!;
+    final currency = ref.read(appDataProvider).settings.currencyCode;
+    final amount = Money.format(last['amountMinor'] as int? ?? 0, currency);
+    final person = last['personName'];
+    return person == null
+        ? 'Ye entry pehle hi add ho chuki hai ($amount) — dobara '
+              'add nahi ki. Nayi entry hai to tafseel ke saath '
+              'likhein.'
+        : 'Ye pehle hi add ho chuka hai: $person se $amount '
+              'udhar. Dobara add nahi kiya — nayi entry hai to '
+              'tafseel ke saath likhein.';
+  }
+
   Future<void> _handle(String text) async {
     final data = ref.read(appDataProvider);
     final ai = ref.read(aiServiceProvider);
     final now = DateTime.now();
+    final partial = extractPartialIntent(text);
+    final merged = _pending?.merge(partial) ?? partial;
 
-    // Questions go straight to grounded answering.
-    if (isQuestionLike(text)) {
+    // Questions go straight to grounded answering (unless a
+    // partial transaction intent is being completed).
+    if (isQuestionLike(text) && _pending == null) {
       await _answerQuestion(text, data, now);
       return;
     }
 
-    // Transaction message: parse (Gemini, else on-device), then
-    // auto-add. No preview, no approval (Ahmed, Phase 9).
+    // Fragment of the entry just added: acknowledge, never dup.
+    if (_isDuplicateOfLastAdded(const [], partial) &&
+        parseQuickAdd(text, now: now) == null) {
+      _pending = null;
+      _persistPending();
+      _addMessage(_ChatMessage(isUser: false, text: _alreadyAddedText()));
+      return;
+    }
+
     AiParseResult result;
     var sourceNote = '';
     if (ai.isConfigured) {
       try {
-        result = await ai.parseQuickAdd(input: text, data: data, now: now);
+        result = await ai.parseQuickAdd(
+          input: text,
+          data: data,
+          now: now,
+          history: _priorHistory(),
+        );
       } on AiException catch (e) {
-        result = _localParse(text, now);
+        result = _localParseMerged(text, merged, now);
         sourceNote = result.transactions.isEmpty
             ? ''
             : ' (Gemini unavailable, parsed on-device)';
         if (result.transactions.isEmpty) {
+          _rememberPending(merged);
           _addMessage(_ChatMessage(isUser: false, text: e.message));
           return;
         }
       }
+      // Gemini unsure but remembered fragments complete it.
+      if (result.transactions.isEmpty) {
+        final local = _localParseMerged(text, merged, now);
+        if (local.transactions.isNotEmpty) {
+          result = local;
+          sourceNote = ' (parsed on-device)';
+        }
+      }
     } else {
-      result = _localParse(text, now);
+      result = _localParseMerged(text, merged, now);
       sourceNote = result.transactions.isEmpty
           ? ''
           : ' (parsed on-device; Gemini not connected)';
@@ -242,25 +390,93 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         .where((t) => t.confidence >= 0.55)
         .toList();
     if (confident.isEmpty) {
-      // Ambiguous/missing amount: ask, add nothing. If it reads
-      // like a question after all, answer it from records.
-      final clarification = result.clarification?.trim() ?? '';
-      // Questions were already routed above; anything reaching
-      // here was a transaction attempt, so clarify, never guess.
+      _rememberPending(merged);
       _addMessage(
         _ChatMessage(
           isUser: false,
-          text: clarification.isNotEmpty
-              ? clarification
-              : 'Samajh nahi aaya — amount ke saath likhein, '
-                    'e.g. "Ahmed se 5000 udhar liye" ya '
-                    '"aaj 2000 ka khana khaya". Kuch add nahi kiya.',
+          text: _clarificationFor(merged, result.clarification),
         ),
       );
       return;
     }
+    if (_isDuplicateOfLastAdded(confident, partial)) {
+      _pending = null;
+      _persistPending();
+      _addMessage(_ChatMessage(isUser: false, text: _alreadyAddedText()));
+      return;
+    }
 
+    _pending = null;
     _autoAdd(confident, sourceNote);
+    final first = confident.first;
+    _lastAdded = {
+      'amountMinor': first.amountMinor,
+      'personName': first.personName,
+      'khataAction': first.khataAction,
+      'at': DateTime.now().toIso8601String(),
+    };
+    _persistPending();
+  }
+
+  void _rememberPending(PartialIntent merged) {
+    _pending = merged.isEmpty ? null : merged;
+    _persistPending();
+  }
+
+  String _clarificationFor(PartialIntent merged, String? fromAi) {
+    final person = merged.personName;
+    if (person != null && merged.amountMinor == null) {
+      return '$person se kitne liye thay? Amount likh dein, '
+          'main yaad rakh raha hun — kuch add nahi kiya abhi.';
+    }
+    if (merged.amountMinor != null && person == null) {
+      return 'Amount mil gaya. Ye kis ke saath tha, ya kis cheez '
+          'par kharcha hua? Kuch add nahi kiya abhi.';
+    }
+    final clarification = fromAi?.trim() ?? '';
+    return clarification.isNotEmpty
+        ? clarification
+        : 'Samajh nahi aaya — amount ke saath likhein, '
+              'e.g. "rashid se hazar manga" ya '
+              '"aaj 2000 ka khana khaya". Kuch add nahi kiya.';
+  }
+
+  /// Local parse that completes remembered fragments: tries the
+  /// message alone, then merged raw text, then synthesizes a
+  /// khata entry from a complete remembered intent.
+  AiParseResult _localParseMerged(
+    String text,
+    PartialIntent merged,
+    DateTime now,
+  ) {
+    final alone = _localParse(text, now);
+    if (alone.transactions.isNotEmpty) return alone;
+    if (merged.rawText != text) {
+      final combined = _localParse(merged.rawText, now);
+      if (combined.transactions.isNotEmpty) return combined;
+    }
+    if (merged.isCompleteKhata) {
+      final moneyIn =
+          merged.khataAction == 'borrowed' ||
+          merged.khataAction == 'repaid_received' ||
+          merged.khataAction == 'received';
+      return AiParseResult(
+        transactions: [
+          AiParsedTransaction(
+            type: moneyIn ? TxType.income : TxType.expense,
+            amountMinor: merged.amountMinor!,
+            name: 'Udhar — ${merged.personName}',
+            category: kUdharCategory,
+            date: now,
+            note: merged.rawText,
+            confidence: 0.85,
+            khataAction: merged.khataAction,
+            personName: merged.personName,
+          ),
+        ],
+      );
+    }
+    return alone;
   }
 
   AiParseResult _localParse(String text, DateTime now) {
@@ -414,17 +630,11 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       return;
     }
     try {
-      final history = [
-        for (final m in _messages)
-          if (m.addedSummary.isEmpty) (m.isUser, m.text),
-      ];
       final answer = await ai.ask(
         question: text,
         data: data,
         now: now,
-        history: history.length > 6
-            ? history.sublist(history.length - 6)
-            : history,
+        history: _priorHistory(),
       );
       if (!mounted) return;
       _addMessage(_ChatMessage(isUser: false, text: answer));
@@ -502,7 +712,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
             onSelected: (value) {
               if (value == 'clear') {
                 setState(_messages.clear);
+                _pending = null;
+                _lastAdded = null;
                 _persist();
+                _persistPending();
               }
             },
             itemBuilder: (_) => const [
@@ -532,7 +745,13 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
             child: !_loaded
                 ? const Center(child: CircularProgressIndicator())
                 : _messages.isEmpty
-                ? _EmptyChat(onExample: _send)
+                ? _EmptyChat(
+                      onExample: (example) {
+                        _inputController.text = example;
+                        _inputController.selection =
+                            TextSelection.collapsed(offset: example.length);
+                      },
+                    )
                 : ListView.builder(
                     controller: _scrollController,
                     padding: const EdgeInsets.all(AppSpacing.lg),
@@ -575,8 +794,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                     onPressed: _toggleVoice,
                     visualDensity: VisualDensity.compact,
                     constraints: const BoxConstraints(
-                      minWidth: 40,
-                      minHeight: 40,
+                      minWidth: 48,
+                      minHeight: 48,
                     ),
                     padding: EdgeInsets.zero,
                     iconSize: 22,
@@ -626,8 +845,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                     onPressed: _sending ? null : () => _send(),
                     visualDensity: VisualDensity.compact,
                     constraints: const BoxConstraints(
-                      minWidth: 40,
-                      minHeight: 40,
+                      minWidth: 48,
+                      minHeight: 48,
                     ),
                     padding: EdgeInsets.zero,
                     iconSize: 20,
@@ -806,7 +1025,7 @@ class _Bubble extends StatelessWidget {
                       icon: const Icon(Icons.undo_outlined, size: 16),
                       label: const Text('Undo'),
                       style: TextButton.styleFrom(
-                        minimumSize: const Size(48, 40),
+                        minimumSize: const Size(48, 48),
                       ),
                     ),
                     TextButton.icon(
@@ -814,7 +1033,7 @@ class _Bubble extends StatelessWidget {
                       icon: const Icon(Icons.edit_outlined, size: 16),
                       label: const Text('Edit'),
                       style: TextButton.styleFrom(
-                        minimumSize: const Size(48, 40),
+                        minimumSize: const Size(48, 48),
                       ),
                     ),
                   ],

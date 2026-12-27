@@ -43,6 +43,7 @@ class _FakeAi implements AiService {
     required String input,
     required AppData data,
     required DateTime now,
+    List<(bool isUser, String text)> history = const [],
   }) async {
     if (error != null) throw error!;
     // Ahmed's example, as Gemini should parse it.
@@ -346,13 +347,10 @@ void main() {
     );
     expect(light, AppColors.categoryChartLight);
     expect(dark, AppColors.categoryChartDark);
-    for (final color in [...light, ...dark]) {
-      // Red-dominant: red channel clearly above green/blue.
-      expect(color.r, greaterThan(color.g));
-      expect(color.r, greaterThan(color.b));
-    }
-    expect(light, contains(AppColors.expenseChart));
-    expect(dark.first, AppColors.expenseChartDark);
+    // Phase 11 superseded the red ramp: distinct color per
+    // category, all palette entries unique in both themes.
+    expect(light.toSet(), hasLength(light.length));
+    expect(dark.toSet(), hasLength(dark.length));
   });
 
   // ---- Form sheet guard -------------------------------------------

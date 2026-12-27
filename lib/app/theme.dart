@@ -44,28 +44,43 @@ abstract final class AppColors {
   static const expenseChart = Color(0xFFD96C6C);
   static const expenseChartDark = Color(0xFFF28B82);
 
-  /// Spend-by-category donut (Ahmed, 2026-12-27: "circle ko bhi red
-  /// kar dein"). A red-family ramp anchored on [expenseChart] /
-  /// [expenseChartDark] so it matches the expense bars: deep to pale
-  /// rose, distinguishable by lightness, never garish. The legend
-  /// carries labels + amounts, so color is never the only cue.
+  /// Spend-by-category donut (Ahmed, Phase 11: "category ko alag
+  /// alag colors de dena" — supersedes the Phase 8 red ramp).
+  /// Premium muted categorical palette, one stable color per
+  /// category (index = kCategories order; unknown categories hash
+  /// into the same list). Legend carries labels + amounts, so
+  /// color is never the only cue.
   static const List<Color> categoryChartLight = [
-    Color(0xFFC04545),
-    Color(0xFFD96C6C),
-    Color(0xFFE08A7B),
-    Color(0xFFB85C6E),
-    Color(0xFFE5A08E),
-    Color(0xFFD98C8C),
-    Color(0xFFEDB7A8),
+    Color(0xFFB65C38), // Food & Dining — terracotta (off-accent)
+    Color(0xFF7A9A3D), // Groceries — olive
+    Color(0xFF3E6FA3), // Transport — slate blue
+    Color(0xFFB85C6E), // Rent & Home — muted rose
+    Color(0xFFA8741A), // Bills & Utilities — deep amber
+    Color(0xFF7E5AA7), // Shopping — plum
+    Color(0xFFC04545), // Health — restrained red
+    Color(0xFF2E7E8C), // Education — deep cyan
+    Color(0xFFA64D79), // Entertainment — berry
+    Color(0xFF4E89A8), // Travel — sky
+    Color(0xFF4E7D4A), // Salary — green
+    Color(0xFF8C6D3F), // Business — bronze
+    Color(0xFF666E77), // Transfer — neutral gray
+    Color(0xFF7C7468), // Other — warm gray
   ];
   static const List<Color> categoryChartDark = [
+    Color(0xFFE8A37C),
+    Color(0xFFB5CC7A),
+    Color(0xFF8FB4D9),
+    Color(0xFFE39AAB),
+    Color(0xFFE5B95F),
+    Color(0xFFB79BD6),
     Color(0xFFF28B82),
-    Color(0xFFE57373),
-    Color(0xFFF0A08A),
-    Color(0xFFF48FB1),
-    Color(0xFFFFAB91),
-    Color(0xFFEF9A9A),
-    Color(0xFFFFCCBC),
+    Color(0xFF7FC4CF),
+    Color(0xFFE39AC2),
+    Color(0xFF93C4D9),
+    Color(0xFFA3CCA1),
+    Color(0xFFD2B48C),
+    Color(0xFF929AA3),
+    Color(0xFFC4BBA9),
   ];
 }
 
@@ -109,6 +124,11 @@ ThemeData buildAppTheme(Brightness brightness) {
   final secondary = dark ? AppColors.darkSecondary : AppColors.lightSecondary;
   final accent = dark ? AppColors.darkAccent : AppColors.lightAccent;
   final border = dark ? AppColors.darkBorder : AppColors.lightBorder;
+  // Interactive boundaries (inputs/outlined/chips/segmented) need
+  // 3:1 non-text contrast; card borders stay subtle (audit F5).
+  final outlineStrong = dark
+      ? const Color(0xFF707A84)
+      : const Color(0xFF7C858E);
   final onAccent = dark ? const Color(0xFF0B0D0F) : Colors.white;
 
   final scheme = ColorScheme(
@@ -117,8 +137,8 @@ ThemeData buildAppTheme(Brightness brightness) {
     onPrimary: onAccent,
     secondary: accent,
     onSecondary: onAccent,
-    error: AppColors.negative,
-    onError: Colors.white,
+    error: dark ? AppColors.negativeDark : AppColors.negative,
+    onError: dark ? const Color(0xFF17191C) : Colors.white,
     surface: surface,
     onSurface: primary,
     surfaceContainerHighest: elevated,
@@ -135,6 +155,13 @@ ThemeData buildAppTheme(Brightness brightness) {
       color: primary,
       fontFeatures: tabular,
       letterSpacing: -0.5,
+    ),
+    headlineMedium: TextStyle(
+      fontSize: 28,
+      fontWeight: FontWeight.w600,
+      color: primary,
+      fontFeatures: tabular,
+      letterSpacing: -0.4,
     ),
     headlineSmall: TextStyle(
       fontSize: 22,
@@ -219,7 +246,7 @@ ThemeData buildAppTheme(Brightness brightness) {
       style: OutlinedButton.styleFrom(
         foregroundColor: primary,
         minimumSize: const Size.fromHeight(50),
-        side: BorderSide(color: border),
+        side: BorderSide(color: outlineStrong),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
         ),
@@ -246,7 +273,7 @@ ThemeData buildAppTheme(Brightness brightness) {
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.md),
-        borderSide: BorderSide(color: border),
+        borderSide: BorderSide(color: outlineStrong),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.md),
@@ -254,13 +281,15 @@ ThemeData buildAppTheme(Brightness brightness) {
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.md),
-        borderSide: const BorderSide(color: AppColors.negative),
+        borderSide: BorderSide(
+          color: dark ? AppColors.negativeDark : AppColors.negative,
+        ),
       ),
     ),
     chipTheme: ChipThemeData(
       backgroundColor: elevated,
       selectedColor: accent.withValues(alpha: dark ? 0.28 : 0.18),
-      side: BorderSide(color: border),
+      side: BorderSide(color: outlineStrong),
       labelStyle: TextStyle(color: primary, fontSize: 13),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.sm),
@@ -275,7 +304,7 @@ ThemeData buildAppTheme(Brightness brightness) {
         // light palette; selection still reads via tint + weight.
         foregroundColor: primary.withValues(alpha: dark ? 0.75 : 0.72),
         selectedForegroundColor: primary,
-        side: BorderSide(color: border),
+        side: BorderSide(color: outlineStrong),
         // Concentric with the 18dp card radius around it (a pill
         // inside a card reads pinched).
         shape: RoundedRectangleBorder(

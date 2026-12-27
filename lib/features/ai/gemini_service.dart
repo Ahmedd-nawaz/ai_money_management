@@ -131,6 +131,7 @@ abstract interface class AiService {
     required String input,
     required AppData data,
     required DateTime now,
+    List<(bool isUser, String text)> history = const [],
   });
 }
 
@@ -166,7 +167,7 @@ class GeminiAiService implements AiService {
   }) async {
     final context = buildAiContext(data, now);
     final contents = <Map<String, dynamic>>[
-      for (final (isUser, text) in history.take(6))
+      for (final (isUser, text) in _recentHistory(history))
         {
           'role': isUser ? 'user' : 'model',
           'parts': [
@@ -198,11 +199,22 @@ class GeminiAiService implements AiService {
     required String input,
     required AppData data,
     required DateTime now,
+    List<(bool isUser, String text)> history = const [],
   }) async {
     final text = await _generate(
       operation: 'quick_add',
       systemInstruction: _parseSystemPrompt(data, now),
       contents: [
+        // Phase 11: conversation history so fragments like
+        // "1000 liye hain" / "rashid se" resolve against earlier
+        // turns instead of the AI forgetting the person/amount.
+        for (final (isUser, text) in _recentHistory(history))
+          {
+            'role': isUser ? 'user' : 'model',
+            'parts': [
+              {'text': text},
+            ],
+          },
         {
           'role': 'user',
           'parts': [
@@ -331,6 +343,18 @@ class GeminiAiService implements AiService {
   };
 }
 
+/// Last ~20 turns, each capped, so history helps memory without
+/// blowing up cost/latency.
+List<(bool, String)> _recentHistory(List<(bool, String)> history) {
+  final recent = history.length > 20
+      ? history.sublist(history.length - 20)
+      : history;
+  return [
+    for (final (isUser, text) in recent)
+      (isUser, text.length > 500 ? text.substring(0, 500) : text),
+  ];
+}
+
 String _chatSystemPrompt(String currency) =>
     '''
 You are the assistant inside a personal money-management app. You are NOT a financial adviser; you only help the user understand their own recorded data.
@@ -340,6 +364,7 @@ Rules:
 - State the period/date range your figures cover (e.g. "this month", "last 30 days").
 - Amounts in the JSON are in $currency major units unless a field name says Minor. Format money as "$currency 2,000".
 - Spending is net of refunds; transfers between the user's own accounts are not spending. Udhar Khata principal is neither income nor spending; khataBalances in the data say who owes whom (positive balance = user must pay that person, "dene hain"; negative = that person must pay the user, "lene hain").
+- Use the conversation history: short follow-ups ("rashid se", "1000 liye hain", "kitne baki hain?") refer to the person/amount/topic from earlier turns. Never ask again for something the user already said.
 - Reply in the user's language: Roman Urdu question -> Roman Urdu answer; English -> English; Urdu script -> Urdu. Keep it short and clear.
 - If asked for personalized investment, tax, legal, or loan advice, do not give it. Briefly say you are not a financial adviser, suggest a qualified professional, and offer to explain the user's own numbers or the general concept instead.
 - Never shame the user about spending. No fear tactics.
@@ -364,7 +389,8 @@ User accounts: ${accounts.isEmpty ? 'Cash' : accounts}.
 Udhar Khata people: ${khataPeople.isEmpty ? 'none yet' : khataPeople}.
 
 Rules:
-- amount is a positive number in major units. Understand "2k" = 2000, "2 hazar" = 2000, "1.5 lakh" = 150000, "Rs 500", "PKR 500", "500 rupay".
+- amount is a positive number in major units. Understand "2k" = 2000, "2 hazar" = 2000, "1.5 lakh" = 150000, "Rs 500", "PKR 500", "500 rupay", and Roman Urdu number words: bare "hazar" = 1000, "paanch sau" = 500, "dhai hazar" = 2500, "dedh hazar" = 1500, "sawa lakh" = 125000, "do hazar paanch sau" = 2500, "bees hazar" = 20000.
+- CONVERSATION MEMORY: earlier turns are provided. A short fragment completes the earlier intent: if the user said "rashid se hazar manga", then "1000 liye hain", then "rashid se", that is ONE transaction: borrowed 1000 from Rashid. Resolve person/amount/action from history; never ask again for what was already said, and never return the same transaction twice across turns (if it was already added in an earlier turn, return empty transactions with a clarification saying it is already added).
 - type: money out for goods/services = expense; salary/business/money received = income; moving money between the user's own accounts = transfer; money returned by a shop/person for a purchase = refund.
 - Roman Urdu cues: kharcha/kharch, khana khaya, treat di, petrol dalwaya, bill bhara, kiraya diya = expense. Tankhwa mili, salary aayi, paisay milay, kamaye = income. Wapas milay/refund = refund. Account se account mein bheje/transfer kiye = transfer.
 - Categorize by meaning: khana/restaurant/treat/chai = Food & Dining; rashan/groceries/sabzi = Groceries; petrol/uber/rickshaw = Transport; kiraya = Rent & Home; bijli/gas/internet bill = Bills & Utilities; kapray/shopping = Shopping; dawaai/doctor = Health; fees/course = Education; movie/game = Entertainment; safar/hotel = Travel; tankhwa = Salary.
@@ -380,6 +406,7 @@ Rules:
   * "Ahmed ne 2000 wapas kar diye" / "Ahmed se 2000 wapas milay" = repaid_received: money IN, reduces what Ahmed owes user. type income.
   * "Ahmed ko 2000 de diye hain" (no udhar/wapas word) = given: money OUT to Ahmed; the app resolves repayment-vs-new-loan from Ahmed's balance above. type expense.
   * "Ahmed ne 2000 diye" / "Ahmed se 2000 milay" = received: money IN from Ahmed. type income.
+  * "Rashid se hazar manga" / "Rashid se 1000 mangay thay" = borrowed: manga/mangay/mangi after "<person> se" means the user asked for and took the money — money IN, user owes Rashid 1000, category Udhar, confidence 0.9. "<person> ne manga" alone is only a request, not a completed loan — clarify instead of adding.
   * Person name is the name before se/ko/ne. Never treat aaj/kal/mene/bank/cash as a person.
   * For non-udhar transactions set khataAction "none" and omit personName.
 - confidence: 0..1, honest. Below 0.6 when category or type is a guess.
@@ -388,7 +415,8 @@ Examples:
 "aaj mene 2000 ka khana kha liye doston ne treat mang li thi" -> expense 2000, Food & Dining, name "Food with friends", note "Doston ne treat mang li thi", date $today, confidence 0.9.
 "tankhwa 80000 mil gayi" -> income 80000, Salary.
 "kal petrol 3 hazar ka dalwaya" -> expense 3000, Transport, yesterday.
-"bijli ka bill 4500 bhara easypaisa se" -> expense 4500, Bills & Utilities, accountName matching easypaisa if present.''';
+"bijli ka bill 4500 bhara easypaisa se" -> expense 4500, Bills & Utilities, accountName matching easypaisa if present.
+"rashid se hazar manga" -> borrowed 1000, personName Rashid, category Udhar, type income, confidence 0.9.''';
 }
 
 /// Compact, capped context computed locally from the user's own

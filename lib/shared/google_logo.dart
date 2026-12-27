@@ -36,8 +36,8 @@ class GoogleLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      label: 'Google',
+    // Button already announces "Continue with Google".
+    return ExcludeSemantics(
       child: CustomPaint(
         size: Size.square(size),
         painter: _GoogleLogoPainter(),

@@ -54,6 +54,7 @@ class PlanScreen extends ConsumerWidget {
           SectionHeader(
             title: 'Budgets',
             actionLabel: 'Add',
+            actionSemanticLabel: 'Add budget',
             onAction: () => _showBudgetSheet(context, ref),
           ),
           if (data.budgets.isEmpty)
@@ -94,6 +95,7 @@ class PlanScreen extends ConsumerWidget {
           SectionHeader(
             title: 'Savings goals',
             actionLabel: 'Add',
+            actionSemanticLabel: 'Add savings goal',
             onAction: () => _showGoalSheet(context, ref),
           ),
           if (activeGoals.isEmpty)
@@ -133,6 +135,7 @@ class PlanScreen extends ConsumerWidget {
           SectionHeader(
             title: 'Bills and recurring',
             actionLabel: 'Add',
+            actionSemanticLabel: 'Add bill',
             onAction: () => _showBillSheet(context, ref),
           ),
           if (sortedBills.isEmpty)

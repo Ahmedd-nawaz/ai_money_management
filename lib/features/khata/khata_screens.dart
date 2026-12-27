@@ -51,6 +51,7 @@ class KhataSection extends ConsumerWidget {
         SectionHeader(
           title: 'Udhar Khata',
           actionLabel: 'Add',
+          actionSemanticLabel: 'Add udhar entry',
           onAction: () => showKhataEntrySheet(context, ref),
         ),
         if (people.isEmpty)
