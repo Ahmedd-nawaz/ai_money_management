@@ -1,13 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/strings.dart';
 import '../../app/theme.dart';
+import '../menu/app_menu.dart';
 import '../../core/app_state.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
 import '../../shared/widgets.dart';
 import '../transactions/add_transaction_sheet.dart';
 import '../transactions/transaction_detail_screen.dart';
+
+void _noopMenu() {}
 
 enum _Filter { all, income, expense, transfer, refund, pending }
 
@@ -23,7 +27,9 @@ extension on _Filter {
 }
 
 class ActivityScreen extends ConsumerStatefulWidget {
-  const ActivityScreen({super.key});
+  const ActivityScreen({super.key, this.onOpenMenu = _noopMenu});
+
+  final VoidCallback onOpenMenu;
 
   @override
   ConsumerState<ActivityScreen> createState() => _ActivityScreenState();
@@ -80,7 +86,10 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     final days = groups.keys.toList()..sort((a, b) => b.compareTo(a));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Activity')),
+      appBar: AppBar(
+        leading: MenuButton(onPressed: widget.onOpenMenu),
+        title: Text(context.strings.activity),
+      ),
       body: Column(
         children: [
           Padding(

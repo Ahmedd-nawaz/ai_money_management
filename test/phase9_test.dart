@@ -674,7 +674,7 @@ void main() {
     expect(find.textContaining('(undone)'), findsWidgets);
   });
 
-  testWidgets('plan: Udhar Khata section shows totals and person', (
+  testWidgets('menu: Udhar Khata shows totals and person (moved out of Plan Phase 14)', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -711,13 +711,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Plan').last);
+    // Phase 14: khata lives in the hamburger menu, not Plan.
+    await tester.tap(find.byKey(const ValueKey('app_menu_button')).first);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Udhar Khata'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.tap(find.text('Udhar Khata').first);
     await tester.pumpAndSettle();
     expect(find.text('Total dene hain'), findsOneWidget);
     expect(find.textContaining('3,000 dene hain'), findsWidgets);

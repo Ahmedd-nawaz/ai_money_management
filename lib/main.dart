@@ -36,6 +36,9 @@ class _BootstrapState extends State<_Bootstrap> {
   late final Future<Widget> _app = _init();
 
   Future<Widget> _init() async {
+    // Phase 14: keep the branded loading screen (app name +
+    // loader) visible briefly instead of a flash of logo.
+    final minSplash = Future<void>.delayed(const Duration(milliseconds: 900));
     final prefs = await SharedPreferences.getInstance();
     final initialData = await LocalStore.load(prefs);
     // Phase 10: AI button label flips on every cold start
@@ -64,6 +67,7 @@ class _BootstrapState extends State<_Bootstrap> {
       }
     }
 
+    await minSplash;
     return ProviderScope(
       overrides: [
         initialDataProvider.overrideWithValue(initialData),
@@ -109,15 +113,29 @@ class AppLoadingScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.account_balance_wallet_outlined,
-              size: 56,
-              color: context.accent,
+            Container(
+              width: 88,
+              height: 88,
+              decoration: BoxDecoration(
+                color: const Color(0xFF175E4D),
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: const Icon(
+                Icons.account_balance_wallet_outlined,
+                size: 44,
+                color: Color(0xFF8BCEB8),
+              ),
             ),
             const SizedBox(height: AppSpacing.lg),
             Text(
               AppConfig.appName,
               style: context.text.titleLarge,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Khata · Committee · Zakat',
+              style: context.text.bodySmall,
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: AppSpacing.xl),

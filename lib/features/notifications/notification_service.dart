@@ -33,6 +33,11 @@ import 'package:timezone/timezone.dart' as tz;
 import '../../core/app_state.dart';
 import 'reminder_plan.dart';
 
+/// Phase 14: payload of a tapped notification ('commitment:id'
+/// etc.), set by the plugin callback / launch details. The app
+/// shell listens and opens the matching confirm dialog/screen.
+final ValueNotifier<String?> notificationTapPayload = ValueNotifier(null);
+
 abstract interface class NotificationService {
   /// Replaces all pending scheduled notifications with
   /// [ReminderPlan.scheduled] and shows each
@@ -93,6 +98,11 @@ class LocalNotificationService implements NotificationService {
         // 09:00 local even if the named zone could not be read.
       }
       await _plugin.initialize(
+        onDidReceiveNotificationResponse: (response) {
+          if (response.payload != null) {
+            notificationTapPayload.value = response.payload;
+          }
+        },
         settings: const InitializationSettings(
           android: AndroidInitializationSettings('@mipmap/ic_launcher'),
           iOS: DarwinInitializationSettings(
@@ -102,6 +112,14 @@ class LocalNotificationService implements NotificationService {
           ),
         ),
       );
+      // Cold start from a notification tap.
+      try {
+        final launch = await _plugin.getNotificationAppLaunchDetails();
+        final payload = launch?.notificationResponse?.payload;
+        if (launch?.didNotificationLaunchApp == true && payload != null) {
+          notificationTapPayload.value = payload;
+        }
+      } catch (_) {}
       _initialized = true;
       return true;
     } catch (e) {

@@ -1,7 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/strings.dart';
 import '../../app/theme.dart';
+import '../../shared/skeleton.dart';
+import '../khata/commitment_due.dart';
+import '../menu/app_menu.dart';
+import '../sync/sync_coordinator.dart';
 import '../../core/app_state.dart';
 import '../../core/calculations.dart';
 import '../../core/models.dart';
@@ -11,11 +16,20 @@ import '../../shared/widgets.dart';
 import '../transactions/add_transaction_sheet.dart';
 import '../transactions/transaction_detail_screen.dart';
 
+void _noopMenu() {}
+
 class HomeScreen extends ConsumerWidget {
-  const HomeScreen({super.key, required this.onOpenTab});
+  const HomeScreen({
+    super.key,
+    required this.onOpenTab,
+    this.onOpenMenu = _noopMenu,
+  });
 
   /// Switches the shell tab (1 = Activity, 2 = Plan, 3 = Insights).
   final ValueChanged<int> onOpenTab;
+
+  /// Opens the hamburger menu (khata / committee / zakat).
+  final VoidCallback onOpenMenu;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -64,6 +78,24 @@ class HomeScreen extends ConsumerWidget {
             AppSpacing.fabClearance,
           ),
           children: [
+            // Phase 14: hamburger menu + app name header.
+            Row(
+              children: [
+                MenuButton(onPressed: onOpenMenu),
+                const SizedBox(width: AppSpacing.sm),
+                Text('AI Money Management', style: context.text.titleMedium),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            // Due khata confirmations (Phase 14).
+            const DueCommitmentsBanner(),
+            // Skeleton only while the first sync pull is running
+            // and there is nothing local to show yet.
+            if (ref.watch(syncStatusProvider).state == SyncState.syncing &&
+                data.transactions.isEmpty) ...[
+              const SkeletonCard(),
+              const SizedBox(height: AppSpacing.lg),
+            ],
             // Balance + available to spend: one hero card, one
             // dominant number. (These used to be two stacked cards
             // both shouting the same PKR 0 in the empty state.)
@@ -71,7 +103,10 @@ class HomeScreen extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Total balance', style: context.text.labelMedium),
+                  Text(
+                    context.strings.totalBalance,
+                    style: context.text.labelMedium,
+                  ),
                   const SizedBox(height: AppSpacing.xs),
                   MoneyText(
                     balance,
@@ -92,7 +127,7 @@ class HomeScreen extends ConsumerWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          'Available to spend',
+                          context.strings.availableToSpend,
                           style: context.text.titleSmall,
                         ),
                       ),
@@ -103,7 +138,9 @@ class HomeScreen extends ConsumerWidget {
                           currency,
                         ),
                         style: TextButton.styleFrom(
-                          padding: const EdgeInsets.only(left: AppSpacing.sm),
+                          padding: const EdgeInsetsDirectional.only(
+                            start: AppSpacing.sm,
+                          ),
                           alignment: Alignment.centerRight,
                         ),
                         child: const Text('How this is calculated'),
@@ -133,7 +170,7 @@ class HomeScreen extends ConsumerWidget {
                             initialType: TxType.expense,
                           ),
                           icon: const Icon(Icons.remove, size: 18),
-                          label: const Text('Add expense'),
+                          label: Text(context.strings.addExpense),
                         ),
                       ),
                       const SizedBox(width: AppSpacing.md),
@@ -144,7 +181,7 @@ class HomeScreen extends ConsumerWidget {
                             initialType: TxType.income,
                           ),
                           icon: const Icon(Icons.add, size: 18),
-                          label: const Text('Add income'),
+                          label: Text(context.strings.addIncome),
                         ),
                       ),
                     ],
@@ -200,7 +237,10 @@ class HomeScreen extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Upcoming bills', style: context.text.titleSmall),
+                        Text(
+                          context.strings.upcomingBills,
+                          style: context.text.titleSmall,
+                        ),
                         const SizedBox(height: AppSpacing.sm),
                         if (bills.isEmpty)
                           Text(
@@ -220,7 +260,7 @@ class HomeScreen extends ConsumerWidget {
                           ),
                         ],
                         _CardLink(
-                          label: 'View plan',
+                          label: context.strings.viewPlan,
                           onPressed: () => onOpenTab(2),
                         ),
                       ],
@@ -233,7 +273,10 @@ class HomeScreen extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Left of budget', style: context.text.titleSmall),
+                        Text(
+                          context.strings.leftOfBudget,
+                          style: context.text.titleSmall,
+                        ),
                         const SizedBox(height: AppSpacing.sm),
                         if (leftOfBudget == null)
                           Text('No budget yet', style: context.text.bodySmall)
@@ -245,7 +288,7 @@ class HomeScreen extends ConsumerWidget {
                           ),
                         Text('This month', style: context.text.bodySmall),
                         _CardLink(
-                          label: 'View budgets',
+                          label: context.strings.viewBudgets,
                           onPressed: () => onOpenTab(2),
                         ),
                       ],
@@ -266,8 +309,8 @@ class HomeScreen extends ConsumerWidget {
                       horizontal: AppSpacing.lg,
                     ),
                     child: SectionHeader(
-                      title: 'Recent activity',
-                      actionLabel: 'See all',
+                      title: context.strings.recentActivity,
+                      actionLabel: context.strings.seeAll,
                       onAction: () => onOpenTab(1),
                     ),
                   ),

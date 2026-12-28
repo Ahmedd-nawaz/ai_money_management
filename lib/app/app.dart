@@ -1,17 +1,22 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/app_state.dart';
 import '../core/models.dart';
 import '../features/ai/ai_chat_screen.dart';
+import '../shared/skeleton.dart';
 import '../shared/widgets.dart';
 import '../features/activity/activity_screen.dart';
 import '../features/auth/auth_providers.dart';
 import '../features/auth/auth_screens.dart';
 import '../features/home/home_screen.dart';
 import '../features/insights/insights_screen.dart';
+import '../features/khata/commitment_due.dart';
+import '../features/menu/app_menu.dart';
+import '../features/plan/committee_zakat_screens.dart';
 import '../features/notifications/notification_service.dart';
 import '../features/notifications/reminder_plan.dart';
 import '../features/plan/plan_screen.dart';
@@ -19,6 +24,7 @@ import '../features/profile/profile_screen.dart';
 import '../features/sync/sync_coordinator.dart';
 import '../features/transactions/add_transaction_sheet.dart';
 import 'ai_button_label.dart';
+import 'strings.dart';
 import 'config/app_config.dart';
 import 'theme.dart';
 
@@ -32,6 +38,10 @@ class MoneyApp extends ConsumerWidget {
     final appearance = ref.watch(
       appDataProvider.select((d) => d.settings.appearance),
     );
+    final language = ref.watch(
+      appDataProvider.select((d) => d.settings.language),
+    );
+    final strings = AppStrings(language);
     final themeMode = switch (appearance) {
       'light' => ThemeMode.light,
       'dark' => ThemeMode.dark,
@@ -49,9 +59,21 @@ class MoneyApp extends ConsumerWidget {
       navigatorKey: _navigatorKey,
       title: AppConfig.appName,
       debugShowCheckedModeBanner: false,
-      theme: appLightTheme,
-      darkTheme: appDarkTheme,
+      // Phase 14 language: Urdu script = RTL + Nastaliq theme +
+      // framework localization; Roman Urdu stays LTR.
+      locale: strings.locale,
+      supportedLocales: const [Locale('en'), Locale('ur', 'PK')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      theme: strings.isUrdu ? appLightThemeUrdu : appLightTheme,
+      darkTheme: strings.isUrdu ? appDarkThemeUrdu : appDarkTheme,
       themeMode: themeMode,
+      builder: (context, child) => LanguageScope(
+        strings: strings,
+        child: Directionality(
+          textDirection: strings.direction,
+          child: child ?? const SizedBox.shrink(),
+        ),
+      ),
       home: const _Root(),
     );
   }
@@ -81,16 +103,77 @@ class _RootState extends ConsumerState<_Root> {
 
   static const String _permissionAskedKey = 'notifications_permission_asked_v1';
 
+  bool _dueDialogShownThisSession = false;
+
   @override
   void initState() {
     super.initState();
+    notificationTapPayload.addListener(_onNotificationTap);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _rescheduleNotifications();
+      if (mounted) {
+        _rescheduleNotifications();
+        _maybeShowDueDialog();
+        _onNotificationTap();
+      }
     });
+  }
+
+  /// Phase 14: on app open, if an Upcoming dene/lene date has
+  /// arrived, ask "de diye ya nahi?" before anything changes.
+  void _maybeShowDueDialog() {
+    if (_dueDialogShownThisSession || !mounted) return;
+    final data = ref.read(appDataProvider);
+    final due =
+        data.khataCommitments
+            .where((c) => c.needsDueConfirmation(DateTime.now()))
+            .toList()
+          ..sort((a, b) => a.dueAt.compareTo(b.dueAt));
+    if (due.isEmpty) return;
+    _dueDialogShownThisSession = true;
+    final navContext = _navigatorKey.currentContext;
+    if (navContext != null) {
+      showCommitmentDueDialog(navContext, ref, due.first);
+    }
+  }
+
+  void _onNotificationTap() {
+    final payload = notificationTapPayload.value;
+    if (payload == null || !mounted) return;
+    notificationTapPayload.value = null;
+    final nav = _navigatorKey.currentState;
+    final navContext = _navigatorKey.currentContext;
+    if (nav == null || navContext == null) return;
+    final parts = payload.split(':');
+    if (parts.length < 2) return;
+    final kind = parts.first;
+    final id = parts.sublist(1).join(':');
+    switch (kind) {
+      case 'commitment':
+        final commitment = ref
+            .read(appDataProvider)
+            .khataCommitments
+            .where((c) => c.id == id)
+            .firstOrNull;
+        if (commitment != null && commitment.isPending) {
+          _dueDialogShownThisSession = true;
+          showCommitmentDueDialog(navContext, ref, commitment);
+        } else {
+          nav.push(MaterialPageRoute(builder: (_) => const KhataScreen()));
+        }
+      case 'khata':
+        nav.push(MaterialPageRoute(builder: (_) => const KhataScreen()));
+      case 'committee':
+        nav.push(MaterialPageRoute(builder: (_) => const CommitteeScreen()));
+      case 'zakat':
+        nav.push(MaterialPageRoute(builder: (_) => const ZakatScreen()));
+      default:
+        break;
+    }
   }
 
   @override
   void dispose() {
+    notificationTapPayload.removeListener(_onNotificationTap);
     _notificationTimer?.cancel();
     super.dispose();
   }
@@ -172,6 +255,25 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell> {
   int _index = 0;
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  void _openMenu() => _scaffoldKey.currentState?.openDrawer();
+
+  /// Phase 14 back behavior (Ahmed: back closed the app from any
+  /// menu): drawer open -> close it; on a tab other than Home ->
+  /// go Home; on Home -> exit. Pushed screens and sheets are
+  /// routes above the shell, so system back pops those first and
+  /// never reaches here; dirty forms ask save/discard via
+  /// FormSheetGuard.
+  void _handleBack() {
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      _scaffoldKey.currentState?.closeDrawer();
+    } else if (_index != 0) {
+      _openTab(0);
+    } else {
+      SystemNavigator.pop();
+    }
+  }
 
   /// Tabs are built lazily on first visit, then kept alive in an
   /// [IndexedStack] so scroll position and in-progress state (search
@@ -186,63 +288,79 @@ class _AppShellState extends ConsumerState<AppShell> {
     _visited.add(index);
   });
 
-  Widget _screen(int index) => switch (index) {
-    0 => HomeScreen(onOpenTab: _openTab),
-    1 => const ActivityScreen(),
-    2 => const PlanScreen(),
-    3 => const InsightsScreen(),
-    _ => const ProfileScreen(),
-  };
+  Widget _screen(int index) {
+    final screen = switch (index) {
+      0 => HomeScreen(onOpenTab: _openTab, onOpenMenu: _openMenu),
+      1 => ActivityScreen(onOpenMenu: _openMenu),
+      2 => PlanScreen(onOpenMenu: _openMenu),
+      3 => InsightsScreen(onOpenMenu: _openMenu),
+      _ => ProfileScreen(onOpenMenu: _openMenu),
+    };
+    // Phase 14 skeletons: Activity/Plan/Insights/Profile show a
+    // skeleton during the first sync pull if nothing is loaded
+    // yet (Home shows its own skeleton card; local data renders
+    // instantly and empty states stay honest after sync).
+    if (index == 0) return screen;
+    return FirstSyncSkeletonGate(isEmpty: appDataIsEmpty, child: screen);
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: IndexedStack(
-        index: _index,
-        children: [
-          for (var i = 0; i < 5; i++)
-            if (_visited.contains(i))
-              TickerMode(enabled: i == _index, child: _screen(i))
-            else
-              const SizedBox.shrink(),
-        ],
-      ),
-      // WhatsApp-style stack (Ahmed, Phase 9): the labeled AI
-      // button floats ABOVE the + Add FAB, bottom-right, clear of
-      // the nav bar. Phase 10: Home only — hidden on every other
-      // tab, with a short fade/scale so it does not pop.
-      floatingActionButton: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 180),
-        switchInCurve: Curves.easeOut,
-        switchOutCurve: Curves.easeIn,
-        transitionBuilder: (child, animation) => FadeTransition(
-          opacity: animation,
-          child: ScaleTransition(
-            scale: Tween<double>(begin: 0.92, end: 1).animate(animation),
-            child: child,
-          ),
+    return PopScope<void>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _handleBack();
+      },
+      child: Scaffold(
+        key: _scaffoldKey,
+        drawer: AppMenuDrawer(onOpenProfile: () => _openTab(4)),
+        body: IndexedStack(
+          index: _index,
+          children: [
+            for (var i = 0; i < 5; i++)
+              if (_visited.contains(i))
+                TickerMode(enabled: i == _index, child: _screen(i))
+              else
+                const SizedBox.shrink(),
+          ],
         ),
-        child: _index == 0
-            ? Column(
-                key: const ValueKey('home_fab_stack'),
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  _AiFab(
-                    label: ref.watch(aiButtonLabelProvider),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const AiChatScreen()),
+        // WhatsApp-style stack (Ahmed, Phase 9): the labeled AI
+        // button floats ABOVE the + Add FAB, bottom-right, clear of
+        // the nav bar. Phase 10: Home only — hidden on every other
+        // tab, with a short fade/scale so it does not pop.
+        floatingActionButton: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          switchInCurve: Curves.easeOut,
+          switchOutCurve: Curves.easeIn,
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.92, end: 1).animate(animation),
+              child: child,
+            ),
+          ),
+          child: _index == 0
+              ? Column(
+                  key: const ValueKey('home_fab_stack'),
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    _AiFab(
+                      label: ref.watch(aiButtonLabelProvider),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const AiChatScreen()),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  _AddFab(onPressed: () => _showAddMenu(context)),
-                ],
-              )
-            : const SizedBox.shrink(key: ValueKey('no_fab_stack')),
+                    const SizedBox(height: AppSpacing.md),
+                    _AddFab(onPressed: () => _showAddMenu(context)),
+                  ],
+                )
+              : const SizedBox.shrink(key: ValueKey('no_fab_stack')),
+        ),
+        // Standard end-float placement: bottom-right, above the bar.
+        floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+        bottomNavigationBar: _BottomNav(index: _index, onChanged: _openTab),
       ),
-      // Standard end-float placement: bottom-right, above the bar.
-      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-      bottomNavigationBar: _BottomNav(index: _index, onChanged: _openTab),
     );
   }
 }
@@ -372,12 +490,20 @@ class _BottomNav extends StatelessWidget {
   // One outline family with similar visual weight (the previous
   // notebook/sparkle-chart glyphs read as a different set).
   static const List<_NavDestination> _destinations = [
-    _NavDestination(Icons.home_outlined, Icons.home, 'Home'),
-    _NavDestination(Icons.list_alt_outlined, Icons.list_alt, 'Activity'),
-    _NavDestination(Icons.track_changes_outlined, Icons.track_changes, 'Plan'),
-    _NavDestination(Icons.bar_chart_outlined, Icons.bar_chart, 'Insights'),
-    _NavDestination(Icons.person_outline, Icons.person, 'Profile'),
+    _NavDestination(Icons.home_outlined, Icons.home, 'home'),
+    _NavDestination(Icons.list_alt_outlined, Icons.list_alt, 'activity'),
+    _NavDestination(Icons.track_changes_outlined, Icons.track_changes, 'plan'),
+    _NavDestination(Icons.bar_chart_outlined, Icons.bar_chart, 'insights'),
+    _NavDestination(Icons.person_outline, Icons.person, 'profile'),
   ];
+
+  String _label(BuildContext context, String key) => switch (key) {
+    'home' => context.strings.home,
+    'activity' => context.strings.activity,
+    'plan' => context.strings.plan,
+    'insights' => context.strings.insights,
+    _ => context.strings.profile,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -390,16 +516,17 @@ class _BottomNav extends StatelessWidget {
       ),
       padding: EdgeInsets.only(bottom: bottomInset),
       child: SizedBox(
-        height: 68,
+        height: context.strings.isUrdu ? 80 : 68,
         child: Semantics(
           container: true,
-          label: 'Main navigation',
+          label: context.strings.mainNavigation,
           child: Row(
             children: [
               for (var i = 0; i < _destinations.length; i++)
                 Expanded(
                   child: _NavItem(
                     destination: _destinations[i],
+                    label: _label(context, _destinations[i].label),
                     selected: i == index,
                     onTap: () => onChanged(i),
                   ),
@@ -415,11 +542,13 @@ class _BottomNav extends StatelessWidget {
 class _NavItem extends StatelessWidget {
   const _NavItem({
     required this.destination,
+    required this.label,
     required this.selected,
     required this.onTap,
   });
 
   final _NavDestination destination;
+  final String label;
   final bool selected;
   final VoidCallback onTap;
 
@@ -429,7 +558,7 @@ class _NavItem extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: destination.label,
+      label: label,
       child: InkWell(
         onTap: onTap,
         child: Column(
@@ -442,7 +571,7 @@ class _NavItem extends StatelessWidget {
             ),
             const SizedBox(height: 3),
             Text(
-              destination.label,
+              label,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w500,

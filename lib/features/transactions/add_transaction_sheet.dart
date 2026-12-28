@@ -129,6 +129,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
     );
     return FormSheetGuard(
       isDirty: () => _isDirty,
+      onSave: (_) => _save(),
       child: Padding(
         padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
         child: SingleChildScrollView(

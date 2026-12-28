@@ -378,14 +378,16 @@ void main() {
     // Explicit close with unsaved data asks first.
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
-    expect(find.text('Discard changes?'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
+    // Phase 14: dirty back/X asks save entry or delete.
+    expect(find.text('Entry save karein?'), findsOneWidget);
+    expect(find.text('Save entry'), findsOneWidget);
+    await tester.tap(find.text('Keep editing'));
     await tester.pumpAndSettle();
     expect(find.text('Add budget'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Discard'));
+    await tester.tap(find.text('Delete kar dein'));
     await tester.pumpAndSettle();
     expect(find.text('Add budget'), findsNothing);
   });
@@ -400,7 +402,7 @@ void main() {
     expect(find.text('Add savings goal'), findsOneWidget);
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
-    expect(find.text('Discard changes?'), findsNothing);
+    expect(find.text('Entry save karein?'), findsNothing);
     expect(find.text('Add savings goal'), findsNothing);
   });
 

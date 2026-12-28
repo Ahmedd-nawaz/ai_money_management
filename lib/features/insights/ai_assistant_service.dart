@@ -53,7 +53,7 @@ class LocalAiAssistantService implements AiAssistantService {
       if (latest == null) {
         return AiAnswer(
           text:
-              'Zakat ka hisaab Plan tab ke Zakat calculator mein hota hai, dost — '
+              'Zakat ka hisaab menu (☰) ke Zakat calculator mein hota hai, dost — '
               'wahan sona/chandi ka rate khud likhna hota hai, main live rate invent nahi karta. '
               'Abhi aapke accounts mein kul ${fmt(accountsTotal)} hain, khata mein ${fmt(lene)} lene hain '
               'aur ${fmt(dene)} dene hain (qarz zakatable maal se minus hota hai). '
@@ -68,7 +68,7 @@ class LocalAiAssistantService implements AiAssistantService {
             '${fmt(latest.netMinor)} tha, nisab ${fmt(latest.nisabMinor)} '
             '(${latest.basis} basis), aur zakat ${fmt(latest.zakatMinor)} banti thi. '
             'Abhi accounts mein ${fmt(accountsTotal)}, khata lene ${fmt(lene)}, dene ${fmt(dene)} hain — '
-            'taaza hisaab ke liye Plan tab mein Zakat calculator dobara chala lein. '
+            'taaza hisaab ke liye yahin likhein "zakat kitni banti hai", main sona/chandi poochh kar hisaab kar dunga. '
             'Ye sirf calculator hai, fatwa nahi — tasdeeq ke liye kisi aalim se poochh lein.',
         dateRangeLabel: 'Zakat calculator',
       );
@@ -76,7 +76,7 @@ class LocalAiAssistantService implements AiAssistantService {
     if (q.contains('committee') || q.contains('bc ')) {
       if (data.committees.isEmpty) {
         return const AiAnswer(
-          text: 'Abhi koi committee record nahi hai, dost. Plan tab se bana lein, ya likhein: "committee shuru ki hai 10 banday hain har mahine 5000 meri bari 6th month hai".',
+          text: 'Abhi koi committee record nahi hai, dost. menu (☰) se bana lein, ya likhein: "committee shuru ki hai 10 banday hain har mahine 5000 meri bari 6th month hai".',
           dateRangeLabel: 'Committee',
         );
       }

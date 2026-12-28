@@ -151,6 +151,8 @@ class SyncCoordinator {
     _meta.dirtyBillIds.addAll(merge.dirtyBillIds);
     _meta.dirtyKhataPersonIds.addAll(merge.dirtyKhataPersonIds);
     _meta.dirtyKhataEntryIds.addAll(merge.dirtyKhataEntryIds);
+    // Phase 14 fix: guest-claimed Phase 13 records must queue too.
+    _meta.dirtyRecordIds.addAll(merge.dirtyRecordIds);
     if (merge.preferencesDirty) {
       _meta.preferencesDirty = true;
       _meta.preferencesUpdatedAt ??= DateTime.now();
@@ -235,6 +237,25 @@ class SyncCoordinator {
       _meta.dirtyKhataEntryIds.remove(entry.id);
       _meta.khataEntryTombstones[entry.id] = KhataEntryTombstone(
         entry: entry,
+        deletedAt: now,
+      );
+    }
+    // Phase 14 fix (Ahmed: Mark paid entry came back): Phase 13
+    // record edits/deletes were emitted by the controller but
+    // never queued here, so a paid commitment was not dirty, the
+    // cloud's still-pending row won the next merge, and the
+    // Upcoming entry resurrected. Queue them like every other
+    // record kind.
+    for (final key in change.recordIds) {
+      _meta.recordTombstones.remove(key); // undo of a delete
+      _meta.dirtyRecordIds.add(key);
+    }
+    for (final deleted in change.deletedRecords) {
+      final key = '${deleted.kind}:${deleted.payload['id']}';
+      _meta.dirtyRecordIds.remove(key);
+      _meta.recordTombstones[key] = RecordTombstone(
+        kind: deleted.kind,
+        payload: deleted.payload,
         deletedAt: now,
       );
     }
@@ -325,6 +346,9 @@ class SyncCoordinator {
         _meta.knownKhataEntryIds
           ..clear()
           ..addAll(metaCopy.knownKhataEntryIds);
+        _meta.knownRecordIds
+          ..clear()
+          ..addAll(metaCopy.knownRecordIds);
         _meta.lastSyncedAt = metaCopy.lastSyncedAt;
         _rerunRequested = true;
       } else {
@@ -340,11 +364,9 @@ class SyncCoordinator {
           message: paused.isEmpty
               ? null
               : 'Accounts and transactions are synced. '
-                    '${paused.contains('planning') ? 'Budgets, goals and bills' : ''}'
-                    '${paused.length == 2 ? ' and ' : ''}'
-                    '${paused.contains('khata') ? 'Udhar Khata' : ''} '
-                    'will sync after migrations 09+10 are applied '
-                    'in Supabase (docs/PHASE_9_SETUP.md). Until then '
+                    '${[if (paused.contains('planning')) 'Budgets, goals and bills', if (paused.contains('khata')) 'Udhar Khata', if (paused.contains('phase13')) 'Committee, zakat and upcoming khata entries'].join(' and ')} '
+                    'will sync after the pending migrations are applied '
+                    'in Supabase (see the phase setup guides). Until then '
                     'they are saved safely on this device.',
           lastSyncedAt: _meta.lastSyncedAt,
           pendingCount: _pendingCount,
@@ -389,6 +411,8 @@ class SyncCoordinator {
       _meta.dirtyKhataEntryIds.length +
       _meta.khataPersonTombstones.length +
       _meta.khataEntryTombstones.length +
+      _meta.dirtyRecordIds.length +
+      _meta.recordTombstones.length +
       (_meta.preferencesDirty ? 1 : 0);
 
   /// After guest data has been claimed AND uploaded, clear the guest

@@ -1,6 +1,21 @@
 # AI Money Management
 
 A premium, calm, local-first AI money management app built with Flutter.
+Phase 14 (docs/PHASE_14_SETUP.md, audit docs/DESIGN_AUDIT_PHASE14.md):
+Mark-paid commitment no longer resurrects after sync (Phase 13
+records now queue in the sync coordinator); due-date confirm
+"de diye ya nahi?" with snooze; Android back goes back (tab ->
+Home -> exit, dirty forms ask Save entry / Delete / Keep
+editing); user-changeable language English / Roman Urdu / Urdu
+script (RTL, bundled Noto Nastaliq Urdu); branded app icon +
+splash with app name and loader (no Flutter logo); skeleton
+loading; guided zakat in AI chat (asks gold/silver, explains
+per-tola rate, never invents a live rate); hamburger menu with
+Udhar Khata, Committee/BC, Zakat Calculator — Plan keeps budgets,
+savings goals, bills & recurring, cash flow. Migration 14.
+Phase 13 (docs/PHASE_13_SETUP.md): future khata commitments,
+committee/BC tracker, zakat calculator, 30-day trash.
+Migration 13.
 Phase 12 (docs/PHASE_12_SETUP.md, research docs/RESEARCH_PHASE12.md):
 AI Plan intents (goals/budgets/bills from chat, never expenses),
 manual Easypaisa/JazzCash/bank account presets (Cash always on,

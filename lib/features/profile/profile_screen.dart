@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/config/app_config.dart';
+import '../../app/strings.dart';
 import '../../app/theme.dart';
+import '../menu/app_menu.dart';
 import '../../core/account_presets.dart';
 import '../../core/app_state.dart';
 import '../../core/calculations.dart';
@@ -19,8 +21,12 @@ import '../sync/sync_coordinator.dart';
 import 'account_deletion.dart';
 import 'data_export.dart';
 
+void _noopMenu() {}
+
 class ProfileScreen extends ConsumerWidget {
-  const ProfileScreen({super.key});
+  const ProfileScreen({super.key, this.onOpenMenu = _noopMenu});
+
+  final VoidCallback onOpenMenu;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -32,7 +38,10 @@ class ProfileScreen extends ConsumerWidget {
     final authConnected = ref.watch(authServiceProvider).isConnected;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Profile')),
+      appBar: AppBar(
+        leading: MenuButton(onPressed: onOpenMenu),
+        title: Text(context.strings.profile),
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg,
@@ -42,7 +51,7 @@ class ProfileScreen extends ConsumerWidget {
         ),
         children: [
           // Account ------------------------------------------------------
-          const SectionHeader(title: 'Account'),
+          SectionHeader(title: context.strings.account),
           SectionCard(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
             child: Column(
@@ -73,7 +82,7 @@ class ProfileScreen extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(Icons.login_outlined),
                     title: const Text('Log in'),
-                    trailing: const Icon(Icons.chevron_right),
+                    trailing: const ForwardChevron(),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => const LoginScreen()),
                     ),
@@ -86,7 +95,7 @@ class ProfileScreen extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(Icons.person_add_outlined),
                     title: const Text('Create account'),
-                    trailing: const Icon(Icons.chevron_right),
+                    trailing: const ForwardChevron(),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => const SignUpScreen()),
                     ),
@@ -96,7 +105,7 @@ class ProfileScreen extends ConsumerWidget {
                     ListTile(
                       leading: const Icon(Icons.mark_email_unread_outlined),
                       title: const Text('Verify your email'),
-                      trailing: const Icon(Icons.chevron_right),
+                      trailing: const ForwardChevron(),
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(
                           builder: (_) =>
@@ -110,7 +119,7 @@ class ProfileScreen extends ConsumerWidget {
                     ListTile(
                       leading: const Icon(Icons.alternate_email_outlined),
                       title: const Text('Change email'),
-                      trailing: const Icon(Icons.chevron_right),
+                      trailing: const ForwardChevron(),
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(
                           builder: (_) => const ChangeEmailScreen(),
@@ -125,7 +134,7 @@ class ProfileScreen extends ConsumerWidget {
                     ListTile(
                       leading: const Icon(Icons.lock_outline),
                       title: const Text('Change password'),
-                      trailing: const Icon(Icons.chevron_right),
+                      trailing: const ForwardChevron(),
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(
                           builder: (_) => const ChangePasswordScreen(),
@@ -141,7 +150,7 @@ class ProfileScreen extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(Icons.logout_outlined),
                     title: const Text('Sign out'),
-                    trailing: const Icon(Icons.chevron_right),
+                    trailing: const ForwardChevron(),
                     onTap: () async {
                       final result = await ref
                           .read(authServiceProvider)
@@ -172,7 +181,7 @@ class ProfileScreen extends ConsumerWidget {
                         ? 'Google connected'
                         : 'Email connected · link Google',
                   ),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const ForwardChevron(),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => const ConnectedMethodsScreen(),
@@ -184,7 +193,7 @@ class ProfileScreen extends ConsumerWidget {
                   leading: const Icon(Icons.workspace_premium_outlined),
                   title: const Text('Plans and Premium'),
                   subtitle: const Text('Free plan · prices to be announced'),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const ForwardChevron(),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => const SubscriptionScreen(),
@@ -197,7 +206,7 @@ class ProfileScreen extends ConsumerWidget {
           const SizedBox(height: AppSpacing.xl),
 
           // Cloud sync (Phase 6A) ---------------------------------------
-          const SectionHeader(title: 'Cloud sync'),
+          SectionHeader(title: context.strings.cloudSync),
           SectionCard(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
             child: _SyncStatusTile(signedIn: authUser != null),
@@ -246,12 +255,15 @@ class ProfileScreen extends ConsumerWidget {
           const SizedBox(height: AppSpacing.xl),
 
           // Preferences --------------------------------------------------
-          const SectionHeader(title: 'Preferences'),
+          SectionHeader(title: context.strings.preferences),
           SectionCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('Appearance', style: context.text.titleSmall),
+                Text(
+                  context.strings.appearance,
+                  style: context.text.titleSmall,
+                ),
                 const SizedBox(height: AppSpacing.sm),
                 SegmentedButton<String>(
                   segments: const [
@@ -263,6 +275,32 @@ class ProfileScreen extends ConsumerWidget {
                   showSelectedIcon: false,
                   onSelectionChanged: (selection) => controller.updateSettings(
                     settings.copyWith(appearance: selection.first),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                // Phase 14 language: English / Roman Urdu / Urdu
+                // script (RTL). Persisted + synced preference.
+                Text(
+                  context.strings.languageLabel,
+                  style: context.text.titleSmall,
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  context.strings.languageSubtitle,
+                  style: context.text.bodySmall,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                SegmentedButton<String>(
+                  key: const ValueKey('language_selector'),
+                  segments: const [
+                    ButtonSegment(value: 'en', label: Text('English')),
+                    ButtonSegment(value: 'roman', label: Text('Roman Urdu')),
+                    ButtonSegment(value: 'ur', label: Text('اردو')),
+                  ],
+                  selected: {settings.language},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (selection) => controller.updateSettings(
+                    settings.copyWith(language: selection.first),
                   ),
                 ),
                 const SizedBox(height: AppSpacing.lg),
@@ -322,7 +360,7 @@ class ProfileScreen extends ConsumerWidget {
           const SizedBox(height: AppSpacing.xl),
 
           // Notifications ------------------------------------------------
-          const SectionHeader(title: 'Notifications'),
+          SectionHeader(title: context.strings.notifications),
           SectionCard(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
             child: Column(
@@ -396,7 +434,7 @@ class ProfileScreen extends ConsumerWidget {
           const SizedBox(height: AppSpacing.xl),
 
           // Data and privacy --------------------------------------------
-          const SectionHeader(title: 'Data and privacy'),
+          SectionHeader(title: context.strings.dataAndPrivacy),
           SectionCard(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
             child: Column(
@@ -408,7 +446,7 @@ class ProfileScreen extends ConsumerWidget {
                     'Full JSON backup or transactions CSV, '
                     'shared as a file',
                   ),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const ForwardChevron(),
                   onTap: () => _showExportSheet(context, ref, data),
                 ),
                 const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
@@ -420,7 +458,7 @@ class ProfileScreen extends ConsumerWidget {
                         ? 'Deleted cheezein 30 din tak yahan se wapas aa sakti hain'
                         : '${data.trash.length} deleted item(s) — restore kar sakte hain',
                   ),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const ForwardChevron(),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => const TrashScreen()),
                   ),
@@ -429,7 +467,7 @@ class ProfileScreen extends ConsumerWidget {
                 ListTile(
                   leading: const Icon(Icons.privacy_tip_outlined),
                   title: const Text('Privacy and AI data use'),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const ForwardChevron(),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => const PrivacyScreen()),
                   ),
@@ -438,7 +476,7 @@ class ProfileScreen extends ConsumerWidget {
                 ListTile(
                   leading: const Icon(Icons.help_outline),
                   title: const Text('Help and support'),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const ForwardChevron(),
                   onTap: () => Navigator.of(
                     context,
                   ).push(MaterialPageRoute(builder: (_) => const HelpScreen())),
@@ -525,7 +563,7 @@ class ProfileScreen extends ConsumerWidget {
                       'Permanently deletes your account and all '
                       'synced data from the server',
                     ),
-                    trailing: const Icon(Icons.chevron_right),
+                    trailing: const ForwardChevron(),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => const DeleteAccountScreen(),
@@ -696,6 +734,14 @@ class ProfileScreen extends ConsumerWidget {
       text: Money.toInputText(initialMinor),
     );
     final initialText = controller.text;
+    void saveEntry(BuildContext context) {
+      final text = controller.text.trim();
+      final minor = text == '0' ? 0 : Money.parseToMinor(text);
+      if (minor == null) return;
+      onSave(minor);
+      Navigator.of(context).pop();
+    }
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -704,6 +750,7 @@ class ProfileScreen extends ConsumerWidget {
       enableDrag: false,
       builder: (context) => FormSheetGuard(
         isDirty: () => controller.text != initialText,
+        onSave: saveEntry,
         child: Padding(
           padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
           child: Padding(
@@ -732,13 +779,7 @@ class ProfileScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 FilledButton(
-                  onPressed: () {
-                    final text = controller.text.trim();
-                    final minor = text == '0' ? 0 : Money.parseToMinor(text);
-                    if (minor == null) return;
-                    onSave(minor);
-                    Navigator.of(context).pop();
-                  },
+                  onPressed: () => saveEntry(context),
                   child: const Text('Save'),
                 ),
               ],
@@ -784,6 +825,27 @@ class ProfileScreen extends ConsumerWidget {
         type != initialType ||
         included != initialIncluded ||
         presetKey != initialPresetKey;
+    void saveEntry(BuildContext context) {
+      if (nameController.text.trim().isEmpty) return;
+      final account = Account(
+        id: existing?.id ?? newId(),
+        name: nameController.text.trim(),
+        type: cash ? AccountType.cash : type,
+        openingBalanceMinor: Money.parseToMinor(balanceController.text) ?? 0,
+        includedInOverview: cash ? true : included,
+        // Stamp legacy Cash with its preset so the
+        // always-ON guard survives a rename.
+        preset: cash ? 'cash' : presetKey,
+      );
+      final notifier = ref.read(appDataProvider.notifier);
+      if (existing == null) {
+        notifier.addAccount(account);
+      } else {
+        notifier.updateAccount(account);
+      }
+      Navigator.of(context).pop();
+    }
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -792,6 +854,7 @@ class ProfileScreen extends ConsumerWidget {
       enableDrag: false,
       builder: (context) => FormSheetGuard(
         isDirty: isDirty,
+        onSave: saveEntry,
         child: StatefulBuilder(
           builder: (context, setSheetState) {
             void selectPreset(AccountPreset preset) {
@@ -951,27 +1014,7 @@ class ProfileScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: AppSpacing.lg),
                     FilledButton(
-                      onPressed: () {
-                        if (nameController.text.trim().isEmpty) return;
-                        final account = Account(
-                          id: existing?.id ?? newId(),
-                          name: nameController.text.trim(),
-                          type: cash ? AccountType.cash : type,
-                          openingBalanceMinor:
-                              Money.parseToMinor(balanceController.text) ?? 0,
-                          includedInOverview: cash ? true : included,
-                          // Stamp legacy Cash with its preset so the
-                          // always-ON guard survives a rename.
-                          preset: cash ? 'cash' : presetKey,
-                        );
-                        final notifier = ref.read(appDataProvider.notifier);
-                        if (existing == null) {
-                          notifier.addAccount(account);
-                        } else {
-                          notifier.updateAccount(account);
-                        }
-                        Navigator.of(context).pop();
-                      },
+                      onPressed: () => saveEntry(context),
                       child: const Text('Save account'),
                     ),
                     if (existing != null && !cash) ...[

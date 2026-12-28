@@ -1,11 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/strings.dart';
 import '../../app/theme.dart';
 import '../../core/app_state.dart';
 import '../../core/calculations.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
+import '../../shared/skeleton.dart';
 import '../../shared/widgets.dart';
 
 /// Phase 13: Committee/BC tracker + Zakat calculator (Plan tab).
@@ -24,8 +26,8 @@ class CommitteeSection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SectionHeader(
-          title: 'Committee / BC',
-          actionLabel: 'Add',
+          title: context.strings.committee,
+          actionLabel: context.strings.add,
           actionSemanticLabel: 'Add committee',
           onAction: () => showCommitteeSheet(context, ref),
         ),
@@ -109,7 +111,7 @@ class _CommitteeRow extends StatelessWidget {
         style: overdue ? TextStyle(color: context.negativeColor) : null,
       ),
       isThreeLine: true,
-      trailing: const Icon(Icons.chevron_right),
+      trailing: const ForwardChevron(),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => CommitteeDetailScreen(committeeId: committee.id),
@@ -131,7 +133,7 @@ class CommitteeDetailScreen extends ConsumerWidget {
         .firstOrNull;
     if (committee == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Committee')),
+        appBar: AppBar(title: Text(context.strings.committee)),
         body: const Center(child: Text('This committee was removed.')),
       );
     }
@@ -272,7 +274,7 @@ class CommitteeDetailScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.xl),
-          const SectionHeader(title: 'Monthly schedule'),
+          SectionHeader(title: context.strings.monthlySchedule),
           SectionCard(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
             child: Column(
@@ -374,6 +376,33 @@ void showCommitteeSheet(
       membersC.text != (existing?.members.toString() ?? '') ||
       installmentC.text.isNotEmpty && existing == null ||
       organizerC.text != (existing?.organizer ?? '');
+  void saveEntry(BuildContext context) {
+    final members = int.tryParse(membersC.text.trim());
+    final installment = Money.parseToMinor(installmentC.text);
+    final turn = int.tryParse(turnC.text.trim()) ?? 1;
+    if (members == null ||
+        members < 2 ||
+        installment == null ||
+        installment <= 0) {
+      return;
+    }
+    ref
+        .read(appDataProvider.notifier)
+        .upsertCommittee(
+          Committee(
+            id: existing?.id ?? newId(),
+            name: nameC.text.trim().isEmpty ? 'Committee' : nameC.text.trim(),
+            members: members,
+            installmentMinor: installment,
+            startDate: startDate,
+            paymentDay: paymentDay,
+            myTurn: turn.clamp(1, members),
+            organizer: organizerC.text.trim(),
+          ),
+        );
+    Navigator.of(context).pop();
+  }
+
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -382,6 +411,7 @@ void showCommitteeSheet(
     enableDrag: false,
     builder: (context) => FormSheetGuard(
       isDirty: isDirty,
+      onSave: saveEntry,
       child: StatefulBuilder(
         builder: (context, setSheetState) => Padding(
           padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
@@ -488,34 +518,7 @@ void showCommitteeSheet(
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 FilledButton(
-                  onPressed: () {
-                    final members = int.tryParse(membersC.text.trim());
-                    final installment = Money.parseToMinor(installmentC.text);
-                    final turn = int.tryParse(turnC.text.trim()) ?? 1;
-                    if (members == null ||
-                        members < 2 ||
-                        installment == null ||
-                        installment <= 0) {
-                      return;
-                    }
-                    ref
-                        .read(appDataProvider.notifier)
-                        .upsertCommittee(
-                          Committee(
-                            id: existing?.id ?? newId(),
-                            name: nameC.text.trim().isEmpty
-                                ? 'Committee'
-                                : nameC.text.trim(),
-                            members: members,
-                            installmentMinor: installment,
-                            startDate: startDate,
-                            paymentDay: paymentDay,
-                            myTurn: turn.clamp(1, members),
-                            organizer: organizerC.text.trim(),
-                          ),
-                        );
-                    Navigator.of(context).pop();
-                  },
+                  onPressed: () => saveEntry(context),
                   child: const Text('Save'),
                 ),
               ],
@@ -541,8 +544,8 @@ class ZakatSection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SectionHeader(
-          title: 'Zakat calculator',
-          actionLabel: 'Open',
+          title: context.strings.zakatCalculator,
+          actionLabel: context.strings.open,
           actionSemanticLabel: 'Open zakat calculator',
           onAction: () =>
               Navigator.of(context)
@@ -706,217 +709,227 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
     final result = _result();
     final rateMissing = result.nisabMinor == 0;
     return Scaffold(
-      appBar: AppBar(title: const Text('Zakat calculator')),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          AppSpacing.lg,
-          AppSpacing.sm,
-          AppSpacing.lg,
-          AppSpacing.xl + MediaQuery.viewPaddingOf(context).bottom,
-        ),
-        children: [
-          SectionCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('Zakatable maal', style: context.text.titleMedium),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  'Cash/bank accounts se aur lene/dene khata se prefill hain — '
-                  'badal sakte hain. Sona/chandi ka aaj ka rate khud likhein; '
-                  'app live rate invent nahi karta.',
-                  style: context.text.bodySmall,
-                ),
-                const SizedBox(height: AppSpacing.md),
-                _field(_cash, 'Cash (ghar par) $currency'),
-                _field(_bank, 'Bank / wallet balances $currency'),
-                Row(
-                  children: [
-                    Expanded(child: _field(_goldGrams, 'Sona (grams)')),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: _field(_goldRate, 'Sona rate / gram $currency'),
-                    ),
-                  ],
-                ),
-                Row(
-                  children: [
-                    Expanded(child: _field(_silverGrams, 'Chandi (grams)')),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: _field(
-                        _silverRate,
-                        'Chandi rate / gram $currency',
-                      ),
-                    ),
-                  ],
-                ),
-                _field(_inventory, 'Business inventory / stock $currency'),
-                _field(
-                  _receivables,
-                  'Lene hain (udhar jo milne ki umeed hai) $currency',
-                ),
-                _field(_investments, 'Investments $currency'),
-                _field(_debts, 'Qarz / dene hain (minus hoga) $currency'),
-                const SizedBox(height: AppSpacing.sm),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(
-                      value: 'silver',
-                      label: Text('Nisab: Chandi 612.36g'),
-                    ),
-                    ButtonSegment(
-                      value: 'gold',
-                      label: Text('Nisab: Sona 87.48g'),
-                    ),
-                  ],
-                  selected: {_basis},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (s) => setState(() => _basis = s.first),
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.event_outlined),
-                  title: const Text('Zakat anniversary (reminder)'),
-                  trailing: Text(
-                    _anniversary == null
-                        ? 'Set karein'
-                        : formatDate(_anniversary!),
-                  ),
-                  onTap: () async {
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: _anniversary ?? DateTime.now(),
-                      firstDate: DateTime(2000),
-                      lastDate: DateTime.now().add(const Duration(days: 3650)),
-                    );
-                    if (picked != null) setState(() => _anniversary = picked);
-                  },
-                ),
-              ],
-            ),
+      appBar: AppBar(title: Text(context.strings.zakatCalculator)),
+      body: FirstSyncSkeletonGate(
+        isEmpty: (d) => d.zakatRecords.isEmpty && d.transactions.isEmpty,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.sm,
+            AppSpacing.lg,
+            AppSpacing.xl + MediaQuery.viewPaddingOf(context).bottom,
           ),
-          const SizedBox(height: AppSpacing.xl),
-          SectionCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DetailRow(
-                  label: 'Kul zakatable maal',
-                  value: Money.format(result.grossMinor, currency),
-                ),
-                DetailRow(
-                  label: 'Qarz minus kar ke (net)',
-                  value: Money.format(result.netMinor, currency),
-                ),
-                DetailRow(
-                  label:
-                      'Nisab (${_basis == 'gold' ? 'sona 87.48g' : 'chandi 612.36g'})',
-                  value: rateMissing
-                      ? 'Rate likhein'
-                      : Money.format(result.nisabMinor, currency),
-                ),
-                const Divider(height: AppSpacing.xl),
-                if (rateMissing)
-                  Text(
-                    'Nisab ke liye ${_basis == 'gold' ? 'sonay' : 'chandi'} ka rate per gram likhein, phir hisaab hoga.',
-                    style: context.text.bodyMedium,
-                  )
-                else if (result.eligible)
-                  DetailRow(
-                    label: 'Zakat banti hai (2.5%)',
-                    value: Money.format(result.zakatMinor, currency),
-                    emphasize: true,
-                  )
-                else
-                  Text(
-                    'Net maal nisab se kam hai — is hisaab par zakat nahi banti.',
-                    style: context.text.bodyMedium,
-                  ),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  'Zakat tab farz hoti hai jab maal nisab par ya us se zyada '
-                  'aik mukammal chand saal (haul) rahe. Ghar, gaari aur zaati '
-                  'istemaal ki cheezein shamil nahi. Sona/chandi ke zevar par '
-                  'mazahib mein ikhtilaf hai (Hanafi mein zakat hai). Ye sirf '
-                  'calculator hai, fatwa nahi — tasdeeq ke liye kisi aalim se '
-                  'zaroor poochh lein.',
-                  style: context.text.bodySmall,
-                ),
-                const SizedBox(height: AppSpacing.md),
-                FilledButton(
-                  onPressed: () {
-                    ref
-                        .read(appDataProvider.notifier)
-                        .upsertZakatRecord(
-                          ZakatRecord(
-                            id: newId(),
-                            createdAt: DateTime.now(),
-                            cashMinor: _minor(_cash),
-                            bankMinor: _minor(_bank),
-                            goldGrams: _grams(_goldGrams),
-                            goldRateMinorPerGram: _minor(_goldRate),
-                            silverGrams: _grams(_silverGrams),
-                            silverRateMinorPerGram: _minor(_silverRate),
-                            inventoryMinor: _minor(_inventory),
-                            receivablesMinor: _minor(_receivables),
-                            investmentsMinor: _minor(_investments),
-                            debtsMinor: _minor(_debts),
-                            basis: _basis,
-                            netMinor: result.netMinor,
-                            nisabMinor: result.nisabMinor,
-                            zakatMinor: result.zakatMinor,
-                            anniversary: _anniversary,
-                          ),
-                        );
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Zakat hisaab save kar liya ✅'),
-                      ),
-                    );
-                  },
-                  child: const Text('Save calculation'),
-                ),
-              ],
-            ),
-          ),
-          if (data.zakatRecords.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.xl),
-            const SectionHeader(title: 'Saved calculations'),
+          children: [
             SectionCard(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (var i = 0; i < data.zakatRecords.length; i++) ...[
-                    if (i > 0)
-                      const Divider(
-                        height: 1,
-                        indent: AppSpacing.lg,
-                        endIndent: AppSpacing.lg,
+                  Text('Zakatable maal', style: context.text.titleMedium),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    'Cash/bank accounts se aur lene/dene khata se prefill hain — '
+                    'badal sakte hain. Sona/chandi ka rate per gram likhein: '
+                    'Pakistan mein rate per tola announce hota hai (Sarafa '
+                    'Association / khabrein / apna sarafa bazaar), 1 tola = '
+                    '11.6638 gram, to per-tola rate ko 11.6638 se divide kar '
+                    'dein. App live rate invent nahi karta — AI chat mein '
+                    '"zakat kitni banti hai" likhne se AI poochh kar hisaab '
+                    'kar dega.',
+                    style: context.text.bodySmall,
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  _field(_cash, 'Cash (ghar par) $currency'),
+                  _field(_bank, 'Bank / wallet balances $currency'),
+                  Row(
+                    children: [
+                      Expanded(child: _field(_goldGrams, 'Sona (grams)')),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: _field(_goldRate, 'Sona rate / gram $currency'),
                       ),
-                    ListTile(
-                      title: Text(formatDate(data.zakatRecords[i].createdAt)),
-                      subtitle: Text(
-                        'Net ${Money.format(data.zakatRecords[i].netMinor, currency)} · nisab ${Money.format(data.zakatRecords[i].nisabMinor, currency)} (${data.zakatRecords[i].basis})',
-                      ),
-                      trailing: Text(
-                        data.zakatRecords[i].zakatMinor > 0
-                            ? Money.format(
-                                data.zakatRecords[i].zakatMinor,
-                                currency,
-                              )
-                            : 'Nisab se kam',
-                        style: context.text.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      Expanded(child: _field(_silverGrams, 'Chandi (grams)')),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: _field(
+                          _silverRate,
+                          'Chandi rate / gram $currency',
                         ),
                       ),
+                    ],
+                  ),
+                  _field(_inventory, 'Business inventory / stock $currency'),
+                  _field(
+                    _receivables,
+                    'Lene hain (udhar jo milne ki umeed hai) $currency',
+                  ),
+                  _field(_investments, 'Investments $currency'),
+                  _field(_debts, 'Qarz / dene hain (minus hoga) $currency'),
+                  const SizedBox(height: AppSpacing.sm),
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(
+                        value: 'silver',
+                        label: Text('Nisab: Chandi 612.36g'),
+                      ),
+                      ButtonSegment(
+                        value: 'gold',
+                        label: Text('Nisab: Sona 87.48g'),
+                      ),
+                    ],
+                    selected: {_basis},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (s) => setState(() => _basis = s.first),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.event_outlined),
+                    title: const Text('Zakat anniversary (reminder)'),
+                    trailing: Text(
+                      _anniversary == null
+                          ? 'Set karein'
+                          : formatDate(_anniversary!),
                     ),
-                  ],
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _anniversary ?? DateTime.now(),
+                        firstDate: DateTime(2000),
+                        lastDate: DateTime.now().add(
+                          const Duration(days: 3650),
+                        ),
+                      );
+                      if (picked != null) setState(() => _anniversary = picked);
+                    },
+                  ),
                 ],
               ),
             ),
+            const SizedBox(height: AppSpacing.xl),
+            SectionCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DetailRow(
+                    label: 'Kul zakatable maal',
+                    value: Money.format(result.grossMinor, currency),
+                  ),
+                  DetailRow(
+                    label: 'Qarz minus kar ke (net)',
+                    value: Money.format(result.netMinor, currency),
+                  ),
+                  DetailRow(
+                    label:
+                        'Nisab (${_basis == 'gold' ? 'sona 87.48g' : 'chandi 612.36g'})',
+                    value: rateMissing
+                        ? 'Rate likhein'
+                        : Money.format(result.nisabMinor, currency),
+                  ),
+                  const Divider(height: AppSpacing.xl),
+                  if (rateMissing)
+                    Text(
+                      'Nisab ke liye ${_basis == 'gold' ? 'sonay' : 'chandi'} ka rate per gram likhein, phir hisaab hoga.',
+                      style: context.text.bodyMedium,
+                    )
+                  else if (result.eligible)
+                    DetailRow(
+                      label: 'Zakat banti hai (2.5%)',
+                      value: Money.format(result.zakatMinor, currency),
+                      emphasize: true,
+                    )
+                  else
+                    Text(
+                      'Net maal nisab se kam hai — is hisaab par zakat nahi banti.',
+                      style: context.text.bodyMedium,
+                    ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    'Zakat tab farz hoti hai jab maal nisab par ya us se zyada '
+                    'aik mukammal chand saal (haul) rahe. Ghar, gaari aur zaati '
+                    'istemaal ki cheezein shamil nahi. Sona/chandi ke zevar par '
+                    'mazahib mein ikhtilaf hai (Hanafi mein zakat hai). Ye sirf '
+                    'calculator hai, fatwa nahi — tasdeeq ke liye kisi aalim se '
+                    'zaroor poochh lein.',
+                    style: context.text.bodySmall,
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  FilledButton(
+                    onPressed: () {
+                      ref
+                          .read(appDataProvider.notifier)
+                          .upsertZakatRecord(
+                            ZakatRecord(
+                              id: newId(),
+                              createdAt: DateTime.now(),
+                              cashMinor: _minor(_cash),
+                              bankMinor: _minor(_bank),
+                              goldGrams: _grams(_goldGrams),
+                              goldRateMinorPerGram: _minor(_goldRate),
+                              silverGrams: _grams(_silverGrams),
+                              silverRateMinorPerGram: _minor(_silverRate),
+                              inventoryMinor: _minor(_inventory),
+                              receivablesMinor: _minor(_receivables),
+                              investmentsMinor: _minor(_investments),
+                              debtsMinor: _minor(_debts),
+                              basis: _basis,
+                              netMinor: result.netMinor,
+                              nisabMinor: result.nisabMinor,
+                              zakatMinor: result.zakatMinor,
+                              anniversary: _anniversary,
+                            ),
+                          );
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Zakat hisaab save kar liya ✅'),
+                        ),
+                      );
+                    },
+                    child: const Text('Save calculation'),
+                  ),
+                ],
+              ),
+            ),
+            if (data.zakatRecords.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.xl),
+              SectionHeader(title: context.strings.savedCalculations),
+              SectionCard(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < data.zakatRecords.length; i++) ...[
+                      if (i > 0)
+                        const Divider(
+                          height: 1,
+                          indent: AppSpacing.lg,
+                          endIndent: AppSpacing.lg,
+                        ),
+                      ListTile(
+                        title: Text(formatDate(data.zakatRecords[i].createdAt)),
+                        subtitle: Text(
+                          'Net ${Money.format(data.zakatRecords[i].netMinor, currency)} · nisab ${Money.format(data.zakatRecords[i].nisabMinor, currency)} (${data.zakatRecords[i].basis})',
+                        ),
+                        trailing: Text(
+                          data.zakatRecords[i].zakatMinor > 0
+                              ? Money.format(
+                                  data.zakatRecords[i].zakatMinor,
+                                  currency,
+                                )
+                              : 'Nisab se kam',
+                          style: context.text.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

@@ -113,7 +113,13 @@ abstract final class AppRadius {
 final ThemeData appLightTheme = buildAppTheme(Brightness.light);
 final ThemeData appDarkTheme = buildAppTheme(Brightness.dark);
 
-ThemeData buildAppTheme(Brightness brightness) {
+/// Phase 14 Urdu-script variants: Nastaliq family + generous line
+/// height (Nastaliq words slope/stack; Latin heights clip it) and
+/// zero letter-spacing (spacing breaks joined letterforms).
+final ThemeData appLightThemeUrdu = buildAppTheme(Brightness.light, urdu: true);
+final ThemeData appDarkThemeUrdu = buildAppTheme(Brightness.dark, urdu: true);
+
+ThemeData buildAppTheme(Brightness brightness, {bool urdu = false}) {
   final dark = brightness == Brightness.dark;
   final background = dark
       ? AppColors.darkBackground
@@ -148,7 +154,7 @@ ThemeData buildAppTheme(Brightness brightness) {
   );
 
   const tabular = [FontFeature.tabularFigures()];
-  final textTheme = TextTheme(
+  final baseTextTheme = TextTheme(
     displaySmall: TextStyle(
       fontSize: 34,
       fontWeight: FontWeight.w700,
@@ -207,6 +213,9 @@ ThemeData buildAppTheme(Brightness brightness) {
       color: secondary,
     ),
   );
+  final textTheme = urdu
+      ? baseTextTheme.apply(fontFamily: 'NotoNastaliqUrdu', heightFactor: 1.55)
+      : baseTextTheme;
 
   return ThemeData(
     useMaterial3: true,

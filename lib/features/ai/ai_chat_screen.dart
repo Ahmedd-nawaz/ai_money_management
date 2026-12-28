@@ -8,10 +8,13 @@ import '../../core/app_state.dart';
 import '../../core/calculations.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
+import '../../shared/skeleton.dart';
+
 import '../insights/ai_assistant_service.dart';
 import '../khata/khata_screens.dart';
 import '../transactions/transaction_detail_screen.dart';
 import 'gemini_service.dart';
+import 'zakat_chat.dart';
 import 'voice_input.dart';
 
 /// Full AI chat (Phase 9, Ahmed's WhatsApp/Meta-AI request):
@@ -46,6 +49,7 @@ class _ChatMessage {
     this.commitmentIds = const [],
     this.committeeIds = const [],
     this.committeePaymentIds = const [],
+    this.zakatRecordIds = const [],
     this.undone = false,
   });
 
@@ -70,6 +74,7 @@ class _ChatMessage {
   final List<String> commitmentIds;
   final List<String> committeeIds;
   final List<String> committeePaymentIds;
+  final List<String> zakatRecordIds;
   bool undone;
 
   Map<String, dynamic> toJson() => {
@@ -86,6 +91,7 @@ class _ChatMessage {
     'commitmentIds': commitmentIds,
     'committeeIds': committeeIds,
     'committeePaymentIds': committeePaymentIds,
+    'zakatRecordIds': zakatRecordIds,
     'undone': undone,
   };
 
@@ -110,6 +116,8 @@ class _ChatMessage {
     committeeIds: ((json['committeeIds'] as List?) ?? const []).cast<String>(),
     committeePaymentIds: ((json['committeePaymentIds'] as List?) ?? const [])
         .cast<String>(),
+    zakatRecordIds: ((json['zakatRecordIds'] as List?) ?? const [])
+        .cast<String>(),
     undone: json['undone'] as bool? ?? false,
   );
 }
@@ -127,6 +135,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   /// transaction ("1000 liye hain" after "rashid se hazar manga"
   /// already added) never duplicate the entry.
   PartialIntent? _pending;
+
+  /// Phase 14 guided zakat conversation state.
+  ZakatChatState? _pendingZakat;
   Map<String, dynamic>? _lastAdded;
 
   /// Incremented on send/stop so late speech partial results from
@@ -163,6 +174,11 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         if (decoded['pending'] is Map) {
           _pending = PartialIntent.fromJson(
             (decoded['pending'] as Map).cast<String, dynamic>(),
+          );
+        }
+        if (decoded['zakat'] is Map) {
+          _pendingZakat = ZakatChatState.fromJson(
+            (decoded['zakat'] as Map).cast<String, dynamic>(),
           );
         }
         if (decoded['lastAdded'] is Map) {
@@ -206,7 +222,11 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         .read(sharedPreferencesProvider)
         ?.setString(
           _pendingKey,
-          jsonEncode({'pending': _pending?.toJson(), 'lastAdded': _lastAdded}),
+          jsonEncode({
+            'pending': _pending?.toJson(),
+            'lastAdded': _lastAdded,
+            'zakat': _pendingZakat?.toJson(),
+          }),
         );
   }
 
@@ -384,14 +404,26 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       if (await _completePendingPlan(text, now)) return;
     }
 
-    // Phase 13 committee + zakat intents first.
+    // Phase 14 guided zakat: an in-progress zakat conversation
+    // consumes the reply (gold/silver/rate answers).
+    if (_pendingZakat != null) {
+      _advanceZakat(text, data, now);
+      return;
+    }
+    // Phase 13 committee intent.
     final committeeIntent = parseCommitteeIntent(text);
     if (committeeIntent != null && _pending == null) {
       _handleCommittee(committeeIntent, text);
       return;
     }
-    if (text.toLowerCase().contains('zakat') && _pending == null) {
-      await _answerQuestion(text, data, now);
+    // Phase 14: "zakat kitni banti hai" starts the guided flow —
+    // AI asks gold/silver, explains the rate, uses app money.
+    if (isZakatChatIntent(text) && _pending == null) {
+      _pendingZakat = const ZakatChatState();
+      _persistPending();
+      _addMessage(
+        _ChatMessage(isUser: false, text: zakatOpeningQuestion(data)),
+      );
       return;
     }
 
@@ -1005,7 +1037,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         _addMessage(
           _ChatMessage(
             isUser: false,
-            text: 'Dost, abhi koi committee record nahi hai. Pehle committee bana lein — Plan tab se, ya likhein "committee shuru ki hai 10 banday hain har mahine 5000 meri bari 6th month hai". Kuch add nahi kiya.',
+            text: 'Dost, abhi koi committee record nahi hai. Pehle committee bana lein — menu (☰) se, ya likhein "committee shuru ki hai 10 banday hain har mahine 5000 meri bari 6th month hai". Kuch add nahi kiya.',
           ),
         );
         return;
@@ -1094,6 +1126,36 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     return data.accounts.first.id;
   }
 
+  void _advanceZakat(String text, AppData data, DateTime now) {
+    final (next, reply) = advanceZakatChat(_pendingZakat!, text, data);
+    if (next.step != ZakatChatStep.done) {
+      _pendingZakat = next;
+      _persistPending();
+      _addMessage(_ChatMessage(isUser: false, text: reply));
+      return;
+    }
+    _pendingZakat = null;
+    _persistPending();
+    if (reply.isNotEmpty) {
+      // Cancelled mid-flow: nothing saved.
+      _addMessage(_ChatMessage(isUser: false, text: reply));
+      return;
+    }
+    final computed = computeZakatFromChat(next, data, now);
+    ref.read(appDataProvider.notifier).upsertZakatRecord(computed.record);
+    _addMessage(
+      _ChatMessage(
+        isUser: false,
+        text: computed.reply,
+        addedSummary: [
+          'Zakat hisaab save ho gaya: '
+              '${Money.format(computed.result.zakatMinor, data.settings.currencyCode)} zakat',
+        ],
+        zakatRecordIds: [computed.record.id],
+      ),
+    );
+  }
+
   Future<void> _answerQuestion(String text, AppData data, DateTime now) async {
     final ai = ref.read(aiServiceProvider);
     if (!ai.isConfigured) {
@@ -1164,6 +1226,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     for (final id in message.committeeIds) {
       controller.deleteCommittee(id);
     }
+    for (final id in message.zakatRecordIds) {
+      controller.deleteZakatRecord(id);
+    }
     final khataTxIds = ref
         .read(appDataProvider)
         .khataEntries
@@ -1187,9 +1252,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       Navigator.of(context).pop();
       messenger.showSnackBar(
         const SnackBar(
-          content: Text(
-            'Plan tab mein Committee section se edit kar lein, dost!',
-          ),
+          content: Text('Menu (☰) → Committee / BC se edit kar lein, dost!'),
         ),
       );
     } else if (message.planGoalIds.isNotEmpty ||
@@ -1278,7 +1341,17 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           ),
           Expanded(
             child: !_loaded
-                ? const Center(child: CircularProgressIndicator())
+                ? ListView(
+                    physics: const NeverScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    children: const [
+                      SkeletonBlock(height: 44, width: 220, radius: 16),
+                      SizedBox(height: AppSpacing.md),
+                      SkeletonBlock(height: 44, width: 170, radius: 16),
+                      SizedBox(height: AppSpacing.md),
+                      SkeletonBlock(height: 64, width: 260, radius: 16),
+                    ],
+                  )
                 : _messages.isEmpty
                 ? _EmptyChat(
                     onExample: (example) {

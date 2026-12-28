@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/strings.dart';
 import '../../app/theme.dart';
 import '../../core/app_state.dart';
 import '../../core/calculations.dart';
@@ -93,8 +94,8 @@ class KhataSection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SectionHeader(
-          title: 'Udhar Khata',
-          actionLabel: 'Add',
+          title: context.strings.udharKhata,
+          actionLabel: context.strings.add,
           actionSemanticLabel: 'Add udhar entry',
           onAction: () => showKhataEntrySheet(context, ref),
         ),
@@ -296,7 +297,7 @@ class KhataPersonScreen extends ConsumerWidget {
     final person = data.khataPeople.where((p) => p.id == personId).firstOrNull;
     if (person == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Udhar Khata')),
+        appBar: AppBar(title: Text(context.strings.udharKhata)),
         body: const Center(child: Text('This person was removed.')),
       );
     }
@@ -425,14 +426,14 @@ class KhataPersonScreen extends ConsumerWidget {
                   onPressed: () =>
                       showKhataEntrySheet(context, ref, person: person),
                   icon: const Icon(Icons.add),
-                  label: const Text('Add entry'),
+                  label: Text(context.strings.addEntry),
                 ),
               ],
             ),
           ),
           if (Calc.commitmentsFor(data, personId).isNotEmpty) ...[
             const SizedBox(height: AppSpacing.xl),
-            const SectionHeader(title: 'Upcoming (dene / lene hain)'),
+            SectionHeader(title: context.strings.upcomingDeneLene),
             SectionCard(
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
               child: Column(
@@ -518,7 +519,7 @@ class KhataPersonScreen extends ConsumerWidget {
             ),
           ],
           const SizedBox(height: AppSpacing.xl),
-          const SectionHeader(title: 'Hisaab history'),
+          SectionHeader(title: context.strings.hisaabHistory),
           if (entries.isEmpty)
             const SectionCard(
               child: EmptyState(
@@ -656,6 +657,47 @@ void showKhataEntrySheet(
       accountId != initialAccountId ||
       dueAt != initialDueAt;
 
+  void saveEntry(BuildContext sheetContext) {
+    final name = nameController.text.trim();
+    final amount = Money.parseToMinor(amountController.text);
+    if (name.isEmpty || amount == null) {
+      ScaffoldMessenger.of(sheetContext).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Person name and an amount greater than '
+            'zero are needed.',
+          ),
+        ),
+      );
+      return;
+    }
+    final controller = ref.read(appDataProvider.notifier);
+    if (existing == null) {
+      controller.addKhataEntry(
+        personName: name,
+        kind: kind,
+        amountMinor: amount,
+        dateTime: dateTime,
+        note: noteController.text.trim(),
+        accountId: accountId,
+        dueAt: dueAt,
+      );
+    } else {
+      controller.updateKhataEntry(
+        existing.copyWith(
+          kind: kind,
+          amountMinor: amount,
+          dateTime: dateTime,
+          note: noteController.text.trim(),
+          accountId: accountId,
+          dueAt: dueAt,
+          clearDueAt: dueAt == null,
+        ),
+      );
+    }
+    Navigator.of(sheetContext).pop();
+  }
+
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -664,6 +706,7 @@ void showKhataEntrySheet(
     enableDrag: false,
     builder: (sheetContext) => FormSheetGuard(
       isDirty: isDirty,
+      onSave: saveEntry,
       child: StatefulBuilder(
         builder: (sheetContext, setSheetState) => Padding(
           padding: EdgeInsets.only(bottom: sheetOuterBottomInset(sheetContext)),
@@ -766,7 +809,7 @@ void showKhataEntrySheet(
                         : formatDate(dueAt!),
                   ),
                   trailing: dueAt == null
-                      ? const Icon(Icons.chevron_right)
+                      ? const ForwardChevron()
                       : IconButton(
                           icon: const Icon(Icons.close),
                           tooltip: 'Due date hatayein',
@@ -800,46 +843,7 @@ void showKhataEntrySheet(
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 FilledButton(
-                  onPressed: () {
-                    final name = nameController.text.trim();
-                    final amount = Money.parseToMinor(amountController.text);
-                    if (name.isEmpty || amount == null) {
-                      ScaffoldMessenger.of(sheetContext).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Person name and an amount greater than '
-                            'zero are needed.',
-                          ),
-                        ),
-                      );
-                      return;
-                    }
-                    final controller = ref.read(appDataProvider.notifier);
-                    if (existing == null) {
-                      controller.addKhataEntry(
-                        personName: name,
-                        kind: kind,
-                        amountMinor: amount,
-                        dateTime: dateTime,
-                        note: noteController.text.trim(),
-                        accountId: accountId,
-                        dueAt: dueAt,
-                      );
-                    } else {
-                      controller.updateKhataEntry(
-                        existing.copyWith(
-                          kind: kind,
-                          amountMinor: amount,
-                          dateTime: dateTime,
-                          note: noteController.text.trim(),
-                          accountId: accountId,
-                          dueAt: dueAt,
-                          clearDueAt: dueAt == null,
-                        ),
-                      );
-                    }
-                    Navigator.of(sheetContext).pop();
-                  },
+                  onPressed: () => saveEntry(sheetContext),
                   child: Text(existing == null ? 'Add entry' : 'Save entry'),
                 ),
                 if (existing != null) ...[

@@ -619,6 +619,7 @@ class KhataCommitment {
     this.status = CommitmentStatus.pending,
     this.note = '',
     this.paidEntryId,
+    this.snoozedUntil,
     this.updatedAt,
   });
   final String id;
@@ -629,8 +630,28 @@ class KhataCommitment {
   final CommitmentStatus status;
   final String note;
   final String? paidEntryId;
+
+  /// Phase 14: user answered "abhi nahi" to the due-date confirm;
+  /// do not ask again (or nag) until this date.
+  final DateTime? snoozedUntil;
   final DateTime? updatedAt;
   bool get isPending => status == CommitmentStatus.pending;
+
+  /// Due (today or overdue) and not snoozed: time to confirm
+  /// "de diye ya nahi?" (Ahmed, Phase 14).
+  bool needsDueConfirmation(DateTime now) {
+    if (!isPending) return false;
+    final today = DateTime(now.year, now.month, now.day);
+    final due = DateTime(dueAt.year, dueAt.month, dueAt.day);
+    if (due.isAfter(today)) return false;
+    final snooze = snoozedUntil;
+    if (snooze != null &&
+        DateTime(snooze.year, snooze.month, snooze.day).isAfter(today)) {
+      return false;
+    }
+    return true;
+  }
+
   KhataCommitment copyWith({
     String? id,
     String? personId,
@@ -640,6 +661,8 @@ class KhataCommitment {
     CommitmentStatus? status,
     String? note,
     String? paidEntryId,
+    DateTime? snoozedUntil,
+    bool clearSnooze = false,
     DateTime? updatedAt,
   }) => KhataCommitment(
     id: id ?? this.id,
@@ -650,6 +673,7 @@ class KhataCommitment {
     status: status ?? this.status,
     note: note ?? this.note,
     paidEntryId: paidEntryId ?? this.paidEntryId,
+    snoozedUntil: clearSnooze ? null : (snoozedUntil ?? this.snoozedUntil),
     updatedAt: updatedAt ?? this.updatedAt,
   );
   Map<String, dynamic> toJson() => {
@@ -661,6 +685,7 @@ class KhataCommitment {
     'status': status.name,
     'note': note,
     'paidEntryId': paidEntryId,
+    'snoozedUntil': snoozedUntil?.toIso8601String(),
     'updatedAt': updatedAt?.toIso8601String(),
   };
   factory KhataCommitment.fromJson(Map<String, dynamic> j) => KhataCommitment(
@@ -674,6 +699,9 @@ class KhataCommitment {
     status: CommitmentStatus.values.byName(j['status'] as String? ?? 'pending'),
     note: j['note'] as String? ?? '',
     paidEntryId: j['paidEntryId'] as String?,
+    snoozedUntil: j['snoozedUntil'] == null
+        ? null
+        : DateTime.parse(j['snoozedUntil'] as String),
     updatedAt: j['updatedAt'] == null
         ? null
         : DateTime.parse(j['updatedAt'] as String),
@@ -1010,6 +1038,7 @@ class AppSettings {
     this.notifyKhata = true,
     this.notifyCommittee = true,
     this.quietHours = false,
+    this.language = 'en',
   });
 
   final String currencyCode;
@@ -1033,6 +1062,10 @@ class AppSettings {
   final bool notifyCommittee;
   final bool quietHours;
 
+  /// Phase 14 UI language: 'en' | 'roman' (Roman Urdu, LTR) |
+  /// 'ur' (Urdu script, RTL). AI chat language is independent.
+  final String language;
+
   AppSettings copyWith({
     String? currencyCode,
     int? startingBalanceMinor,
@@ -1045,6 +1078,7 @@ class AppSettings {
     bool? notifyKhata,
     bool? notifyCommittee,
     bool? quietHours,
+    String? language,
   }) => AppSettings(
     currencyCode: currencyCode ?? this.currencyCode,
     startingBalanceMinor: startingBalanceMinor ?? this.startingBalanceMinor,
@@ -1057,6 +1091,7 @@ class AppSettings {
     notifyKhata: notifyKhata ?? this.notifyKhata,
     notifyCommittee: notifyCommittee ?? this.notifyCommittee,
     quietHours: quietHours ?? this.quietHours,
+    language: language ?? this.language,
   );
 
   Map<String, dynamic> toJson() => {
@@ -1071,6 +1106,7 @@ class AppSettings {
     'notifyKhata': notifyKhata,
     'notifyCommittee': notifyCommittee,
     'quietHours': quietHours,
+    'language': language,
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -1085,6 +1121,11 @@ class AppSettings {
     notifyKhata: json['notifyKhata'] as bool? ?? true,
     notifyCommittee: json['notifyCommittee'] as bool? ?? true,
     quietHours: json['quietHours'] as bool? ?? false,
+    language: switch (json['language'] as String?) {
+      'roman' => 'roman',
+      'ur' => 'ur',
+      _ => 'en',
+    },
   );
 }
 

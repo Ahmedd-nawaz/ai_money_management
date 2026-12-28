@@ -913,6 +913,8 @@ Row commitmentToRow(
   'status': c.status.name,
   'note': c.note,
   'paid_entry_id': c.paidEntryId,
+  // Phase 14 (migration 14); stripped on retry if missing.
+  'snoozed_until': c.snoozedUntil?.toUtc().toIso8601String(),
   'deleted_at': deletedAt?.toUtc().toIso8601String(),
 };
 KhataCommitment commitmentFromRow(Row r) => KhataCommitment(
@@ -926,6 +928,7 @@ KhataCommitment commitmentFromRow(Row r) => KhataCommitment(
   status: CommitmentStatus.values.byName(r['status'] as String? ?? 'pending'),
   note: r['note'] as String? ?? '',
   paidEntryId: r['paid_entry_id'] as String?,
+  snoozedUntil: _parseTime(r['snoozed_until'])?.toLocal(),
   updatedAt: _parseTime(r['updated_at']),
 );
 
@@ -2357,6 +2360,8 @@ class SyncEngine {
         // Phase 12 (migration 12); stripped on retry if missing.
         'notify_khata': settings.notifyKhata,
         'notify_committee': settings.notifyCommittee,
+        // Phase 14 (migration 14); stripped on retry if missing.
+        'language': settings.language,
         'quiet_hours': settings.quietHours,
         'starting_balance_minor': settings.startingBalanceMinor,
         'buffer_minor': settings.bufferMinor,
@@ -2391,6 +2396,12 @@ class SyncEngine {
             remotePrefs['notify_committee'] as bool? ??
             settings.notifyCommittee,
         quietHours: remotePrefs['quiet_hours'] as bool? ?? settings.quietHours,
+        language: switch (remotePrefs['language'] as String?) {
+          'roman' => 'roman',
+          'ur' => 'ur',
+          'en' => 'en',
+          _ => settings.language,
+        },
         onboarded:
             settings.onboarded ||
             (remoteProfile?['onboarding_completed'] as bool? ?? false),

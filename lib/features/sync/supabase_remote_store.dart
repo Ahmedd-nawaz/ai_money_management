@@ -19,7 +19,16 @@ import 'sync_engine.dart';
 /// missing-column error; the store retries once without them so
 /// core sync never breaks. The values stay on the device and sync
 /// on the next edit after the migration lands.
-const Set<String> phase12Columns = {'preset', 'due_at', 'notify_khata'};
+const Set<String> phase12Columns = {
+  'preset',
+  'due_at',
+  'notify_khata',
+  // Phase 13/14 columns, same graceful strip-retry: until
+  // migrations 13/14 land, these values stay on the device.
+  'notify_committee',
+  'language',
+  'snoozed_until',
+};
 
 /// Copies of [rows] with every Phase 12 key removed.
 List<Row> stripPhase12Columns(List<Row> rows) => [
@@ -220,13 +229,8 @@ class SupabaseRemoteStore implements RemoteStore {
   }
 
   @override
-  Future<void> upsertPhase13(String table, List<Row> rows) async {
-    try {
-      await _client.from(table).upsert(rows);
-    } catch (e) {
-      throw mapSyncError(e);
-    }
-  }
+  Future<void> upsertPhase13(String table, List<Row> rows) =>
+      _upsertWithPhase12Fallback('upsertPhase13:$table', table, rows);
 
   @override
   Future<Row?> fetchPreferences(String userId) => _guard(

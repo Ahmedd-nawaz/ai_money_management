@@ -57,10 +57,21 @@ double sheetOuterBottomInset(BuildContext context) => math.max(
 /// form. Saving still pops directly (Navigator.pop is the
 /// documented PopScope escape), so Add/Save is never blocked.
 class FormSheetGuard extends StatelessWidget {
-  const FormSheetGuard({super.key, required this.isDirty, required this.child});
+  const FormSheetGuard({
+    super.key,
+    required this.isDirty,
+    this.onSave,
+    required this.child,
+  });
 
   /// Read at close time, so it sees the latest field values.
   final bool Function() isDirty;
+
+  /// Phase 14 (Ahmed): back/X on a dirty form asks "entry save
+  /// karein ya delete kar dein?" — Save entry / Discard / Keep
+  /// editing. [onSave] runs the sheet's own save (validation +
+  /// pop); if validation fails the sheet simply stays open.
+  final void Function(BuildContext context)? onSave;
   final Widget child;
 
   @override
@@ -73,16 +84,40 @@ class FormSheetGuard extends StatelessWidget {
           Navigator.of(context).pop();
           return;
         }
-        final discard = await showConfirmDialog(
-          context,
-          title: 'Discard changes?',
-          message:
-              'You have unsaved changes in this form. '
-              'Discard them and close?',
-          confirmLabel: 'Discard',
-          destructive: true,
+        final choice = await showDialog<String>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Entry save karein?'),
+            content: const Text(
+              'Aap ne kuch likha hai jo abhi save nahi hua. '
+              'Entry save kar dun, ya delete kar dun?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop('keep'),
+                child: const Text('Keep editing'),
+              ),
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.negative,
+                ),
+                onPressed: () => Navigator.of(dialogContext).pop('discard'),
+                child: const Text('Delete kar dein'),
+              ),
+              if (onSave != null)
+                FilledButton(
+                  onPressed: () => Navigator.of(dialogContext).pop('save'),
+                  child: const Text('Save entry'),
+                ),
+            ],
+          ),
         );
-        if (discard && context.mounted) Navigator.of(context).pop();
+        if (!context.mounted) return;
+        if (choice == 'discard') {
+          Navigator.of(context).pop();
+        } else if (choice == 'save') {
+          onSave?.call(context);
+        }
       },
       child: child,
     );
@@ -444,4 +479,21 @@ Future<bool> showConfirmDialog(
     ),
   );
   return result ?? false;
+}
+
+/// Chevron that points "forward" in both LTR and RTL (Phase 14
+/// design audit: a right chevron in Urdu mode points backwards).
+class ForwardChevron extends StatelessWidget {
+  const ForwardChevron({super.key, this.size = 20});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    return Transform.flip(
+      flipX: rtl,
+      child: Icon(Icons.chevron_right, size: size),
+    );
+  }
 }

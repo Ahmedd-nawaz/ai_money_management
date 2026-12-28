@@ -273,15 +273,19 @@ ReminderPlan buildReminderPlan(AppData data, DateTime now) {
           ),
         );
       }
-      if (slots.isEmpty && !_day(c.dueAt).isAfter(_day(now))) {
+      // Phase 14: "abhi nahi" snooze silences the overdue nag
+      // until the snooze date; then it asks again.
+      final snoozed =
+          c.snoozedUntil != null && _day(c.snoozedUntil!).isAfter(_day(now));
+      if (!snoozed && slots.isEmpty && !_day(c.dueAt).isAfter(_day(now))) {
         scheduled.add(
           PlannedNotification(
             id: reminderId('commitment:${c.id}:overdue'),
             kind: ReminderKind.commitment,
             title: 'Udhar overdue hai',
             body: pay
-                ? '${person.name} ko $amount ${_shortDate(c.dueAt)} ko dene thay — overdue hai.'
-                : '${person.name} se $amount ${_shortDate(c.dueAt)} ko lene thay — overdue hai.',
+                ? '${person.name} ko $amount dene thay — de diye? App khol kar confirm karein.'
+                : '${person.name} se $amount lene thay — mil gaye? App khol kar confirm karein.',
             payload: 'commitment:${c.id}',
             scheduledAt: _nextNineAm(now),
           ),

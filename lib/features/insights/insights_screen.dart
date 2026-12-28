@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/strings.dart';
 import '../../app/theme.dart';
+import '../menu/app_menu.dart';
 import '../../core/app_state.dart';
 import '../../core/calculations.dart';
 import '../../core/models.dart';
@@ -9,13 +11,20 @@ import '../../core/money.dart';
 import '../../shared/charts.dart';
 import '../../shared/widgets.dart';
 
+void _noopMenu() {}
+
 class InsightsScreen extends StatelessWidget {
-  const InsightsScreen({super.key});
+  const InsightsScreen({super.key, this.onOpenMenu = _noopMenu});
+
+  final VoidCallback onOpenMenu;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Insights')),
+      appBar: AppBar(
+        leading: MenuButton(onPressed: onOpenMenu),
+        title: Text(context.strings.insights),
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg,

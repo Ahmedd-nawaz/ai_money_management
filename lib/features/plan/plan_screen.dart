@@ -7,11 +7,15 @@ import '../../core/calculations.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
 import '../../shared/widgets.dart';
-import '../khata/khata_screens.dart';
-import 'committee_zakat_screens.dart';
+import '../../app/strings.dart';
+import '../menu/app_menu.dart';
+
+void _noopMenu() {}
 
 class PlanScreen extends ConsumerWidget {
-  const PlanScreen({super.key});
+  const PlanScreen({super.key, this.onOpenMenu = _noopMenu});
+
+  final VoidCallback onOpenMenu;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -24,12 +28,6 @@ class PlanScreen extends ConsumerWidget {
           d.budgets,
           d.goals,
           d.bills,
-          d.khataPeople,
-          d.khataEntries,
-          d.khataCommitments,
-          d.committees,
-          d.committeePayments,
-          d.zakatRecords,
           d.settings.currencyCode,
           d.settings.startingBalanceMinor,
         ),
@@ -46,7 +44,10 @@ class PlanScreen extends ConsumerWidget {
       ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Plan')),
+      appBar: AppBar(
+        leading: MenuButton(onPressed: onOpenMenu),
+        title: Text(context.strings.plan),
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg,
@@ -57,8 +58,8 @@ class PlanScreen extends ConsumerWidget {
         children: [
           // Budgets ------------------------------------------------------
           SectionHeader(
-            title: 'Budgets',
-            actionLabel: 'Add',
+            title: context.strings.budgets,
+            actionLabel: context.strings.add,
             actionSemanticLabel: 'Add budget',
             onAction: () => _showBudgetSheet(context, ref),
           ),
@@ -98,8 +99,8 @@ class PlanScreen extends ConsumerWidget {
 
           // Goals --------------------------------------------------------
           SectionHeader(
-            title: 'Savings goals',
-            actionLabel: 'Add',
+            title: context.strings.savingsGoals,
+            actionLabel: context.strings.add,
             actionSemanticLabel: 'Add savings goal',
             onAction: () => _showGoalSheet(context, ref),
           ),
@@ -138,8 +139,8 @@ class PlanScreen extends ConsumerWidget {
 
           // Bills --------------------------------------------------------
           SectionHeader(
-            title: 'Bills and recurring',
-            actionLabel: 'Add',
+            title: context.strings.billsAndRecurring,
+            actionLabel: context.strings.add,
             actionSemanticLabel: 'Add bill',
             onAction: () => _showBillSheet(context, ref),
           ),
@@ -187,18 +188,12 @@ class PlanScreen extends ConsumerWidget {
             ),
           const SizedBox(height: AppSpacing.xl),
 
-          // Udhar Khata (Phase 9) ---------------------------------------
-          const KhataSection(),
-          const SizedBox(height: AppSpacing.xl),
-
-          // Committee + Zakat (Phase 13) --------------------------------
-          const CommitteeSection(),
-          const SizedBox(height: AppSpacing.xl),
-          const ZakatSection(),
-          const SizedBox(height: AppSpacing.xl),
+          // Phase 14 (Ahmed): Udhar Khata, Committee/BC and Zakat
+          // moved to the hamburger menu. Plan = budgets, savings
+          // goals, bills & recurring, cash flow only.
 
           // Cash-flow estimate ------------------------------------------
-          const SectionHeader(title: 'Cash flow (next 30 days)'),
+          SectionHeader(title: context.strings.cashFlow30),
           SectionCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -283,6 +278,22 @@ class PlanScreen extends ConsumerWidget {
         amountController.text != initialAmount ||
         category != initialCategory ||
         rollover != initialRollover;
+    void saveEntry(BuildContext context) {
+      final amount = Money.parseToMinor(amountController.text);
+      if (amount == null) return;
+      ref
+          .read(appDataProvider.notifier)
+          .upsertBudget(
+            Budget(
+              id: existing?.id ?? newId(),
+              category: category,
+              amountMinor: amount,
+              rollover: rollover,
+            ),
+          );
+      Navigator.of(context).pop();
+    }
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -294,6 +305,7 @@ class PlanScreen extends ConsumerWidget {
       enableDrag: false,
       builder: (context) => FormSheetGuard(
         isDirty: isDirty,
+        onSave: saveEntry,
         child: StatefulBuilder(
           builder: (context, setSheetState) => Padding(
             padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
@@ -348,21 +360,7 @@ class PlanScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   FilledButton(
-                    onPressed: () {
-                      final amount = Money.parseToMinor(amountController.text);
-                      if (amount == null) return;
-                      ref
-                          .read(appDataProvider.notifier)
-                          .upsertBudget(
-                            Budget(
-                              id: existing?.id ?? newId(),
-                              category: category,
-                              amountMinor: amount,
-                              rollover: rollover,
-                            ),
-                          );
-                      Navigator.of(context).pop();
-                    },
+                    onPressed: () => saveEntry(context),
                     child: const Text('Save budget'),
                   ),
                   if (existing != null) ...[
@@ -412,6 +410,26 @@ class PlanScreen extends ConsumerWidget {
         currentController.text != initialCurrent ||
         targetDate != initialDate ||
         status != initialStatus;
+    void saveEntry(BuildContext context) {
+      final target = Money.parseToMinor(targetController.text);
+      if (target == null || nameController.text.trim().isEmpty) {
+        return;
+      }
+      ref
+          .read(appDataProvider.notifier)
+          .upsertGoal(
+            SavingsGoal(
+              id: existing?.id ?? newId(),
+              name: nameController.text.trim(),
+              targetMinor: target,
+              currentMinor: Money.parseToMinor(currentController.text) ?? 0,
+              targetDate: targetDate,
+              status: status,
+            ),
+          );
+      Navigator.of(context).pop();
+    }
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -423,6 +441,7 @@ class PlanScreen extends ConsumerWidget {
       enableDrag: false,
       builder: (context) => FormSheetGuard(
         isDirty: isDirty,
+        onSave: saveEntry,
         child: StatefulBuilder(
           builder: (context, setSheetState) => Padding(
             padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
@@ -513,28 +532,7 @@ class PlanScreen extends ConsumerWidget {
                     ),
                   const SizedBox(height: AppSpacing.lg),
                   FilledButton(
-                    onPressed: () {
-                      final target = Money.parseToMinor(targetController.text);
-                      if (target == null ||
-                          nameController.text.trim().isEmpty) {
-                        return;
-                      }
-                      ref
-                          .read(appDataProvider.notifier)
-                          .upsertGoal(
-                            SavingsGoal(
-                              id: existing?.id ?? newId(),
-                              name: nameController.text.trim(),
-                              targetMinor: target,
-                              currentMinor:
-                                  Money.parseToMinor(currentController.text) ??
-                                  0,
-                              targetDate: targetDate,
-                              status: status,
-                            ),
-                          );
-                      Navigator.of(context).pop();
-                    },
+                    onPressed: () => saveEntry(context),
                     child: const Text('Save goal'),
                   ),
                   if (existing != null) ...[
@@ -572,6 +570,26 @@ class PlanScreen extends ConsumerWidget {
         isIncome ||
         cadence != 'Monthly' ||
         dueDate != initialDueDate;
+    void saveEntry(BuildContext context) {
+      final amount = Money.parseToMinor(amountController.text);
+      if (amount == null || nameController.text.trim().isEmpty) {
+        return;
+      }
+      ref
+          .read(appDataProvider.notifier)
+          .upsertBill(
+            Bill(
+              id: newId(),
+              name: nameController.text.trim(),
+              amountMinor: amount,
+              dueDate: dueDate,
+              cadence: cadence,
+              isIncome: isIncome,
+            ),
+          );
+      Navigator.of(context).pop();
+    }
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -583,6 +601,7 @@ class PlanScreen extends ConsumerWidget {
       enableDrag: false,
       builder: (context) => FormSheetGuard(
         isDirty: isDirty,
+        onSave: saveEntry,
         child: StatefulBuilder(
           builder: (context, setSheetState) => Padding(
             padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
@@ -659,26 +678,7 @@ class PlanScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   FilledButton(
-                    onPressed: () {
-                      final amount = Money.parseToMinor(amountController.text);
-                      if (amount == null ||
-                          nameController.text.trim().isEmpty) {
-                        return;
-                      }
-                      ref
-                          .read(appDataProvider.notifier)
-                          .upsertBill(
-                            Bill(
-                              id: newId(),
-                              name: nameController.text.trim(),
-                              amountMinor: amount,
-                              dueDate: dueDate,
-                              cadence: cadence,
-                              isIncome: isIncome,
-                            ),
-                          );
-                      Navigator.of(context).pop();
-                    },
+                    onPressed: () => saveEntry(context),
                     child: const Text('Save'),
                   ),
                 ],
