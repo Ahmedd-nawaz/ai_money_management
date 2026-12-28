@@ -359,7 +359,9 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester, ai: _FakeAi());
-    await tester.tap(find.text('Plan').last);
+    await tester.tap(find.byKey(const ValueKey('app_menu_button')).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Plan'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add').first);
     await tester.pumpAndSettle();
@@ -379,7 +381,7 @@ void main() {
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     // Phase 14: dirty back/X asks save entry or delete.
-    expect(find.text('Entry save karein?'), findsOneWidget);
+    expect(find.text('Save this entry?'), findsOneWidget);
     expect(find.text('Save entry'), findsOneWidget);
     await tester.tap(find.text('Keep editing'));
     await tester.pumpAndSettle();
@@ -387,14 +389,16 @@ void main() {
 
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete kar dein'));
+    await tester.tap(find.text('Delete it'));
     await tester.pumpAndSettle();
     expect(find.text('Add budget'), findsNothing);
   });
 
   testWidgets('clean form sheet closes without asking', (tester) async {
     await pumpApp(tester, ai: _FakeAi());
-    await tester.tap(find.text('Plan').last);
+    await tester.tap(find.byKey(const ValueKey('app_menu_button')).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Plan'));
     await tester.pumpAndSettle();
     // Savings goals Add is the second Add action.
     await tester.tap(find.text('Add').at(1));
@@ -402,7 +406,7 @@ void main() {
     expect(find.text('Add savings goal'), findsOneWidget);
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
-    expect(find.text('Entry save karein?'), findsNothing);
+    expect(find.text('Save this entry?'), findsNothing);
     expect(find.text('Add savings goal'), findsNothing);
   });
 
@@ -426,7 +430,7 @@ void main() {
     await pumpApp(tester, ai: _FakeAi(), voice: _FakeVoice());
     await openChat(tester);
     // Disclaimer clearly visible.
-    expect(find.textContaining('financial adviser nahi hai'), findsWidgets);
+    expect(find.textContaining('not a financial adviser'), findsWidgets);
     expect(find.text('Preview'), findsNothing);
 
     await sendChat(
@@ -434,7 +438,7 @@ void main() {
       'aaj mene 2000 ka khana kha liye doston ne treat mang li thi',
     );
     // Auto-added immediately with confirmation card.
-    expect(find.textContaining('Add kar diya'), findsOneWidget);
+    expect(find.textContaining('Added'), findsOneWidget);
     expect(find.textContaining('Food with friends'), findsOneWidget);
     expect(find.text('Undo'), findsOneWidget);
     expect(find.text('Edit'), findsOneWidget);
@@ -465,7 +469,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('typing always works'), findsOneWidget);
     await sendChat(tester, 'aaj 500 ki chai pi');
-    expect(find.textContaining('Add kar diya'), findsOneWidget);
+    expect(find.textContaining('Added'), findsOneWidget);
   });
 
   testWidgets('chat unconfigured: honest state, on-device auto-add', (
@@ -478,7 +482,7 @@ void main() {
       tester,
       'aaj mene 2000 ka khana kha liye doston ne treat mang li thi',
     );
-    expect(find.textContaining('Add kar diya'), findsOneWidget);
+    expect(find.textContaining('Added'), findsOneWidget);
     expect(find.textContaining('Food & Dining'), findsWidgets);
   });
 
@@ -497,7 +501,7 @@ void main() {
     );
     await openChat(tester);
     await sendChat(tester, 'aaj 2000 ka khana khaya');
-    expect(find.textContaining('Add kar diya'), findsOneWidget);
+    expect(find.textContaining('Added'), findsOneWidget);
     expect(find.textContaining('parsed on-device'), findsOneWidget);
   });
 
@@ -512,7 +516,7 @@ void main() {
     await tester.tap(find.text('Home').last);
     await tester.pumpAndSettle();
     await openChat(tester);
-    expect(find.textContaining('financial adviser nahi hai'), findsWidgets);
+    expect(find.textContaining('not a financial adviser'), findsWidgets);
     await sendChat(tester, 'is mahine khana par kitna kharcha hua?');
     expect(
       find.text('Is mahine Food & Dining par PKR 2,000 kharcha hua.'),

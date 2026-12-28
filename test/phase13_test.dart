@@ -3,6 +3,7 @@
 import 'dart:convert';
 
 import 'package:ai_money_management/app/app.dart';
+import 'package:ai_money_management/app/strings.dart';
 import 'package:ai_money_management/core/app_state.dart';
 import 'package:ai_money_management/core/calculations.dart';
 import 'package:ai_money_management/core/models.dart';
@@ -67,7 +68,7 @@ AppData seedAsim() {
         accountId: 'cash',
       ),
     ],
-    settings: const AppSettings(onboarded: true),
+    settings: const AppSettings(onboarded: true, language: 'roman'),
   );
 }
 
@@ -141,6 +142,7 @@ void main() {
 
   group('Asim scenario end to end (controller)', () {
     test('balance stays 2500, mark paid -> 1500', () {
+      currentAppLanguage = 'roman';
       final container = ProviderContainer(
         overrides: [initialDataProvider.overrideWithValue(seedAsim())],
       );
@@ -246,7 +248,7 @@ void main() {
       expect(find.textContaining('dene hain, yaad dila dunga'), findsWidgets);
       expect(find.textContaining('Repaid'), findsNothing);
 
-      await tester.tap(find.text('Undo'));
+      await tester.tap(find.text('Wapas karein'));
       await tester.pumpAndSettle();
       expect(container.read(appDataProvider).khataCommitments, isEmpty);
       expect(
@@ -262,7 +264,7 @@ void main() {
         overrides: [
           initialDataProvider.overrideWithValue(
             AppData.initial().copyWith(
-              settings: const AppSettings(onboarded: true),
+              settings: const AppSettings(onboarded: true, language: 'roman'),
             ),
           ),
           sharedPreferencesProvider.overrideWithValue(prefs),
@@ -341,7 +343,7 @@ void main() {
           ),
         ],
         committees: [committee],
-        settings: const AppSettings(onboarded: true),
+        settings: const AppSettings(onboarded: true, language: 'roman'),
       );
       final plan = buildReminderPlan(data, DateTime(2027, 1, 1, 10));
       expect(
@@ -374,7 +376,7 @@ void main() {
                   myTurn: 6,
                 ),
               ],
-              settings: const AppSettings(onboarded: true),
+              settings: const AppSettings(onboarded: true, language: 'roman'),
             ),
           ),
         ],

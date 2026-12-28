@@ -1,3 +1,4 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/strings.dart';
@@ -7,6 +8,7 @@ import '../../shared/widgets.dart';
 import '../khata/commitment_due.dart';
 import '../khata/khata_screens.dart';
 import '../plan/committee_zakat_screens.dart';
+import '../plan/plan_screen.dart';
 import '../profile/profile_screen.dart';
 
 /// Phase 14 hamburger menu (Ahmed): Udhar Khata, Committee/BC and
@@ -59,7 +61,7 @@ class AppMenuDrawer extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'AI Money Management',
+                        tr('AI Money Management'),
                         style: context.text.titleSmall,
                       ),
                       Text(s.menuSubtitle, style: context.text.bodySmall),
@@ -70,28 +72,34 @@ class AppMenuDrawer extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.xl),
             _MenuItem(
+              icon: Icons.track_changes_outlined,
+              title: s.plan,
+              subtitle: s.tr('Budgets, goals, bills and cash flow'),
+              onTap: () => push(const PlanScreen(pushed: true)),
+            ),
+            _MenuItem(
               icon: Icons.menu_book_outlined,
               title: s.udharKhata,
-              subtitle: 'Dene / lene ka hisaab',
+              subtitle: tr('Dene / lene ka hisaab'),
               onTap: () => push(const KhataScreen()),
             ),
             _MenuItem(
               icon: Icons.groups_outlined,
               title: s.committee,
-              subtitle: 'Qistein, pot aur apni bari',
+              subtitle: tr('Qistein, pot aur apni bari'),
               onTap: () => push(const CommitteeScreen()),
             ),
             _MenuItem(
               icon: Icons.volunteer_activism_outlined,
               title: s.zakatCalculator,
-              subtitle: 'Nisab par 2.5% hisaab',
+              subtitle: tr('Nisab par 2.5% hisaab'),
               onTap: () => push(const ZakatScreen()),
             ),
             const Divider(height: AppSpacing.xl),
             _MenuItem(
               icon: Icons.delete_outline,
               title: s.trash,
-              subtitle: 'Delete ki hui entries wapas',
+              subtitle: tr('Delete ki hui entries wapas'),
               onTap: () => push(const TrashScreen()),
             ),
             _MenuItem(
@@ -141,22 +149,20 @@ class _MenuItem extends StatelessWidget {
   }
 }
 
-/// Phase 15 fixed header (Ahmed): the hamburger and the app name
-/// are pinned at the top of EVERY tab, identical size/weight
-/// everywhere — Home previously had a smaller in-list title that
-/// scrolled away while other tabs used the larger AppBar title.
-/// The current tab is shown small at the trailing edge; the
-/// bottom navigation remains the primary tab indicator. RTL-safe:
-/// AppBar mirrors leading/title/actions automatically in Urdu.
+/// Phase 16 header (Ahmed): Home shows the app name BOLD;
+/// other tabs show the TAB name, slightly smaller, not the app
+/// name. Hamburger fixed at the start on every tab. RTL-safe.
 class AppHeaderBar extends StatelessWidget implements PreferredSizeWidget {
   const AppHeaderBar({
     super.key,
     required this.onOpenMenu,
     required this.tabLabel,
+    this.showAppName = false,
   });
 
   final VoidCallback onOpenMenu;
   final String tabLabel;
+  final bool showAppName;
 
   @override
   Size get preferredSize => const Size.fromHeight(kToolbarHeight);
@@ -167,25 +173,14 @@ class AppHeaderBar extends StatelessWidget implements PreferredSizeWidget {
       leading: MenuButton(onPressed: onOpenMenu),
       titleSpacing: 0,
       title: Text(
-        'AI Money Management',
+        showAppName ? 'AI Money Management' : tabLabel,
         key: const ValueKey('app_header_name'),
-        style: context.text.titleLarge,
+        style: showAppName
+            ? context.text.titleLarge?.copyWith(fontWeight: FontWeight.w700)
+            : context.text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      actions: [
-        Padding(
-          padding: const EdgeInsetsDirectional.only(end: AppSpacing.lg),
-          child: Center(
-            child: Text(
-              tabLabel,
-              style: context.text.labelMedium?.copyWith(
-                color: context.secondaryText,
-              ),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

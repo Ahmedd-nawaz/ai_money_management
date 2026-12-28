@@ -1,3 +1,4 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -103,14 +104,14 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
               controller: _searchController,
               onChanged: (value) => setState(() => _query = value.trim()),
               decoration: InputDecoration(
-                labelText: 'Search transactions',
-                hintText: 'Name, category or note',
+                labelText: tr('Search transactions'),
+                hintText: tr('Name, category or note'),
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _query.isEmpty
                     ? null
                     : IconButton(
                         icon: const Icon(Icons.clear),
-                        tooltip: 'Clear search',
+                        tooltip: tr('Clear search'),
                         onPressed: () {
                           _searchController.clear();
                           setState(() => _query = '');
@@ -238,7 +239,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                                         );
                                         showUndoSnackBar(
                                           context,
-                                          message: 'Transaction deleted',
+                                          message: tr('Transaction deleted'),
                                           onUndo: () => controller
                                               .addTransaction(deleted),
                                         );

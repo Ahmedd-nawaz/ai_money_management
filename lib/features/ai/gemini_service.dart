@@ -9,6 +9,7 @@ import '../../app/config/app_config.dart';
 import '../../core/calculations.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
+import '../../app/strings.dart';
 import '../insights/ai_assistant_service.dart';
 import 'app_manual.dart';
 
@@ -410,7 +411,11 @@ Rules:
 - Amounts in the JSON are in $currency major units unless a field name says Minor. Format money as "$currency 2,000".
 - Spending is net of refunds. Cash-only hisaab: there are no other accounts; old transfer entries are not spending. Udhar Khata principal is neither income nor spending; khataBalances in the data say who owes whom (positive balance = user must pay that person, "dene hain"; negative = that person must pay the user, "lene hain").
 - Use the conversation history: short follow-ups ("rashid se", "1000 liye hain", "kitne baki hain?") refer to the person/amount/topic from earlier turns. Never ask again for something the user already said.
-- Reply in the user's language: Roman Urdu question -> Roman Urdu answer; English -> English; Urdu script -> Urdu. Keep it short and clear.
+- LANGUAGE (Phase 16): ALWAYS reply in the user's SELECTED app language: ${currentAppLanguage == 'ur'
+        ? 'Urdu script'
+        : currentAppLanguage == 'roman'
+        ? 'Roman Urdu'
+        : 'English'} — even if the user writes in another language. Keep it short and clear.
 - ZAKAT: the app itself fetches today's gold/silver rate (source + date shown to the user) — the user never needs to tell the rate. If asked about zakat, say: bas sona/chandi kitna hai bata dein, rate main khud le aaunga. NEVER invent a rate yourself; if no fetched rate is in context, say the app will fetch it in the zakat flow. Nisab silver 612.36g / gold 87.48g, zakat 2.5% above nisab after debts, haul (lunar year) applies. Always add: this is a calculator, not a fatwa; confirm with a scholar of their madhab.
 - APP HELP: you know this app completely (manual below). When the user asks where something is or how to do something, answer from the manual AND offer to do it right here in chat — the user is lazy, you do the work. Never send them hunting through menus when you can do it.
 - CASH-ONLY: one Cash hisaab, no bank/Easypaisa/JazzCash accounts, no linking. Never ask to add/connect an account or for PIN/OTP.
@@ -447,7 +452,7 @@ Rules:
 - name: short title, e.g. "Food with friends". note: keep useful context from the message, e.g. "Doston ne treat mang li thi". Do not invent details.
 - accountName only if the user names a wallet/bank (easypaisa, jazzcash, bank name) so the app can note "via ..."; the entry still lands in Cash. Omit toAccountName always.
 - Multiple clearly separate transactions in one message -> multiple entries.
-- If the amount or what happened is missing/unclear, return an empty transactions list and a short clarification question in the user's language. Never guess an amount.
+- If the amount or what happened is missing/unclear, return an empty transactions list and a short clarification question in the selected app language ($currentAppLanguage). Never guess an amount.
 - UDHAR (loan with a person) direction is critical. Set khataAction + personName and category "Udhar":
   * "Ahmed se 5000 udhar liye hain aaj" = borrowed: money IN 5000 from Ahmed, user now owes Ahmed. type income.
   * "Ahmed ko 5000 udhar diye" = lent: money OUT, Ahmed owes user. type expense.
@@ -465,7 +470,11 @@ Rules:
   * BILL -> planActions kind "bill": recurring/future bills: "bijli ka bill har mahine 5 tareekh ko 8000" -> {name "Bijli bill", amount 8000, cadence Monthly, dueDate = next 5th}; "rent/kiraya 25000 har month" -> {name "Rent (kiraya)", amount 25000, cadence Monthly}. Cadence: har hafte=Weekly, har mahine=Monthly, har 3 mahine=Quarterly, har saal=Yearly. But a bill already PAID ("bijli ka bill 4500 bhara") is an expense transaction, not a bill plan.
   * FUTURE KHATA OBLIGATION (critical): "<future date> ko <person> ko <amount> dene hain / dena hai / wapas karne hain" (e.g. "30 dec ko asim ko 1000 dene hain") = khataAction "commitment_pay", personName Asim, dueDate = that date. It is a SCHEDULED payable: money has NOT moved, it is NOT repaid_given and NOT borrowed; the khata balance must not change now. Similarly "30 dec ko asim se 1000 lene hain / milne hain" = "commitment_receive" scheduled receivable. ONLY when money already moved in the same sentence ("ahmed se liye thay, 30 dec ko wapas karne hain") use borrowed with dueDate. Past tense "de diye" = repaid now.
   * QUESTION ("kitna kharcha hua?") -> no transactions/planActions, clarification briefly saying it will be answered from records. Greeting ("salam", "hello") -> no entries, clarification is a warm greeting offering help.
-- Clarifications are warm, friendly Roman Urdu like a helpful dost, short, one question at a time, e.g. "Bohat khoob plan hai! MacBook kitne ki leni hai aur kab tak ka target rakhein?" Never scold, never sound like an error message.
+- Clarifications are warm and friendly like a helpful dost, short, one question at a time, ALWAYS in the selected app language: ${currentAppLanguage == 'ur'
+      ? 'Urdu script'
+      : currentAppLanguage == 'roman'
+      ? 'Roman Urdu'
+      : 'English'}. Never scold, never sound like an error message.
 
 Examples:
 "aaj mene 2000 ka khana kha liye doston ne treat mang li thi" -> expense 2000, Food & Dining, name "Food with friends", note "Doston ne treat mang li thi", date $today, confidence 0.9.

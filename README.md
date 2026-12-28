@@ -1,6 +1,16 @@
 # AI Money Management
 
 A premium, calm, local-first AI money management app built with Flutter.
+Phase 16 (docs/PHASE_16_SETUP.md): major language — everything
+follows English/Roman Urdu/اردو incl. AI replies + notifications;
+cash box and starting-balance setting removed (value folded into
+Cash, total unchanged); Plan tab removed, center raised + in nav,
+Plan in hamburger menu, AI pill bottom-right Home-only with
+rotating phrases; Home header bold app name, other tabs tab name;
+privacy bottom-inset fix; 6 skill repos installed as distilled
+custom skills and implemented; Rive assessed (runtime MIT/free,
+editor export splash on free plan — equivalent Flutter animation
+shipped, no fake .riv). No migration.
 Phase 15 (docs/PHASE_15_SETUP.md, research
 docs/RESEARCH_PHASE15_ALIVE.md): fixed pinned header (menu + app
 name, same size every tab); AI chat rides the keyboard; CASH-ONLY

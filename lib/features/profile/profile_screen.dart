@@ -1,3 +1,4 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,7 +8,6 @@ import '../../app/strings.dart';
 import '../../app/theme.dart';
 import '../menu/app_menu.dart';
 import '../../core/app_state.dart';
-import '../../core/calculations.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
 import '../../shared/google_logo.dart';
@@ -80,7 +80,7 @@ class ProfileScreen extends ConsumerWidget {
                 if (authUser == null) ...[
                   ListTile(
                     leading: const Icon(Icons.login_outlined),
-                    title: const Text('Log in'),
+                    title: Text(tr('Log in')),
                     trailing: const ForwardChevron(),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -93,7 +93,7 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                   ListTile(
                     leading: const Icon(Icons.person_add_outlined),
-                    title: const Text('Create account'),
+                    title: Text(tr('Create account')),
                     trailing: const ForwardChevron(),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => const SignUpScreen()),
@@ -103,7 +103,7 @@ class ProfileScreen extends ConsumerWidget {
                   if (!authUser.emailConfirmed)
                     ListTile(
                       leading: const Icon(Icons.mark_email_unread_outlined),
-                      title: const Text('Verify your email'),
+                      title: Text(tr('Verify your email')),
                       trailing: const ForwardChevron(),
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(
@@ -117,7 +117,7 @@ class ProfileScreen extends ConsumerWidget {
                   if (!authUser.isGoogleOnly) ...[
                     ListTile(
                       leading: const Icon(Icons.alternate_email_outlined),
-                      title: const Text('Change email'),
+                      title: Text(tr('Change email')),
                       trailing: const ForwardChevron(),
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(
@@ -132,7 +132,7 @@ class ProfileScreen extends ConsumerWidget {
                     ),
                     ListTile(
                       leading: const Icon(Icons.lock_outline),
-                      title: const Text('Change password'),
+                      title: Text(tr('Change password')),
                       trailing: const ForwardChevron(),
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(
@@ -148,7 +148,7 @@ class ProfileScreen extends ConsumerWidget {
                   ],
                   ListTile(
                     leading: const Icon(Icons.logout_outlined),
-                    title: const Text('Sign out'),
+                    title: Text(tr('Sign out')),
                     trailing: const ForwardChevron(),
                     onTap: () async {
                       final result = await ref
@@ -162,7 +162,7 @@ class ProfileScreen extends ConsumerWidget {
                       } else if (result is AuthFailure) {
                         await showNotConnectedDialog(
                           context,
-                          title: 'Something went wrong',
+                          title: tr('Something went wrong'),
                           message: result.message,
                         );
                       }
@@ -172,7 +172,7 @@ class ProfileScreen extends ConsumerWidget {
                 const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
                 ListTile(
                   leading: const Icon(Icons.link_outlined),
-                  title: const Text('Connected sign-in methods'),
+                  title: Text(tr('Connected sign-in methods')),
                   subtitle: Text(
                     authUser == null
                         ? 'Google and email'
@@ -190,8 +190,8 @@ class ProfileScreen extends ConsumerWidget {
                 const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
                 ListTile(
                   leading: const Icon(Icons.workspace_premium_outlined),
-                  title: const Text('Plans and Premium'),
-                  subtitle: const Text('Free plan · prices to be announced'),
+                  title: Text(tr('Plans and Premium')),
+                  subtitle: Text(tr('Free plan · prices to be announced')),
                   trailing: const ForwardChevron(),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(
@@ -212,15 +212,6 @@ class ProfileScreen extends ConsumerWidget {
           ),
           const SizedBox(height: AppSpacing.xl),
 
-          // Cash hisaab (Phase 15: sirf cash, no bank/wallet
-          // accounts — jo data user/AI enter kare wahi ginti hai)
-          const SectionHeader(title: 'Cash hisaab'),
-          SectionCard(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-            child: _cashTile(context, ref, data: data, currency: currency),
-          ),
-          const SizedBox(height: AppSpacing.xl),
-
           // Preferences --------------------------------------------------
           SectionHeader(title: context.strings.preferences),
           SectionCard(
@@ -233,10 +224,10 @@ class ProfileScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'system', label: Text('System')),
-                    ButtonSegment(value: 'light', label: Text('Light')),
-                    ButtonSegment(value: 'dark', label: Text('Dark')),
+                  segments: [
+                    ButtonSegment(value: 'system', label: Text(tr('System'))),
+                    ButtonSegment(value: 'light', label: Text(tr('Light'))),
+                    ButtonSegment(value: 'dark', label: Text(tr('Dark'))),
                   ],
                   selected: {settings.appearance},
                   showSelectedIcon: false,
@@ -259,9 +250,12 @@ class ProfileScreen extends ConsumerWidget {
                 const SizedBox(height: AppSpacing.sm),
                 SegmentedButton<String>(
                   key: const ValueKey('language_selector'),
-                  segments: const [
-                    ButtonSegment(value: 'en', label: Text('English')),
-                    ButtonSegment(value: 'roman', label: Text('Roman Urdu')),
+                  segments: [
+                    ButtonSegment(value: 'en', label: Text(tr('English'))),
+                    ButtonSegment(
+                      value: 'roman',
+                      label: Text(tr('Roman Urdu')),
+                    ),
                     ButtonSegment(value: 'ur', label: Text('اردو')),
                   ],
                   selected: {settings.language},
@@ -273,7 +267,7 @@ class ProfileScreen extends ConsumerWidget {
                 const SizedBox(height: AppSpacing.lg),
                 DropdownButtonFormField<String>(
                   initialValue: currency,
-                  decoration: const InputDecoration(labelText: 'Currency'),
+                  decoration: InputDecoration(labelText: tr('Currency')),
                   items: kCurrencies
                       .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                       .toList(),
@@ -287,33 +281,15 @@ class ProfileScreen extends ConsumerWidget {
                 const SizedBox(height: AppSpacing.md),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Starting balance'),
+                  title: Text(tr('Safety buffer')),
                   subtitle: Text(
-                    'Money outside tracked accounts: '
-                    '${Money.format(settings.startingBalanceMinor, currency)}',
+                    tr('Kept aside in available-to-spend: ') +
+                        Money.format(settings.bufferMinor, currency),
                   ),
                   trailing: const Icon(Icons.edit_outlined),
                   onTap: () => _showAmountSheet(
                     context,
-                    title: 'Starting balance',
-                    initialMinor: settings.startingBalanceMinor,
-                    currency: currency,
-                    onSave: (minor) => controller.updateSettings(
-                      settings.copyWith(startingBalanceMinor: minor),
-                    ),
-                  ),
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Safety buffer'),
-                  subtitle: Text(
-                    'Kept aside in available-to-spend: '
-                    '${Money.format(settings.bufferMinor, currency)}',
-                  ),
-                  trailing: const Icon(Icons.edit_outlined),
-                  onTap: () => _showAmountSheet(
-                    context,
-                    title: 'Safety buffer',
+                    title: tr('Safety buffer'),
                     initialMinor: settings.bufferMinor,
                     currency: currency,
                     onSave: (minor) => controller.updateSettings(
@@ -333,30 +309,32 @@ class ProfileScreen extends ConsumerWidget {
             child: Column(
               children: [
                 SwitchListTile(
-                  title: const Text('Upcoming bill reminders'),
+                  title: Text(tr('Upcoming bill reminders')),
                   value: settings.notifyBills,
                   onChanged: (value) => controller.updateSettings(
                     settings.copyWith(notifyBills: value),
                   ),
                 ),
                 SwitchListTile(
-                  title: const Text('Budget threshold alerts'),
+                  title: Text(tr('Budget threshold alerts')),
                   value: settings.notifyBudgets,
                   onChanged: (value) => controller.updateSettings(
                     settings.copyWith(notifyBudgets: value),
                   ),
                 ),
                 SwitchListTile(
-                  title: const Text('Goal milestones'),
+                  title: Text(tr('Goal milestones')),
                   value: settings.notifyGoals,
                   onChanged: (value) => controller.updateSettings(
                     settings.copyWith(notifyGoals: value),
                   ),
                 ),
                 SwitchListTile(
-                  title: const Text('Udhar khata due reminders'),
-                  subtitle: const Text(
-                    'Jis date ko paise wapas karne hain, us se pehle yaad dilayenge',
+                  title: Text(tr('Udhar khata due reminders')),
+                  subtitle: Text(
+                    tr(
+                      'Jis date ko paise wapas karne hain, us se pehle yaad dilayenge',
+                    ),
                   ),
                   value: settings.notifyKhata,
                   onChanged: (value) => controller.updateSettings(
@@ -364,9 +342,9 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                 ),
                 SwitchListTile(
-                  title: const Text('Committee qist reminders'),
-                  subtitle: const Text(
-                    'Qist aur apni bari se pehle yaad dilayenge',
+                  title: Text(tr('Committee qist reminders')),
+                  subtitle: Text(
+                    tr('Qist aur apni bari se pehle yaad dilayenge'),
                   ),
                   value: settings.notifyCommittee,
                   onChanged: (value) => controller.updateSettings(
@@ -374,7 +352,7 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                 ),
                 SwitchListTile(
-                  title: const Text('Quiet hours'),
+                  title: Text(tr('Quiet hours')),
                   value: settings.quietHours,
                   onChanged: (value) => controller.updateSettings(
                     settings.copyWith(quietHours: value),
@@ -388,10 +366,10 @@ class ProfileScreen extends ConsumerWidget {
                     AppSpacing.md,
                   ),
                   child: Text(
-                    'Reminders is phone par aayenge — bill due hone se '
-                    'pehle aur udhar wapas karne ki date par. Pehli dafa '
-                    'phone permission mangega; mana kar dein to kuch '
-                    'nahi aayega, app phir bhi chalegi.',
+                    tr('Reminders is phone par aayenge — bill due hone se ') +
+                        'pehle aur udhar wapas karne ki date par. Pehli dafa '
+                            'phone permission mangega; mana kar dein to kuch '
+                            'nahi aayega, app phir bhi chalegi.',
                     style: context.text.bodySmall,
                   ),
                 ),
@@ -408,10 +386,10 @@ class ProfileScreen extends ConsumerWidget {
               children: [
                 ListTile(
                   leading: const Icon(Icons.download_outlined),
-                  title: const Text('Export my data'),
-                  subtitle: const Text(
-                    'Full JSON backup or transactions CSV, '
-                    'shared as a file',
+                  title: Text(tr('Export my data')),
+                  subtitle: Text(
+                    tr('Full JSON backup or transactions CSV, ') +
+                        'shared as a file',
                   ),
                   trailing: const ForwardChevron(),
                   onTap: () => _showExportSheet(context, ref, data),
@@ -419,7 +397,7 @@ class ProfileScreen extends ConsumerWidget {
                 const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
                 ListTile(
                   leading: const Icon(Icons.delete_sweep_outlined),
-                  title: const Text('Trash (30 days)'),
+                  title: Text(tr('Trash (30 days)')),
                   subtitle: Text(
                     data.trash.isEmpty
                         ? 'Deleted cheezein 30 din tak yahan se wapas aa sakti hain'
@@ -433,7 +411,7 @@ class ProfileScreen extends ConsumerWidget {
                 const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
                 ListTile(
                   leading: const Icon(Icons.privacy_tip_outlined),
-                  title: const Text('Privacy and AI data use'),
+                  title: Text(tr('Privacy and AI data use')),
                   trailing: const ForwardChevron(),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => const PrivacyScreen()),
@@ -442,7 +420,7 @@ class ProfileScreen extends ConsumerWidget {
                 const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
                 ListTile(
                   leading: const Icon(Icons.help_outline),
-                  title: const Text('Help and support'),
+                  title: Text(tr('Help and support')),
                   trailing: const ForwardChevron(),
                   onTap: () => Navigator.of(
                     context,
@@ -496,17 +474,17 @@ class ProfileScreen extends ConsumerWidget {
                           .wipeLocalDataAndRedownload();
                       if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
+                        SnackBar(
                           content: Text(
-                            'Device copy cleared — cloud data '
-                            'downloaded again',
+                            tr('Device copy cleared — cloud data ') +
+                                'downloaded again',
                           ),
                         ),
                       );
                     } else {
                       controller.deleteAllData();
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('All local data deleted')),
+                        SnackBar(content: Text(tr('All local data deleted'))),
                       );
                     }
                   },
@@ -523,12 +501,12 @@ class ProfileScreen extends ConsumerWidget {
                       color: context.negativeColor,
                     ),
                     title: Text(
-                      'Delete account',
+                      tr('Delete account'),
                       style: TextStyle(color: context.negativeColor),
                     ),
-                    subtitle: const Text(
-                      'Permanently deletes your account and all '
-                      'synced data from the server',
+                    subtitle: Text(
+                      tr('Permanently deletes your account and all ') +
+                          'synced data from the server',
                     ),
                     trailing: const ForwardChevron(),
                     onTap: () => Navigator.of(context).push(
@@ -549,38 +527,6 @@ class ProfileScreen extends ConsumerWidget {
           ),
         ],
       ),
-    );
-  }
-
-  /// The single Cash hisaab row (Phase 15). Tapping edits the
-  /// opening balance; there is no add/delete account any more.
-  Widget _cashTile(
-    BuildContext context,
-    WidgetRef ref, {
-    required AppData data,
-    required String currency,
-  }) {
-    final cash = data.accounts.firstOrNull;
-    final balance = cash == null
-        ? Money.format(0, currency)
-        : Money.format(Calc.accountBalance(data, cash), currency);
-    return ListTile(
-      key: const ValueKey('cash_hisaab_tile'),
-      leading: CircleAvatar(
-        backgroundColor: context.accent,
-        child: Icon(
-          Icons.account_balance_wallet_outlined,
-          color: context.scheme.onPrimary,
-          size: 20,
-        ),
-      ),
-      title: const Text('Cash'),
-      subtitle: Text(
-        '$balance · sirf cash hisaab — bank/Easypaisa/JazzCash '
-        'accounts nahi, jo entry karein wahi count hoti hai',
-      ),
-      trailing: const ForwardChevron(),
-      onTap: cash == null ? null : () => _showCashSheet(context, ref, cash),
     );
   }
 
@@ -610,10 +556,10 @@ class ProfileScreen extends ConsumerWidget {
         );
         await Clipboard.setData(ClipboardData(text: content));
         messenger.showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'File sharing failed, so the export was copied '
-              'to your clipboard instead.',
+              tr('File sharing failed, so the export was copied ') +
+                  'to your clipboard instead.',
             ),
           ),
         );
@@ -635,29 +581,29 @@ class ProfileScreen extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Export my data', style: context.text.titleLarge),
+            Text(tr('Export my data'), style: context.text.titleLarge),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              'Your records only — no passwords or keys. The file '
-              'contains your financial data, so share it carefully.',
+              tr('Your records only — no passwords or keys. The file ') +
+                  'contains your financial data, so share it carefully.',
               style: context.text.bodySmall,
             ),
             const SizedBox(height: AppSpacing.md),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.data_object_outlined),
-              title: const Text('Full backup (JSON)'),
-              subtitle: const Text(
-                'Accounts, transactions, budgets, goals, bills, '
-                'Udhar Khata and preferences',
+              title: Text(tr('Full backup (JSON)')),
+              subtitle: Text(
+                tr('Accounts, transactions, budgets, goals, bills, ') +
+                    'Udhar Khata and preferences',
               ),
               onTap: () => runExport(ExportKind.json),
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.table_chart_outlined),
-              title: const Text('Transactions (CSV)'),
-              subtitle: const Text('For spreadsheets'),
+              title: Text(tr('Transactions (CSV)')),
+              subtitle: Text(tr('For spreadsheets')),
               onTap: () => runExport(ExportKind.csv),
             ),
           ],
@@ -716,93 +662,14 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                   autofocus: true,
                   decoration: InputDecoration(
-                    labelText: 'Amount',
+                    labelText: tr('Amount'),
                     prefixText: '$currency ',
                   ),
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 FilledButton(
                   onPressed: () => saveEntry(context),
-                  child: const Text('Save'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Edit Cash opening balance (Phase 15 cash-only). Name/type
-  /// are fixed; dirty-form guard keeps back behavior (Phase 14).
-  void _showCashSheet(BuildContext context, WidgetRef ref, Account cash) {
-    final data = ref.read(appDataProvider);
-    final balanceController = TextEditingController(
-      text: Money.toInputText(cash.openingBalanceMinor),
-    );
-    final initialBalance = balanceController.text;
-    void saveEntry(BuildContext context) {
-      ref
-          .read(appDataProvider.notifier)
-          .updateAccount(
-            cash.copyWith(
-              name: 'Cash',
-              type: AccountType.cash,
-              preset: 'cash',
-              includedInOverview: true,
-              openingBalanceMinor:
-                  Money.parseToMinor(balanceController.text) ?? 0,
-            ),
-          );
-      Navigator.of(context).pop();
-    }
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      isDismissible: false,
-      enableDrag: false,
-      builder: (context) => FormSheetGuard(
-        isDirty: () => balanceController.text != initialBalance,
-        onSave: saveEntry,
-        child: Padding(
-          padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.sm,
-              AppSpacing.lg,
-              sheetBottomPadding(context),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const SheetHeader(title: 'Cash hisaab'),
-                const SizedBox(height: AppSpacing.md),
-                Text(
-                  'Sirf cash ka hisaab hai — bank, Easypaisa ya '
-                  'JazzCash account nahi banta. Easypaisa se paisay '
-                  'bhejein to AI ko bol dein, entry cash hisaab '
-                  'mein note ke saath add ho jayegi.',
-                  style: context.text.bodySmall,
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                TextField(
-                  controller: balanceController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: 'Opening balance',
-                    prefixText: '${data.settings.currencyCode} ',
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                FilledButton(
-                  onPressed: () => saveEntry(context),
-                  child: const Text('Save'),
+                  child: Text(tr('Save')),
                 ),
               ],
             ),
@@ -824,15 +691,20 @@ class ConnectedMethodsScreen extends ConsumerWidget {
       context,
       title: '$provider not connected yet',
       message:
-          'This sign-in method arrives in a later phase. Google '
+          tr('This sign-in method arrives in a later phase. Google ') +
           'and email already link to one account without '
-          'duplicate profiles.',
+              'duplicate profiles.',
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Connected sign-in methods')),
+      appBar: AppBar(title: Text(tr('Connected sign-in methods'))),
       body: ListView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.lg + MediaQuery.viewPaddingOf(context).bottom,
+        ),
         children: [
           SectionCard(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
@@ -843,7 +715,7 @@ class ConnectedMethodsScreen extends ConsumerWidget {
                     width: 40,
                     child: Center(child: GoogleLogo(size: 24)),
                   ),
-                  title: const Text('Google'),
+                  title: Text(tr('Google')),
                   subtitle: Text(
                     authUser?.hasGoogle == true
                         ? 'Connected · ${authUser!.email}'
@@ -866,12 +738,12 @@ class ConnectedMethodsScreen extends ConsumerWidget {
                                   } else if (result is AuthFailure) {
                                     await showNotConnectedDialog(
                                       context,
-                                      title: 'Something went wrong',
+                                      title: tr('Something went wrong'),
                                       message: result.message,
                                     );
                                   }
                                 },
-                                child: const Text('Disconnect'),
+                                child: Text(tr('Disconnect')),
                               )
                             : const Icon(Icons.check_circle_outline))
                       : TextButton(
@@ -886,9 +758,7 @@ class ConnectedMethodsScreen extends ConsumerWidget {
                             if (!context.mounted) return;
                             if (result is AuthSuccess) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Google connected'),
-                                ),
+                                SnackBar(content: Text(tr('Google connected'))),
                               );
                             } else if (result is AuthCancelled) {
                               return;
@@ -897,18 +767,18 @@ class ConnectedMethodsScreen extends ConsumerWidget {
                             } else if (result is AuthFailure) {
                               await showNotConnectedDialog(
                                 context,
-                                title: 'Something went wrong',
+                                title: tr('Something went wrong'),
                                 message: result.message,
                               );
                             }
                           },
-                          child: const Text('Connect'),
+                          child: Text(tr('Connect')),
                         ),
                 ),
                 const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
                 ListTile(
                   leading: const Icon(Icons.email_outlined),
-                  title: const Text('Email and password'),
+                  title: Text(tr('Email and password')),
                   subtitle: Text(
                     authUser == null
                         ? (auth.isConnected
@@ -930,7 +800,7 @@ class ConnectedMethodsScreen extends ConsumerWidget {
                                   ),
                                 )
                               : notConnected('Email sign-in'),
-                          child: const Text('Connect'),
+                          child: Text(tr('Connect')),
                         ),
                 ),
               ],
@@ -944,7 +814,7 @@ class ConnectedMethodsScreen extends ConsumerWidget {
               if (result is AuthNotConnected) {
                 await showNotConnectedDialog(
                   context,
-                  title: 'Sign-out not connected yet',
+                  title: tr('Sign-out not connected yet'),
                   message: result.message,
                 );
               } else if (result is AuthInfo) {
@@ -954,12 +824,12 @@ class ConnectedMethodsScreen extends ConsumerWidget {
               } else if (result is AuthFailure) {
                 await showNotConnectedDialog(
                   context,
-                  title: 'Something went wrong',
+                  title: tr('Something went wrong'),
                   message: result.message,
                 );
               }
             },
-            child: const Text('Sign out'),
+            child: Text(tr('Sign out')),
           ),
           const SizedBox(height: AppSpacing.md),
           OutlinedButton(
@@ -970,9 +840,9 @@ class ConnectedMethodsScreen extends ConsumerWidget {
               if (authUser == null) {
                 await showNotConnectedDialog(
                   context,
-                  title: 'No account to delete',
+                  title: tr('No account to delete'),
                   message:
-                      'You are in guest mode. Guest data can be '
+                      tr('You are in guest mode. Guest data can be ') +
                       'deleted from Profile → Delete all my data.',
                 );
                 return;
@@ -981,7 +851,7 @@ class ConnectedMethodsScreen extends ConsumerWidget {
                 MaterialPageRoute(builder: (_) => const DeleteAccountScreen()),
               );
             },
-            child: const Text('Delete account'),
+            child: Text(tr('Delete account')),
           ),
         ],
       ),
@@ -1006,9 +876,14 @@ class PrivacyScreen extends StatelessWidget {
       ),
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Privacy and AI data use')),
+      appBar: AppBar(title: Text(tr('Privacy and AI data use'))),
       body: ListView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.lg + MediaQuery.viewPaddingOf(context).bottom,
+        ),
         children: [
           SectionCard(
             child: Column(
@@ -1074,31 +949,36 @@ class HelpScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Help and support')),
+      appBar: AppBar(title: Text(tr('Help and support'))),
       body: ListView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.lg + MediaQuery.viewPaddingOf(context).bottom,
+        ),
         children: [
           SectionCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Getting started', style: context.text.titleMedium),
+                Text(tr('Getting started'), style: context.text.titleMedium),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  '1. On Home, add income and expenses with the + '
-                  'button.\n'
-                  '2. Tap the AI button above + to add by voice or '
-                  'typing ("Ahmed se 5000 udhar liye") or to ask '
-                  'where your money went.\n'
-                  '3. Set budgets, goals, bills and Udhar Khata '
-                  'in Plan.\n'
-                  '4. Export a backup or delete your account from '
-                  'Profile → Data and privacy.\n\n'
-                  'Transfers between your own accounts never count as '
-                  'spending, refunds reduce spending, and pending '
-                  'transactions are excluded until posted.\n\n'
-                  'Support contact details will be added before public '
-                  'release.',
+                  tr('1. On Home, add income and expenses with the + ') +
+                      'button.\n'
+                          '2. Tap the AI button above + to add by voice or '
+                          'typing ("Ahmed se 5000 udhar liye") or to ask '
+                          'where your money went.\n'
+                          '3. Set budgets, goals, bills and Udhar Khata '
+                          'in Plan.\n'
+                          '4. Export a backup or delete your account from '
+                          'Profile → Data and privacy.\n\n'
+                          'Transfers between your own accounts never count as '
+                          'spending, refunds reduce spending, and pending '
+                          'transactions are excluded until posted.\n\n'
+                          'Support contact details will be added before public '
+                          'release.',
                   style: context.text.bodyMedium,
                 ),
               ],
@@ -1177,7 +1057,7 @@ class _SyncStatusTile extends ConsumerWidget {
       trailing: signedIn && status.state != SyncState.syncing
           ? TextButton(
               onPressed: () => ref.read(syncCoordinatorProvider).syncNow(),
-              child: const Text('Sync now'),
+              child: Text(tr('Sync now')),
             )
           : null,
     );
@@ -1204,20 +1084,25 @@ class TrashScreen extends ConsumerWidget {
     final cutoff = DateTime.now().subtract(const Duration(days: 30));
     final items = data.trash.where((e) => e.deletedAt.isAfter(cutoff)).toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('Trash (30 days)')),
+      appBar: AppBar(title: Text(tr('Trash (30 days)'))),
       body: items.isEmpty
-          ? const Center(
+          ? Center(
               child: Padding(
                 padding: EdgeInsets.all(AppSpacing.xl),
                 child: Text(
-                  'Trash khaali hai. Delete ki hui cheezein 30 din tak '
-                  'yahan rehti hain, phir khud saaf ho jati hain.',
+                  tr('Trash khaali hai. Delete ki hui cheezein 30 din tak ') +
+                      'yahan rehti hain, phir khud saaf ho jati hain.',
                   textAlign: TextAlign.center,
                 ),
               ),
             )
           : ListView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.lg + MediaQuery.viewPaddingOf(context).bottom,
+              ),
               children: [
                 SectionCard(
                   padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
@@ -1248,16 +1133,16 @@ class TrashScreen extends ConsumerWidget {
                                       .read(appDataProvider.notifier)
                                       .restoreTrash(items[i].id);
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('Restore kar diya ✅'),
+                                    SnackBar(
+                                      content: Text(tr('Restore kar diya ✅')),
                                     ),
                                   );
                                 },
-                                child: const Text('Restore'),
+                                child: Text(tr('Restore')),
                               ),
                               IconButton(
                                 icon: const Icon(Icons.delete_forever_outlined),
-                                tooltip: 'Delete forever',
+                                tooltip: tr('Delete forever'),
                                 onPressed: () => ref
                                     .read(appDataProvider.notifier)
                                     .deleteTrashItem(items[i].id),

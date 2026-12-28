@@ -1,4 +1,6 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import '../../core/calculations.dart';
+import '../../app/strings.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
 
@@ -15,12 +17,12 @@ String aliveGreeting(DateTime now, String? displayName) {
   final name = first.isEmpty ? 'dost' : first;
   final hour = now.hour;
   final salam = switch (hour) {
-    >= 5 && < 12 => 'Subah bakhair',
+    >= 5 && < 12 => 'Good morning',
     >= 12 && < 17 => 'Assalamualaikum',
-    >= 17 && < 21 => 'Shaam bakhair',
+    >= 17 && < 21 => 'Good evening',
     _ => 'Assalamualaikum',
   };
-  return '$salam, $name 👋';
+  return trTemplate('$salam, {name} 👋', {'name': name});
 }
 
 /// Forgiving consistency: distinct days with an entry in the last
@@ -40,10 +42,15 @@ int activeDaysThisWeek(AppData data, DateTime now) {
 }
 
 String consistencyLine(int activeDays) => switch (activeDays) {
-  0 => 'Aaj pehli entry kar dein, hisaab zinda ho jayega',
-  1 => 'Is haftay 1 din hisaab update kiya — shuruaat ho gayi',
-  >= 5 => 'Is haftay $activeDays din hisaab update — zabardast consistency 🔥',
-  _ => 'Is haftay $activeDays din hisaab update kiya',
+  0 => tr('Make your first entry today and the hisaab comes alive'),
+  1 => tr('Updated hisaab 1 day this week — a good start'),
+  >= 5 => trTemplate(
+    'Updated hisaab {days} days this week — great consistency 🔥',
+    {'days': '$activeDays'},
+  ),
+  _ => trTemplate('Updated hisaab {days} days this week', {
+    'days': '$activeDays',
+  }),
 };
 
 /// One living insight, ranked by real urgency (research: one card
@@ -66,21 +73,41 @@ String consistencyLine(int activeDays) => switch (activeDays) {
     if (!dueDay.isAfter(today)) {
       return (
         title: c.direction == CommitmentDirection.pay
-            ? '$name ko ${fmt(c.amountMinor)} dene ka din hai dost 💸'
-            : '$name se ${fmt(c.amountMinor)} lene ka din hai dost',
-        detail:
-            'Menu (☰) → Udhar Khata mein confirm kar dein, '
-            'hisaab khud update ho jayega.',
+            ? trTemplate('Today is the day to pay {name} {amount} dost 💸', {
+                'name': name,
+                'amount': fmt(c.amountMinor),
+              })
+            : trTemplate(
+                'Today is the day to receive {amount} from {name} dost',
+                {'name': name, 'amount': fmt(c.amountMinor)},
+              ),
+        detail: tr(
+          'Confirm in Menu (☰) → Udhar Khata and the hisaab updates itself.',
+        ),
       );
     }
     if (dueDay.difference(today).inDays <= 2) {
       return (
         title: c.direction == CommitmentDirection.pay
-            ? '$name ko ${fmt(c.amountMinor)} dene hain, '
-                  '${dueDay.difference(today).inDays == 1 ? 'kal' : 'parso'}'
-            : '$name se ${fmt(c.amountMinor)} lene hain, '
-                  '${dueDay.difference(today).inDays == 1 ? 'kal' : 'parso'}',
-        detail: 'Waqt par yaad dila dunga, fikar na karein.',
+            ? trTemplate('Pay {name} {amount} {when}', {
+                'name': name,
+                'amount': fmt(c.amountMinor),
+                'when': tr(
+                  dueDay.difference(today).inDays == 1
+                      ? 'tomorrow'
+                      : 'day after tomorrow',
+                ),
+              })
+            : trTemplate('Receive {amount} from {name} {when}', {
+                'name': name,
+                'amount': fmt(c.amountMinor),
+                'when': tr(
+                  dueDay.difference(today).inDays == 1
+                      ? 'tomorrow'
+                      : 'day after tomorrow',
+                ),
+              }),
+        detail: tr('I will remind you in time, do not worry.'),
       );
     }
     break;
@@ -92,17 +119,22 @@ String consistencyLine(int activeDays) => switch (activeDays) {
     if (next == null) continue;
     if (next == committee.myTurn) {
       return (
-        title: 'Is mahine aapki committee ki bari hai 🎉',
-        detail:
-            '${committee.name} ka pot ${fmt(committee.potMinor)} '
-            'milne wala hai.',
+        title: tr('Is mahine aapki committee ki bari hai 🎉'),
+        detail: trTemplate('The {name} pot of {amount} is coming your way.', {
+          'name': committee.name,
+          'amount': fmt(committee.potMinor),
+        }),
       );
     }
     return (
-      title: '${committee.name} ki qist ${fmt(committee.installmentMinor)}',
-      detail:
-          'Month $next ki qist baqi hai — AI ko bol dein '
-          '"committee ki qist de di", main note kar dunga.',
+      title: trTemplate('{name} qist {amount}', {
+        'name': committee.name,
+        'amount': fmt(committee.installmentMinor),
+      }),
+      detail: trTemplate(
+        'Month {month} qist is due — tell the AI "committee ki qist de di" and I will note it.',
+        {'month': '$next'},
+      ),
     );
   }
 
@@ -112,8 +144,11 @@ String consistencyLine(int activeDays) => switch (activeDays) {
     final remaining = goal.targetMinor - goal.currentMinor;
     if (remaining > 0 && remaining <= goal.targetMinor * 0.25) {
       return (
-        title: '${goal.name} sirf ${fmt(remaining)} door hai 🎯',
-        detail: 'Thora sa aur, hadaf mukammal ho jayega.',
+        title: trTemplate('{name} is only {amount} away 🎯', {
+          'name': goal.name,
+          'amount': fmt(remaining),
+        }),
+        detail: tr('A little more and the goal is complete.'),
       );
     }
   }
@@ -125,19 +160,23 @@ String consistencyLine(int activeDays) => switch (activeDays) {
     final categories = Calc.categoryBreakdown(data, start, end);
     final top = categories.isEmpty ? null : categories.first;
     return (
-      title: 'Is mahine ab tak ${fmt(spent)} kharch',
+      title: trTemplate('Spent {amount} so far this month', {
+        'amount': fmt(spent),
+      }),
       detail: top == null
-          ? 'AI se poochhein "is mahine kharch kahan gaya?"'
-          : 'Sab se zyada ${top.$1} par (${fmt(top.$2)}). '
-                'Tafseel Insights mein hai.',
+          ? tr('Ask the AI "where did this month\'s money go?"')
+          : trTemplate(
+              'Most on {category} ({amount}). Details are in Insights.',
+              {'category': tr(top.$1), 'amount': fmt(top.$2)},
+            ),
     );
   }
 
   // 5. Gentle start.
   return (
-    title: 'Aaj ka hisaab shuru karein dost',
-    detail:
-        'AI button dabaa kar bas bol dein — "500 ka khana khaya" — '
-        'entry main khud add kar dunga.',
+    title: tr('Aaj ka hisaab shuru karein dost'),
+    detail: tr(
+      'Tap the AI button and just say — "500 ka khana khaya" — I will add the entry myself.',
+    ),
   );
 }

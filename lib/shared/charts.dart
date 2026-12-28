@@ -1,4 +1,7 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'dart:math' as math;
+
+import '../../app/strings.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -193,8 +196,8 @@ class DonutChart extends StatelessWidget {
     ];
     return Semantics(
       label:
-          'Category spending donut chart: '
-          '${slices.map((s) => s.$1).join(', ')}',
+          tr('Category spending donut chart: ') +
+          slices.map((s) => s.$1).join(', '),
       child: RepaintBoundary(
         child: SizedBox(
           width: size,
@@ -289,7 +292,7 @@ class TrendLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: 'Balance trend line chart',
+      label: tr('Balance trend line chart'),
       child: RepaintBoundary(
         child: SizedBox(
           height: height,

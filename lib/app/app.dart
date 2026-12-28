@@ -1,3 +1,4 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -19,11 +20,9 @@ import '../features/menu/app_menu.dart';
 import '../features/plan/committee_zakat_screens.dart';
 import '../features/notifications/notification_service.dart';
 import '../features/notifications/reminder_plan.dart';
-import '../features/plan/plan_screen.dart';
 import '../features/profile/profile_screen.dart';
 import '../features/sync/sync_coordinator.dart';
 import '../features/transactions/add_transaction_sheet.dart';
-import 'ai_button_label.dart';
 import 'strings.dart';
 import 'config/app_config.dart';
 import 'theme.dart';
@@ -42,6 +41,7 @@ class MoneyApp extends ConsumerWidget {
       appDataProvider.select((d) => d.settings.language),
     );
     final strings = AppStrings(language);
+    currentAppLanguage = language;
     final themeMode = switch (appearance) {
       'light' => ThemeMode.light,
       'dark' => ThemeMode.dark,
@@ -270,17 +270,10 @@ class _RootState extends ConsumerState<_Root> {
   }
 }
 
-/// Main shell.
-///
-/// Bottom navigation has EXACTLY five destinations: Home, Activity,
-/// Plan, Insights, Profile. The Add Transaction button is NOT a
-/// navigation item — it is a separate circular floating action button
-/// in the bottom-right corner, just above the navigation bar, so it
-/// never covers a destination (the earlier centered placement hid
-/// Plan; Ahmed asked for bottom-right on 2026-12-25). Phase 10
-/// (Ahmed): the + button and the labeled AI button show ONLY on
-/// Home; other tabs keep their own in-screen actions (Plan's
-/// budget/goal/bill/khata add buttons still work).
+/// Main shell (Phase 16, Ahmed): bottom nav Home, Activity,
+/// CENTER raised + (opens add menu, all tabs), Insights, Profile.
+/// Plan moved into the hamburger menu. AI pill bottom-right on
+/// Home only (previous rule kept), rotating animated phrases.
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
 
@@ -330,8 +323,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     final screen = switch (index) {
       0 => HomeScreen(onOpenTab: _openTab, onOpenMenu: _openMenu),
       1 => ActivityScreen(onOpenMenu: _openMenu),
-      2 => PlanScreen(onOpenMenu: _openMenu),
-      3 => InsightsScreen(onOpenMenu: _openMenu),
+      2 => InsightsScreen(onOpenMenu: _openMenu),
       _ => ProfileScreen(onOpenMenu: _openMenu),
     };
     // Phase 14 skeletons: Activity/Plan/Insights/Profile show a
@@ -351,70 +343,81 @@ class _AppShellState extends ConsumerState<AppShell> {
       },
       child: Scaffold(
         key: _scaffoldKey,
-        drawer: AppMenuDrawer(onOpenProfile: () => _openTab(4)),
+        drawer: AppMenuDrawer(onOpenProfile: () => _openTab(3)),
         body: IndexedStack(
           index: _index,
           children: [
-            for (var i = 0; i < 5; i++)
+            for (var i = 0; i < 4; i++)
               if (_visited.contains(i))
                 TickerMode(enabled: i == _index, child: _screen(i))
               else
                 const SizedBox.shrink(),
           ],
         ),
-        // WhatsApp-style stack (Ahmed, Phase 9): the labeled AI
-        // button floats ABOVE the + Add FAB, bottom-right, clear of
-        // the nav bar. Phase 10: Home only — hidden on every other
-        // tab, with a short fade/scale so it does not pop.
+        // Phase 16: AI pill bottom-right (old + position), Home
+        // only, rotating phrases. Center + is in the nav bar.
         floatingActionButton: AnimatedSwitcher(
           duration: const Duration(milliseconds: 180),
-          switchInCurve: Curves.easeOut,
-          switchOutCurve: Curves.easeIn,
-          transitionBuilder: (child, animation) => FadeTransition(
-            opacity: animation,
-            child: ScaleTransition(
-              scale: Tween<double>(begin: 0.92, end: 1).animate(animation),
-              child: child,
-            ),
-          ),
           child: _index == 0
-              ? Column(
-                  key: const ValueKey('home_fab_stack'),
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    _AiFab(
-                      label: ref.watch(aiButtonLabelProvider),
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const AiChatScreen()),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    _AddFab(onPressed: () => _showAddMenu(context)),
-                  ],
+              ? _AiFab(
+                  key: const ValueKey('home_ai_fab'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const AiChatScreen()),
+                  ),
                 )
               : const SizedBox.shrink(key: ValueKey('no_fab_stack')),
         ),
-        // Standard end-float placement: bottom-right, above the bar.
         floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-        bottomNavigationBar: _BottomNav(index: _index, onChanged: _openTab),
+        bottomNavigationBar: _BottomNav(
+          index: _index,
+          onChanged: _openTab,
+          onAdd: () => _showAddMenu(context),
+        ),
       ),
     );
   }
 }
 
-/// Labeled AI button floating above the + FAB, like WhatsApp's
-/// Meta AI button above +. The label alternates between "Ask AI"
-/// and "Add expense using AI" on every app open (see
-/// [AiButtonLabel]). Separate from navigation state.
-class _AiFab extends StatelessWidget {
-  const _AiFab({required this.label, required this.onPressed});
-
-  final String label;
+/// AI pill bottom-right with 3 rotating localized phrases
+/// (Phase 16). Fade/slide via AnimatedSwitcher; reduced motion
+/// keeps a static first phrase. Rive-style micro-animation done
+/// in Flutter (see guide Rive verdict).
+class _AiFab extends StatefulWidget {
+  const _AiFab({super.key, required this.onPressed});
   final VoidCallback onPressed;
+  @override
+  State<_AiFab> createState() => _AiFabState();
+}
+
+class _AiFabState extends State<_AiFab> {
+  int _i = 0;
+  Timer? _timer;
+  @override
+  void initState() {
+    super.initState();
+    // Rotate phrases; stop after 9 turns so the pill settles
+    // (and widget tests' pumpAndSettle can finish).
+    var turns = 0;
+    _timer = Timer.periodic(const Duration(seconds: 3), (timer) {
+      if (!mounted || MediaQuery.disableAnimationsOf(context)) return;
+      if (++turns > 9) {
+        timer.cancel();
+        return;
+      }
+      setState(() => _i = (_i + 1) % 3);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final phrases = context.strings.aiPhrases;
+    final label = phrases[_i % phrases.length];
     return Semantics(
       button: true,
       label: '$label — AI assistant chat',
@@ -426,7 +429,7 @@ class _AiFab extends StatelessWidget {
         shadowColor: Colors.black.withValues(alpha: 0.18),
         child: InkWell(
           customBorder: const StadiumBorder(),
-          onTap: onPressed,
+          onTap: widget.onPressed,
           child: Container(
             height: 48,
             padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -439,12 +442,26 @@ class _AiFab extends StatelessWidget {
                   color: context.accent,
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: context.scheme.onSurface,
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 350),
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0, 0.35),
+                        end: Offset.zero,
+                      ).animate(anim),
+                      child: child,
+                    ),
+                  ),
+                  child: Text(
+                    label,
+                    key: ValueKey(label),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: context.scheme.onSurface,
+                    ),
                   ),
                 ),
               ],
@@ -479,7 +496,7 @@ class _AddFabState extends State<_AddFab> {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Semantics(
       button: true,
-      label: 'Add transaction',
+      label: context.strings.tr('Add transaction'),
       child: AnimatedScale(
         scale: _pressed && !reduceMotion ? 0.96 : 1,
         duration: const Duration(milliseconds: 110),
@@ -520,17 +537,21 @@ class _NavDestination {
 }
 
 class _BottomNav extends StatelessWidget {
-  const _BottomNav({required this.index, required this.onChanged});
+  const _BottomNav({
+    required this.index,
+    required this.onChanged,
+    required this.onAdd,
+  });
 
   final int index;
   final ValueChanged<int> onChanged;
+  final VoidCallback onAdd;
 
   // One outline family with similar visual weight (the previous
   // notebook/sparkle-chart glyphs read as a different set).
   static const List<_NavDestination> _destinations = [
     _NavDestination(Icons.home_outlined, Icons.home, 'home'),
     _NavDestination(Icons.list_alt_outlined, Icons.list_alt, 'activity'),
-    _NavDestination(Icons.track_changes_outlined, Icons.track_changes, 'plan'),
     _NavDestination(Icons.bar_chart_outlined, Icons.bar_chart, 'insights'),
     _NavDestination(Icons.person_outline, Icons.person, 'profile'),
   ];
@@ -538,7 +559,6 @@ class _BottomNav extends StatelessWidget {
   String _label(BuildContext context, String key) => switch (key) {
     'home' => context.strings.home,
     'activity' => context.strings.activity,
-    'plan' => context.strings.plan,
     'insights' => context.strings.insights,
     _ => context.strings.profile,
   };
@@ -560,7 +580,21 @@ class _BottomNav extends StatelessWidget {
           label: context.strings.mainNavigation,
           child: Row(
             children: [
-              for (var i = 0; i < _destinations.length; i++)
+              for (var i = 0; i < 2; i++)
+                Expanded(
+                  child: _NavItem(
+                    destination: _destinations[i],
+                    label: _label(context, _destinations[i].label),
+                    selected: i == index,
+                    onTap: () => onChanged(i),
+                  ),
+                ),
+              // Center raised + (Phase 16): opens add menu.
+              Transform.translate(
+                offset: const Offset(0, -14),
+                child: _AddFab(onPressed: onAdd),
+              ),
+              for (var i = 2; i < _destinations.length; i++)
                 Expanded(
                   child: _NavItem(
                     destination: _destinations[i],
@@ -661,7 +695,9 @@ void _showAddMenu(BuildContext context) {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Icon(icon),
-              title: Text('Add ${type.label.toLowerCase()}'),
+              title: Text(
+                context.strings.tr('Add ${type.label.toLowerCase()}'),
+              ),
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 showAddTransactionSheet(context, initialType: type);

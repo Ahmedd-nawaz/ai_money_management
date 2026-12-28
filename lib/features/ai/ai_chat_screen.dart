@@ -1,4 +1,7 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'dart:convert';
+
+import '../../app/strings.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
@@ -805,8 +808,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
           }
           controller.upsertBudget(budget);
           headline = existing == null
-              ? 'Ho gaya! Budget set kar diya ✅'
-              : 'Ho gaya! Budget update kar diya ✅';
+              ? tr('Done! Budget set ✅')
+              : tr('Done! Budget updated ✅');
           summary.add(
             '${plan.category ?? 'Overall'} budget: '
             '${Money.format(plan.amountMinor, currency)} har mahina. '
@@ -1000,14 +1003,24 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
         final dateLabel = formatDate(parsed.dueAt!);
         summary.add(
           parsed.khataAction == 'commitment_pay'
-              ? 'Note kar liya dost, $dateLabel ko ${parsed.personName} ko '
-                    '${Money.format(parsed.amountMinor, currency)} dene hain, '
-                    'yaad dila dunga. Abhi balance wahi hai: '
-                    '${khataBalanceLabel(balance, currency)}.'
-              : 'Note kar liya dost, $dateLabel ko ${parsed.personName} se '
-                    '${Money.format(parsed.amountMinor, currency)} lene hain, '
-                    'yaad dila dunga. Abhi balance wahi hai: '
-                    '${khataBalanceLabel(balance, currency)}.',
+              ? trTemplate(
+                  'Noted dost, on {date} you have to pay {name} {amount}, I will remind you. Balance is still: {balance}.',
+                  {
+                    'date': dateLabel,
+                    'name': parsed.personName!,
+                    'amount': Money.format(parsed.amountMinor, currency),
+                    'balance': khataBalanceLabel(balance, currency),
+                  },
+                )
+              : trTemplate(
+                  'Noted dost, on {date} you have to receive {amount} from {name}, I will remind you. Balance is still: {balance}.',
+                  {
+                    'date': dateLabel,
+                    'name': parsed.personName!,
+                    'amount': Money.format(parsed.amountMinor, currency),
+                    'balance': khataBalanceLabel(balance, currency),
+                  },
+                ),
         );
       } else if (kind != null && parsed.personName != null) {
         final entry = controller.addKhataEntry(
@@ -1077,7 +1090,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
     _addMessage(
       _ChatMessage(
         isUser: false,
-        text: 'Ho gaya dost! Add kar diya ✅$sourceNote',
+        text: trTemplate('Done dost! Added ✅{note}', {'note': sourceNote}),
         addedSummary: summary,
         transactionIds: txIds,
         khataEntryIds: entryIds,
@@ -1125,7 +1138,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
       _addMessage(
         _ChatMessage(
           isUser: false,
-          text: 'Ho gaya dost! Committee ki qist note kar li ✅',
+          text: tr('Done dost! Committee qist noted ✅'),
           addedSummary: [
             '${committee.name} month $next qist: ${Money.format(committee.installmentMinor, currency)} · $paid/${committee.members} qistein ho gayin. Pot ${Money.format(committee.potMinor, currency)} month ${committee.myTurn} mein milega.',
           ],
@@ -1160,7 +1173,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
     _addMessage(
       _ChatMessage(
         isUser: false,
-        text: 'Ho gaya dost! Committee bana di 🎉',
+        text: tr('Done dost! Committee created 🎉'),
         addedSummary: [
           '${committee.members} banday · har mahine ${Money.format(committee.installmentMinor, currency)} · pot ${Money.format(committee.potMinor, currency)} · aapki bari month ${committee.myTurn} (${formatDate(committee.turnDate)}). Har qist se pehle yaad dila dunga!',
         ],
@@ -1319,8 +1332,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop();
       messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Menu (☰) → Committee / BC se edit kar lein, dost!'),
+        SnackBar(
+          content: Text(
+            tr('Menu (☰) → Committee / BC se edit kar lein, dost!'),
+          ),
         ),
       );
     } else if (message.planGoalIds.isNotEmpty ||
@@ -1332,10 +1347,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop();
       messenger.showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Plan tab mein ja kar goal/budget/bill edit '
-            'kar lein, dost!',
+            tr('Plan tab mein ja kar goal/budget/bill edit ') +
+                'kar lein, dost!',
           ),
         ),
       );
@@ -1366,7 +1381,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('AI assistant'),
+            Text(tr('AI assistant')),
             Text(
               ai.isConfigured
                   ? 'Gemini · not a financial adviser'
@@ -1386,8 +1401,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
                 _persistPending();
               }
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'clear', child: Text('Clear chat')),
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'clear', child: Text(tr('Clear chat'))),
             ],
           ),
         ],
@@ -1403,9 +1418,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
             ),
             color: context.scheme.surfaceContainerHighest,
             child: Text(
-              'Ye AI financial adviser nahi hai, sirf aapki madad '
-              'ke liye hai. Message bhejte hi entry add ho jati '
-              'hai — card par Undo/Edit hai.',
+              tr('Ye AI financial adviser nahi hai, sirf aapki madad ') +
+                  tr(
+                    'ke liye hai. Message bhejte hi entry add ho jati hai — card par Undo/Edit hai.',
+                  ),
               style: context.text.bodySmall,
             ),
           ),
@@ -1495,7 +1511,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
                       onSubmitted: (_) => _send(),
                       decoration: InputDecoration(
                         isDense: true,
-                        hintText: 'Message…',
+                        hintText: tr('Message…'),
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: AppSpacing.md,
                           vertical: 10,
@@ -1530,7 +1546,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
                     padding: EdgeInsets.zero,
                     iconSize: 20,
                     icon: const Icon(Icons.send),
-                    tooltip: 'Send',
+                    tooltip: tr('Send'),
                   ),
                 ],
               ),
@@ -1561,8 +1577,8 @@ class _EmptyChat extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.md),
             Text(
-              'Bol kar ya likh kar entry add karein, ya apne '
-              'records ke baare mein poochhein.',
+              tr('Bol kar ya likh kar entry add karein, ya apne ') +
+                  'records ke baare mein poochhein.',
               style: context.text.bodyMedium,
               textAlign: TextAlign.center,
             ),
@@ -1616,7 +1632,7 @@ class _TypingBubble extends StatelessWidget {
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
             const SizedBox(width: AppSpacing.sm),
-            Text('AI likh raha hai…', style: context.text.bodySmall),
+            Text(tr('AI likh raha hai…'), style: context.text.bodySmall),
           ],
         ),
       ),
@@ -1718,7 +1734,7 @@ class _Bubble extends StatelessWidget {
                     TextButton.icon(
                       onPressed: onUndo,
                       icon: const Icon(Icons.undo_outlined, size: 16),
-                      label: const Text('Undo'),
+                      label: Text(tr('Undo')),
                       style: TextButton.styleFrom(
                         minimumSize: const Size(48, 48),
                       ),
@@ -1726,7 +1742,7 @@ class _Bubble extends StatelessWidget {
                     TextButton.icon(
                       onPressed: onEdit,
                       icon: const Icon(Icons.edit_outlined, size: 16),
-                      label: const Text('Edit'),
+                      label: Text(tr('Edit')),
                       style: TextButton.styleFrom(
                         minimumSize: const Size(48, 48),
                       ),

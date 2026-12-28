@@ -1,5 +1,6 @@
 // Phase 12: local notification reminder plan, khata due dates,
 // and Phase 12 sync columns (preset / due_at / notify_khata).
+import 'package:ai_money_management/app/strings.dart';
 import 'package:ai_money_management/core/models.dart';
 import 'package:ai_money_management/features/khata/khata_screens.dart';
 import 'package:ai_money_management/features/notifications/notification_service.dart';
@@ -10,6 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  setUp(() => currentAppLanguage = 'roman');
+  tearDown(() => currentAppLanguage = 'en');
   final now = DateTime(2026, 12, 27, 10); // 10:00 local
 
   Bill bill({
@@ -242,7 +245,7 @@ void main() {
         now,
       );
       expect(plan.immediate, hasLength(1));
-      expect(plan.immediate.single.title, 'Goal 75% complete');
+      expect(plan.immediate.single.title, 'Goal 75% complete ho gaya');
     });
   });
 

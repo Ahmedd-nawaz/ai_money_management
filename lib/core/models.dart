@@ -6,6 +6,8 @@ library;
 
 import 'package:uuid/uuid.dart';
 
+import '../app/strings.dart';
+
 enum TxType { income, expense, transfer, refund }
 
 enum TxStatus { posted, pending }
@@ -25,10 +27,10 @@ enum KhataKind { borrowed, lent, repaidGiven, repaidReceived }
 
 extension KhataKindLabel on KhataKind {
   String get label => switch (this) {
-    KhataKind.borrowed => 'Borrowed (udhar liye)',
-    KhataKind.lent => 'Lent (udhar diye)',
-    KhataKind.repaidGiven => 'Repaid (wapas kiye)',
-    KhataKind.repaidReceived => 'Repayment received (wapas milay)',
+    KhataKind.borrowed => tr('Borrowed (udhar liye)'),
+    KhataKind.lent => tr('Lent (udhar diye)'),
+    KhataKind.repaidGiven => tr('Repaid (wapas kiye)'),
+    KhataKind.repaidReceived => tr('Repayment received (wapas milay)'),
   };
 
   /// True when money moves INTO the user's account.
@@ -57,20 +59,20 @@ const String kCommitteeCategory = 'Committee';
 
 extension TxTypeLabel on TxType {
   String get label => switch (this) {
-    TxType.income => 'Income',
-    TxType.expense => 'Expense',
-    TxType.transfer => 'Transfer',
-    TxType.refund => 'Refund',
+    TxType.income => tr('Income'),
+    TxType.expense => tr('Expense'),
+    TxType.transfer => tr('Transfer'),
+    TxType.refund => tr('Refund'),
   };
 }
 
 extension AccountTypeLabel on AccountType {
   String get label => switch (this) {
-    AccountType.checking => 'Checking',
-    AccountType.savings => 'Savings',
-    AccountType.creditCard => 'Credit card',
-    AccountType.cash => 'Cash',
-    AccountType.wallet => 'Mobile wallet',
+    AccountType.checking => tr('Checking'),
+    AccountType.savings => tr('Savings'),
+    AccountType.creditCard => tr('Credit card'),
+    AccountType.cash => tr('Cash'),
+    AccountType.wallet => tr('Mobile wallet'),
   };
 }
 
@@ -1313,10 +1315,14 @@ CashMergeResult mergeAccountsIntoCash(AppData data, {DateTime? now}) {
       name: 'Cash',
       type: AccountType.cash,
       preset: 'cash',
+      openingBalanceMinor: data.settings.startingBalanceMinor,
       updatedAt: stamp,
     );
     return CashMergeResult(
-      data: data.copyWith(accounts: [cash]),
+      data: data.copyWith(
+        accounts: [cash],
+        settings: data.settings.copyWith(startingBalanceMinor: 0),
+      ),
       cashChanged: true,
     );
   }
@@ -1332,6 +1338,7 @@ CashMergeResult mergeAccountsIntoCash(AppData data, {DateTime? now}) {
       base.type == AccountType.cash &&
       base.preset == 'cash' &&
       base.includedInOverview &&
+      data.settings.startingBalanceMinor == 0 &&
       data.transactions.every(
         (t) =>
             t.accountId == base.id && t.toAccountId != base.id ||
@@ -1361,7 +1368,9 @@ CashMergeResult mergeAccountsIntoCash(AppData data, {DateTime? now}) {
     txEffect += t.signedMinor;
     if (t.type == TxType.transfer) txEffect += t.amountMinor; // to Cash
   }
-  final opening = oldTotal - data.settings.startingBalanceMinor - txEffect;
+  // Phase 16: starting balance setting removed; fold it into
+  // Cash opening so total is unchanged, then zero the setting.
+  final opening = oldTotal - txEffect;
 
   final nameById = {for (final a in data.accounts) a.id: a.name};
   final changedTx = <String>{};
@@ -1424,6 +1433,7 @@ CashMergeResult mergeAccountsIntoCash(AppData data, {DateTime? now}) {
   );
   return CashMergeResult(
     data: data.copyWith(
+      settings: data.settings.copyWith(startingBalanceMinor: 0),
       accounts: [cash],
       transactions: transactions,
       khataEntries: khataEntries,

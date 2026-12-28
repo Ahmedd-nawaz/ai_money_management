@@ -1,3 +1,4 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,9 +14,14 @@ import '../menu/app_menu.dart';
 void _noopMenu() {}
 
 class PlanScreen extends ConsumerWidget {
-  const PlanScreen({super.key, this.onOpenMenu = _noopMenu});
+  const PlanScreen({
+    super.key,
+    this.onOpenMenu = _noopMenu,
+    this.pushed = false,
+  });
 
   final VoidCallback onOpenMenu;
+  final bool pushed;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -44,10 +50,12 @@ class PlanScreen extends ConsumerWidget {
       ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
 
     return Scaffold(
-      appBar: AppHeaderBar(
-        onOpenMenu: onOpenMenu,
-        tabLabel: context.strings.plan,
-      ),
+      appBar: pushed
+          ? AppBar(title: Text(context.strings.plan))
+          : AppHeaderBar(
+              onOpenMenu: onOpenMenu,
+              tabLabel: context.strings.plan,
+            ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg,
@@ -60,17 +68,17 @@ class PlanScreen extends ConsumerWidget {
           SectionHeader(
             title: context.strings.budgets,
             actionLabel: context.strings.add,
-            actionSemanticLabel: 'Add budget',
+            actionSemanticLabel: tr('Add budget'),
             onAction: () => _showBudgetSheet(context, ref),
           ),
           if (data.budgets.isEmpty)
-            const SectionCard(
+            SectionCard(
               child: EmptyState(
                 compact: true,
                 icon: Icons.pie_chart_outline,
-                title: 'No budgets yet',
+                title: tr('No budgets yet'),
                 message:
-                    'Set an overall or category budget and progress is '
+                    tr('Set an overall or category budget and progress is ') +
                     'calculated from your recorded spending.',
               ),
             )
@@ -101,17 +109,17 @@ class PlanScreen extends ConsumerWidget {
           SectionHeader(
             title: context.strings.savingsGoals,
             actionLabel: context.strings.add,
-            actionSemanticLabel: 'Add savings goal',
+            actionSemanticLabel: tr('Add savings goal'),
             onAction: () => _showGoalSheet(context, ref),
           ),
           if (activeGoals.isEmpty)
-            const SectionCard(
+            SectionCard(
               child: EmptyState(
                 compact: true,
                 icon: Icons.flag_outlined,
-                title: 'No savings goals yet',
+                title: tr('No savings goals yet'),
                 message:
-                    'Add a goal with a target amount and date to see the '
+                    tr('Add a goal with a target amount and date to see the ') +
                     'monthly pace needed.',
               ),
             )
@@ -141,17 +149,17 @@ class PlanScreen extends ConsumerWidget {
           SectionHeader(
             title: context.strings.billsAndRecurring,
             actionLabel: context.strings.add,
-            actionSemanticLabel: 'Add bill',
+            actionSemanticLabel: tr('Add bill'),
             onAction: () => _showBillSheet(context, ref),
           ),
           if (sortedBills.isEmpty)
-            const SectionCard(
+            SectionCard(
               child: EmptyState(
                 compact: true,
                 icon: Icons.event_repeat_outlined,
-                title: 'No bills tracked yet',
+                title: tr('No bills tracked yet'),
                 message:
-                    'Add recurring bills or expected income so Home and '
+                    tr('Add recurring bills or expected income so Home and ') +
                     'the cash-flow estimate can plan around them.',
               ),
             )
@@ -199,26 +207,26 @@ class PlanScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 DetailRow(
-                  label: 'Current balance',
+                  label: tr('Current balance'),
                   value: Money.format(estimate.balanceMinor, currency),
                 ),
                 DetailRow(
-                  label: 'Expected income (confirmed)',
+                  label: tr('Expected income (confirmed)'),
                   value:
                       '+${Money.format(estimate.expectedIncomeMinor, currency)}',
                 ),
                 DetailRow(
-                  label: 'Confirmed bills due',
+                  label: tr('Confirmed bills due'),
                   value:
                       '-${Money.format(estimate.expectedBillsMinor, currency)}',
                 ),
                 DetailRow(
-                  label: 'Savings goal pace',
+                  label: tr('Savings goal pace'),
                   value: '-${Money.format(estimate.goalPaceMinor, currency)}',
                 ),
                 const Divider(height: AppSpacing.xl),
                 DetailRow(
-                  label: 'Projected balance (estimate)',
+                  label: tr('Projected balance (estimate)'),
                   value: Money.format(estimate.projectedMinor, currency),
                   emphasize: true,
                 ),
@@ -234,9 +242,9 @@ class PlanScreen extends ConsumerWidget {
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
-                          'This estimate goes below zero. The confirmed '
-                          'bills above are what drive it — consider '
-                          'adjusting timing or amounts.',
+                          tr('This estimate goes below zero. The confirmed ') +
+                              'bills above are what drive it — consider '
+                                  'adjusting timing or amounts.',
                           style: context.text.bodySmall,
                         ),
                       ),
@@ -245,9 +253,9 @@ class PlanScreen extends ConsumerWidget {
                 ],
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  'Estimate only, based on confirmed bills, expected '
-                  'income, and goal pace you recorded. It is not a '
-                  'guaranteed balance.',
+                  tr('Estimate only, based on confirmed bills, expected ') +
+                      'income, and goal pace you recorded. It is not a '
+                          'guaranteed balance.',
                   style: context.text.bodySmall,
                 ),
               ],
@@ -326,11 +334,11 @@ class PlanScreen extends ConsumerWidget {
                   const SizedBox(height: AppSpacing.lg),
                   DropdownButtonFormField<String?>(
                     initialValue: category,
-                    decoration: const InputDecoration(labelText: 'Applies to'),
+                    decoration: InputDecoration(labelText: tr('Applies to')),
                     items: [
-                      const DropdownMenuItem(
+                      DropdownMenuItem(
                         value: null,
-                        child: Text('Overall spending'),
+                        child: Text(tr('Overall spending')),
                       ),
                       ...kCategories.map(
                         (c) => DropdownMenuItem(value: c, child: Text(c)),
@@ -345,15 +353,15 @@ class PlanScreen extends ConsumerWidget {
                       decimal: true,
                     ),
                     decoration: InputDecoration(
-                      labelText: 'Monthly amount',
+                      labelText: tr('Monthly amount'),
                       prefixText: '${data.settings.currencyCode} ',
                     ),
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Rollover'),
-                    subtitle: const Text(
-                      'Carry last month\'s unspent amount into this month',
+                    title: Text(tr('Rollover')),
+                    subtitle: Text(
+                      tr('Carry last month\'s unspent amount into this month'),
                     ),
                     value: rollover,
                     onChanged: (value) => setSheetState(() => rollover = value),
@@ -361,7 +369,7 @@ class PlanScreen extends ConsumerWidget {
                   const SizedBox(height: AppSpacing.lg),
                   FilledButton(
                     onPressed: () => saveEntry(context),
-                    child: const Text('Save budget'),
+                    child: Text(tr('Save budget')),
                   ),
                   if (existing != null) ...[
                     const SizedBox(height: AppSpacing.sm),
@@ -372,7 +380,7 @@ class PlanScreen extends ConsumerWidget {
                             .deleteBudget(existing.id);
                         Navigator.of(context).pop();
                       },
-                      child: const Text('Delete budget'),
+                      child: Text(tr('Delete budget')),
                     ),
                   ],
                 ],
@@ -462,7 +470,7 @@ class PlanScreen extends ConsumerWidget {
                   const SizedBox(height: AppSpacing.lg),
                   TextField(
                     controller: nameController,
-                    decoration: const InputDecoration(labelText: 'Goal name'),
+                    decoration: InputDecoration(labelText: tr('Goal name')),
                   ),
                   const SizedBox(height: AppSpacing.md),
                   TextField(
@@ -471,7 +479,7 @@ class PlanScreen extends ConsumerWidget {
                       decimal: true,
                     ),
                     decoration: InputDecoration(
-                      labelText: 'Target amount',
+                      labelText: tr('Target amount'),
                       prefixText: '${data.settings.currencyCode} ',
                     ),
                   ),
@@ -482,14 +490,14 @@ class PlanScreen extends ConsumerWidget {
                       decimal: true,
                     ),
                     decoration: InputDecoration(
-                      labelText: 'Already saved',
+                      labelText: tr('Already saved'),
                       prefixText: '${data.settings.currencyCode} ',
                     ),
                   ),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.calendar_today_outlined),
-                    title: const Text('Target date'),
+                    title: Text(tr('Target date')),
                     trailing: Text(
                       targetDate == null ? 'Not set' : formatDate(targetDate!),
                     ),
@@ -511,18 +519,18 @@ class PlanScreen extends ConsumerWidget {
                   ),
                   if (existing != null)
                     SegmentedButton<GoalStatus>(
-                      segments: const [
+                      segments: [
                         ButtonSegment(
                           value: GoalStatus.active,
-                          label: Text('Active'),
+                          label: Text(tr('Active')),
                         ),
                         ButtonSegment(
                           value: GoalStatus.paused,
-                          label: Text('Paused'),
+                          label: Text(tr('Paused')),
                         ),
                         ButtonSegment(
                           value: GoalStatus.archived,
-                          label: Text('Archived'),
+                          label: Text(tr('Archived')),
                         ),
                       ],
                       selected: {status},
@@ -533,7 +541,7 @@ class PlanScreen extends ConsumerWidget {
                   const SizedBox(height: AppSpacing.lg),
                   FilledButton(
                     onPressed: () => saveEntry(context),
-                    child: const Text('Save goal'),
+                    child: Text(tr('Save goal')),
                   ),
                   if (existing != null) ...[
                     const SizedBox(height: AppSpacing.sm),
@@ -544,7 +552,7 @@ class PlanScreen extends ConsumerWidget {
                             .deleteGoal(existing.id);
                         Navigator.of(context).pop();
                       },
-                      child: const Text('Delete goal'),
+                      child: Text(tr('Delete goal')),
                     ),
                   ],
                 ],
@@ -616,14 +624,14 @@ class PlanScreen extends ConsumerWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const SheetHeader(title: 'Add bill or recurring income'),
+                  SheetHeader(title: tr('Add bill or recurring income')),
                   const SizedBox(height: AppSpacing.lg),
                   SegmentedButton<bool>(
-                    segments: const [
-                      ButtonSegment(value: false, label: Text('Bill')),
+                    segments: [
+                      ButtonSegment(value: false, label: Text(tr('Bill'))),
                       ButtonSegment(
                         value: true,
-                        label: Text('Expected income'),
+                        label: Text(tr('Expected income')),
                       ),
                     ],
                     selected: {isIncome},
@@ -634,7 +642,7 @@ class PlanScreen extends ConsumerWidget {
                   const SizedBox(height: AppSpacing.md),
                   TextField(
                     controller: nameController,
-                    decoration: const InputDecoration(labelText: 'Name'),
+                    decoration: InputDecoration(labelText: tr('Name')),
                   ),
                   const SizedBox(height: AppSpacing.md),
                   TextField(
@@ -643,14 +651,14 @@ class PlanScreen extends ConsumerWidget {
                       decimal: true,
                     ),
                     decoration: InputDecoration(
-                      labelText: 'Expected amount',
+                      labelText: tr('Expected amount'),
                       prefixText: '${data.settings.currencyCode} ',
                     ),
                   ),
                   const SizedBox(height: AppSpacing.md),
                   DropdownButtonFormField<String>(
                     initialValue: cadence,
-                    decoration: const InputDecoration(labelText: 'Cadence'),
+                    decoration: InputDecoration(labelText: tr('Cadence')),
                     items: const ['Weekly', 'Monthly', 'Quarterly', 'Yearly']
                         .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                         .toList(),
@@ -660,7 +668,7 @@ class PlanScreen extends ConsumerWidget {
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.calendar_today_outlined),
-                    title: const Text('Next due date'),
+                    title: Text(tr('Next due date')),
                     trailing: Text(formatDate(dueDate)),
                     onTap: () async {
                       final picked = await showDatePicker(
@@ -679,7 +687,7 @@ class PlanScreen extends ConsumerWidget {
                   const SizedBox(height: AppSpacing.lg),
                   FilledButton(
                     onPressed: () => saveEntry(context),
-                    child: const Text('Save'),
+                    child: Text(tr('Save')),
                   ),
                 ],
               ),
@@ -730,7 +738,7 @@ class _BudgetRow extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              Text(' left', style: context.text.bodySmall),
+              Text(tr(' left'), style: context.text.bodySmall),
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -866,7 +874,7 @@ class _BillRow extends StatelessWidget {
             ),
           ),
           PopupMenuButton<String>(
-            tooltip: 'Bill actions',
+            tooltip: tr('Bill actions'),
             onSelected: (value) {
               if (value == 'paid') onMarkPaid();
               if (value == 'confirm') onConfirm();
@@ -874,13 +882,13 @@ class _BillRow extends StatelessWidget {
             },
             itemBuilder: (context) => [
               if (bill.state != BillState.paid)
-                const PopupMenuItem(value: 'paid', child: Text('Mark paid')),
+                PopupMenuItem(value: 'paid', child: Text(tr('Mark paid'))),
               if (bill.state == BillState.detected)
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'confirm',
-                  child: Text('Confirm recurring'),
+                  child: Text(tr('Confirm recurring')),
                 ),
-              const PopupMenuItem(value: 'delete', child: Text('Delete')),
+              PopupMenuItem(value: 'delete', child: Text(tr('Delete'))),
             ],
           ),
         ],

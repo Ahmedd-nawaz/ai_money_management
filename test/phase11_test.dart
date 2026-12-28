@@ -79,9 +79,8 @@ void main() {
       );
     });
     test('partial intent merges fragments', () {
-      final merged = extractPartialIntent(
-        'rashid se',
-      ).merge(extractPartialIntent('1000 liye hain'));
+      final merged = extractPartialIntent('rashid se')
+          .merge(extractPartialIntent('1000 liye hain'));
       expect(merged.personName, 'Rashid');
       expect(merged.amountMinor, 100000);
       expect(merged.isCompleteKhata, isTrue);
@@ -124,10 +123,13 @@ void main() {
         200,
       );
     });
-    final service = GeminiAiService(apiKey: 'test-key-123456789012345', client: client);
+    final service = GeminiAiService(
+      apiKey: 'test-key-123456789012345',
+      client: client,
+    );
     final data = AppData(
       accounts: [Account(id: newId(), name: 'Cash', type: AccountType.cash)],
-      settings: const AppSettings(onboarded: true),
+      settings: const AppSettings(onboarded: true, language: 'roman'),
     );
     const history = [
       (true, 'rashid se hazar manga'),
@@ -152,13 +154,10 @@ void main() {
 
   AppData seed() => AppData(
     accounts: [Account(id: newId(), name: 'Cash', type: AccountType.cash)],
-    settings: const AppSettings(onboarded: true),
+    settings: const AppSettings(onboarded: true, language: 'roman'),
   );
 
-  Future<void> pumpChat(
-    WidgetTester tester, {
-    VoiceInputService? voice,
-  }) async {
+  Future<void> pumpChat(WidgetTester tester, {VoiceInputService? voice}) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(
@@ -194,9 +193,7 @@ void main() {
     expect(find.textContaining('pehle hi add'), findsWidgets);
   });
 
-  testWidgets('pending intent: person first, amount completes', (
-    tester,
-  ) async {
+  testWidgets('pending intent: person first, amount completes', (tester) async {
     await pumpChat(tester);
     await send(tester, 'rashid se udhar liye thay');
     expect(find.textContaining('kitne liye thay'), findsWidgets);
@@ -226,9 +223,7 @@ void main() {
     expect(field.controller!.text, isEmpty);
   });
 
-  testWidgets('category colors distinct + stable per category', (
-    tester,
-  ) async {
+  testWidgets('category colors distinct + stable per category', (tester) async {
     late List<Color> light;
     late Map<String, Color> byName;
     await tester.pumpWidget(

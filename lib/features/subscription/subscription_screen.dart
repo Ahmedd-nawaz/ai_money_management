@@ -1,4 +1,7 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'package:material_ui/material_ui.dart';
+
+import '../../app/strings.dart';
 
 import '../../app/config/app_config.dart';
 import '../../app/theme.dart';
@@ -25,7 +28,7 @@ class SubscriptionScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Plans')),
+      appBar: AppBar(title: Text(tr('Plans'))),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg,
@@ -34,13 +37,13 @@ class SubscriptionScreen extends StatelessWidget {
           AppSpacing.xl,
         ),
         children: [
-          Text('Choose your plan', style: context.text.headlineSmall),
+          Text(tr('Choose your plan'), style: context.text.headlineSmall),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            'Core money tracking stays free and your data is always '
-            'accessible, whatever plan you are on. Premium prices will '
-            'be announced before billing launches — nothing is charged '
-            'in this build.',
+            tr('Core money tracking stays free and your data is always ') +
+                'accessible, whatever plan you are on. Premium prices will '
+                    'be announced before billing launches — nothing is charged '
+                    'in this build.',
             style: context.text.bodySmall,
           ),
           const SizedBox(height: AppSpacing.lg),
@@ -56,7 +59,7 @@ class SubscriptionScreen extends StatelessWidget {
                       ),
                       if (plan.id == 'free')
                         Chip(
-                          label: const Text('Current plan'),
+                          label: Text(tr('Current plan')),
                           visualDensity: VisualDensity.compact,
                         ),
                     ],
@@ -111,7 +114,7 @@ class SubscriptionScreen extends StatelessWidget {
               if (!context.mounted) return;
               await _handle(context, result);
             },
-            child: const Text('Restore purchases'),
+            child: Text(tr('Restore purchases')),
           ),
           const SizedBox(height: AppSpacing.md),
           OutlinedButton(
@@ -120,15 +123,15 @@ class SubscriptionScreen extends StatelessWidget {
               if (!context.mounted) return;
               await _handle(context, result);
             },
-            child: const Text('Manage subscription'),
+            child: Text(tr('Manage subscription')),
           ),
           const SizedBox(height: AppSpacing.lg),
           Text(
-            'When billing launches: exact price, billing period, '
-            'renewal terms, and any trial will be shown before '
-            'purchase. Cancellation stays in your App Store / Google '
-            'Play subscription settings, and Premium features — never '
-            'your data — are what change if a subscription ends.',
+            tr('When billing launches: exact price, billing period, ') +
+                'renewal terms, and any trial will be shown before '
+                    'purchase. Cancellation stays in your App Store / Google '
+                    'Play subscription settings, and Premium features — never '
+                    'your data — are what change if a subscription ends.',
             style: context.text.bodySmall,
           ),
         ],

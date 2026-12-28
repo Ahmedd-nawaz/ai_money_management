@@ -3,6 +3,7 @@
 import 'dart:convert';
 
 import 'package:ai_money_management/app/app.dart';
+import 'package:ai_money_management/app/strings.dart';
 import 'package:ai_money_management/core/app_state.dart';
 import 'package:ai_money_management/core/calculations.dart';
 import 'package:ai_money_management/core/models.dart';
@@ -304,6 +305,7 @@ void main() {
     });
 
     test('local help answers where/how, ignores entries', () {
+      currentAppLanguage = 'roman';
       expect(localAppHelpAnswer('khata kahan hai'), contains('☰'));
       expect(
         localAppHelpAnswer('committee kaise banau'),
@@ -501,21 +503,26 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('menu + app name fixed, same size on every tab', (
+    testWidgets('menu fixed; Home app name bold, tabs show tab name', (
       tester,
     ) async {
       await pumpShell(tester);
       double? homeSize;
-      for (final tab in ['Home', 'Activity', 'Plan', 'Insights', 'Profile']) {
+      for (final tab in ['Home', 'Activity', 'Insights', 'Profile']) {
         await tester.tap(find.text(tab).last);
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('app_menu_button')), findsOneWidget);
         final name = tester.widget<Text>(
           find.byKey(const ValueKey('app_header_name')),
         );
-        expect(name.data, 'AI Money Management');
-        homeSize ??= name.style?.fontSize;
-        expect(name.style?.fontSize, homeSize, reason: '$tab header size');
+        if (tab == 'Home') {
+          expect(name.data, 'AI Money Management');
+          expect(name.style?.fontWeight, FontWeight.w700);
+          homeSize = name.style?.fontSize;
+        } else {
+          expect(name.data, tab);
+          expect(name.style!.fontSize!, lessThan(homeSize!));
+        }
         // Header does not scroll away.
         await tester.drag(find.byType(Scrollable).last, const Offset(0, -400));
         await tester.pumpAndSettle();
@@ -578,18 +585,16 @@ void main() {
       addTearDown(() => tester.view.viewInsets = FakeViewPadding.zero);
     });
 
-    testWidgets('Profile shows Cash hisaab, no add account', (tester) async {
+    testWidgets('Profile: no cash box (Phase 16), no add account', (
+      tester,
+    ) async {
       await pumpShell(tester);
       await tester.tap(find.text('Profile').last);
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('cash_hisaab_tile')),
-        300,
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('cash_hisaab_tile')), findsOneWidget);
+      expect(find.byKey(const ValueKey('cash_hisaab_tile')), findsNothing);
+      expect(find.text('Cash hisaab'), findsNothing);
+      expect(find.text('Starting balance'), findsNothing);
       expect(find.text('Add account'), findsNothing);
-      expect(find.textContaining('Easypaisa'), findsWidgets);
     });
   });
 }

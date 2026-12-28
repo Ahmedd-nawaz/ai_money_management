@@ -1,3 +1,4 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -99,14 +100,16 @@ class _ReportsSection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Category breakdown ------------------------------------------
-        const SectionHeader(title: 'Spending by category (this month)'),
+        SectionHeader(title: tr('Spending by category (this month)')),
         SectionCard(
           child: categories.isEmpty
-              ? const EmptyState(
+              ? EmptyState(
                   compact: true,
                   icon: Icons.donut_large_outlined,
-                  title: 'No spending this month',
-                  message: 'Category shares appear once expenses are recorded.',
+                  title: tr('No spending this month'),
+                  message: tr(
+                    'Category shares appear once expenses are recorded.',
+                  ),
                 )
               : _CategoryBreakdown(
                   slices: donutSlices,
@@ -117,21 +120,21 @@ class _ReportsSection extends ConsumerWidget {
         const SizedBox(height: AppSpacing.xl),
 
         // Month over month + trend ------------------------------------
-        const SectionHeader(title: 'Month over month'),
+        SectionHeader(title: tr('Month over month')),
         SectionCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               DetailRow(
-                label: 'Spent so far this month',
+                label: tr('Spent so far this month'),
                 value: Money.format(thisMonthSpent, currency),
               ),
               DetailRow(
-                label: 'Same period last month',
+                label: tr('Same period last month'),
                 value: Money.format(lastMonthSpent, currency),
               ),
               DetailRow(
-                label: 'Difference',
+                label: tr('Difference'),
                 value: Money.format(monthDelta, currency, showSign: true),
                 emphasize: true,
               ),
@@ -147,15 +150,15 @@ class _ReportsSection extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.xl),
-        const SectionHeader(title: 'Balance trend (30 days)'),
+        SectionHeader(title: tr('Balance trend (30 days)')),
         SectionCard(
           child: data.transactions.isEmpty
-              ? const EmptyState(
+              ? EmptyState(
                   compact: true,
                   icon: Icons.show_chart_outlined,
-                  title: 'No balance history yet',
+                  title: tr('No balance history yet'),
                   message:
-                      'The trend is reconstructed from your recorded '
+                      tr('The trend is reconstructed from your recorded ') +
                       'transactions.',
                 )
               : Column(
@@ -182,14 +185,14 @@ class _ReportsSection extends ConsumerWidget {
         const SizedBox(height: AppSpacing.xl),
 
         // Merchants + budget performance ------------------------------
-        const SectionHeader(title: 'Top merchants (this month)'),
+        SectionHeader(title: tr('Top merchants (this month)')),
         SectionCard(
           child: merchants.isEmpty
-              ? const EmptyState(
+              ? EmptyState(
                   compact: true,
                   icon: Icons.storefront_outlined,
-                  title: 'No merchant spending yet',
-                  message: 'Your largest merchants will be listed here.',
+                  title: tr('No merchant spending yet'),
+                  message: tr('Your largest merchants will be listed here.'),
                 )
               : Column(
                   children: [
@@ -202,14 +205,14 @@ class _ReportsSection extends ConsumerWidget {
                 ),
         ),
         const SizedBox(height: AppSpacing.xl),
-        const SectionHeader(title: 'Budget performance'),
+        SectionHeader(title: tr('Budget performance')),
         SectionCard(
           child: data.budgets.isEmpty
-              ? const EmptyState(
+              ? EmptyState(
                   compact: true,
                   icon: Icons.pie_chart_outline,
-                  title: 'No budgets yet',
-                  message: 'Create a budget in Plan to track performance.',
+                  title: tr('No budgets yet'),
+                  message: tr('Create a budget in Plan to track performance.'),
                 )
               : Column(
                   children: [

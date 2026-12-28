@@ -1,3 +1,4 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -29,20 +30,20 @@ class CommitteeSection extends ConsumerWidget {
         SectionHeader(
           title: context.strings.committee,
           actionLabel: context.strings.add,
-          actionSemanticLabel: 'Add committee',
+          actionSemanticLabel: tr('Add committee'),
           onAction: () => showCommitteeSheet(context, ref),
         ),
         if (data.committees.isEmpty)
-          const SectionCard(
+          SectionCard(
             child: EmptyState(
               compact: true,
               icon: Icons.groups_outlined,
-              title: 'No committee yet',
+              title: tr('No committee yet'),
               message:
-                  'Committee ki qistein, pot aur apni bari yahan '
+                  tr('Committee ki qistein, pot aur apni bari yahan ') +
                   'track karein. AI chat mein "committee shuru ki hai '
-                  '10 banday hain har mahine 5000 meri bari 6th month '
-                  'hai" likhne se bhi ban jati hai.',
+                      '10 banday hain har mahine 5000 meri bari 6th month '
+                      'hai" likhne se bhi ban jati hai.',
             ),
           )
         else
@@ -135,7 +136,7 @@ class CommitteeDetailScreen extends ConsumerWidget {
     if (committee == null) {
       return Scaffold(
         appBar: AppBar(title: Text(context.strings.committee)),
-        body: const Center(child: Text('This committee was removed.')),
+        body: Center(child: Text(tr('This committee was removed.'))),
       );
     }
     final currency = data.settings.currencyCode;
@@ -155,7 +156,7 @@ class CommitteeDetailScreen extends ConsumerWidget {
         actions: [
           IconButton(
             icon: const Icon(Icons.edit_outlined),
-            tooltip: 'Edit committee',
+            tooltip: tr('Edit committee'),
             onPressed: () =>
                 showCommitteeSheet(context, ref, existing: committee),
           ),
@@ -165,7 +166,9 @@ class CommitteeDetailScreen extends ConsumerWidget {
               final confirm = await showConfirmDialog(
                 context,
                 title: 'Delete ${committee.name}?',
-                message: 'Committee, qistein aur linked transactions delete ho jayengi. 30 din tak Trash se wapas aa sakti hai.',
+                message: tr(
+                  'Committee, qistein aur linked transactions delete ho jayengi. 30 din tak Trash se wapas aa sakti hai.',
+                ),
                 confirmLabel: 'Delete',
                 destructive: true,
               );
@@ -185,8 +188,11 @@ class CommitteeDetailScreen extends ConsumerWidget {
               );
               Navigator.of(context).pop();
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'delete', child: Text('Delete committee')),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'delete',
+                child: Text(tr('Delete committee')),
+              ),
             ],
           ),
         ],
@@ -204,37 +210,39 @@ class CommitteeDetailScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 DetailRow(
-                  label: 'Pot (kul raqam)',
+                  label: tr('Pot (kul raqam)'),
                   value: Money.format(committee.potMinor, currency),
                   emphasize: true,
                 ),
                 DetailRow(
-                  label: 'Har mahine qist',
+                  label: tr('Har mahine qist'),
                   value: Money.format(committee.installmentMinor, currency),
                 ),
                 DetailRow(
-                  label: 'Banday / muddat',
+                  label: tr('Banday / muddat'),
                   value:
                       '${committee.members} banday · ${committee.durationMonths} mahine',
                 ),
                 DetailRow(
-                  label: 'Meri bari',
+                  label: tr('Meri bari'),
                   value:
                       'Month ${committee.myTurn} · ${formatDate(committee.turnDate)}',
                 ),
                 DetailRow(
-                  label: 'Ab tak diya',
+                  label: tr('Ab tak diya'),
                   value: Money.format(paidMinor, currency),
                 ),
                 DetailRow(
-                  label: 'Baqi dena hai',
+                  label: tr('Baqi dena hai'),
                   value: Money.format(remaining < 0 ? 0 : remaining, currency),
                 ),
                 if (committee.organizer.isNotEmpty)
-                  DetailRow(label: 'Organizer', value: committee.organizer),
+                  DetailRow(label: tr('Organizer'), value: committee.organizer),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  'Qist aur pot savings ki tarah hain — income/kharcha reports mein nahi aate, sirf account balance badalta hai.',
+                  tr(
+                    'Qist aur pot savings ki tarah hain — income/kharcha reports mein nahi aate, sirf account balance badalta hai.',
+                  ),
                   style: context.text.bodySmall,
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -268,7 +276,7 @@ class CommitteeDetailScreen extends ConsumerWidget {
                         size: 18,
                       ),
                       const SizedBox(width: AppSpacing.sm),
-                      const Text('Pot mil chuka hai'),
+                      Text(tr('Pot mil chuka hai')),
                     ],
                   ),
               ],
@@ -331,11 +339,11 @@ class CommitteeDetailScreen extends ConsumerWidget {
                                       monthIndex: m,
                                       kind: CommitteePaymentKind.instalment,
                                     ),
-                                child: const Text('Qist de di'),
+                                child: Text(tr('Qist de di')),
                               )
                             : IconButton(
                                 icon: const Icon(Icons.undo_outlined),
-                                tooltip: 'Undo qist',
+                                tooltip: tr('Undo qist'),
                                 onPressed: () => controller
                                     .deleteCommitteePayment(payment.id),
                               ),
@@ -433,9 +441,7 @@ void showCommitteeSheet(
                 const SizedBox(height: AppSpacing.lg),
                 TextField(
                   controller: nameC,
-                  decoration: const InputDecoration(
-                    labelText: 'Committee name',
-                  ),
+                  decoration: InputDecoration(labelText: tr('Committee name')),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 Row(
@@ -444,8 +450,8 @@ void showCommitteeSheet(
                       child: TextField(
                         controller: membersC,
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Total banday (members)',
+                        decoration: InputDecoration(
+                          labelText: tr('Total banday (members)'),
                         ),
                       ),
                     ),
@@ -454,8 +460,8 @@ void showCommitteeSheet(
                       child: TextField(
                         controller: turnC,
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Meri bari (month number)',
+                        decoration: InputDecoration(
+                          labelText: tr('Meri bari (month number)'),
                         ),
                       ),
                     ),
@@ -467,22 +473,22 @@ void showCommitteeSheet(
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  decoration: const InputDecoration(
-                    labelText: 'Monthly qist',
-                    prefixText: 'PKR ',
+                  decoration: InputDecoration(
+                    labelText: tr('Monthly qist'),
+                    prefixText: tr('PKR '),
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 TextField(
                   controller: organizerC,
-                  decoration: const InputDecoration(
-                    labelText: 'Organizer name (optional)',
+                  decoration: InputDecoration(
+                    labelText: tr('Organizer name (optional)'),
                   ),
                 ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.calendar_today_outlined),
-                  title: const Text('Start month'),
+                  title: Text(tr('Start month')),
                   trailing: Text(formatDate(startDate)),
                   onTap: () async {
                     final picked = await showDatePicker(
@@ -500,7 +506,7 @@ void showCommitteeSheet(
                 ),
                 Row(
                   children: [
-                    const Expanded(child: Text('Payment day of month')),
+                    Expanded(child: Text(tr('Payment day of month'))),
                     DropdownButton<int>(
                       value: paymentDay.clamp(1, 28),
                       items: [
@@ -514,13 +520,15 @@ void showCommitteeSheet(
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  'Muddat bandon ke barabar mahine hogi; pot = banday × qist.',
+                  tr(
+                    'Muddat bandon ke barabar mahine hogi; pot = banday × qist.',
+                  ),
                   style: context.text.bodySmall,
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 FilledButton(
                   onPressed: () => saveEntry(context),
-                  child: const Text('Save'),
+                  child: Text(tr('Save')),
                 ),
               ],
             ),
@@ -547,27 +555,27 @@ class ZakatSection extends ConsumerWidget {
         SectionHeader(
           title: context.strings.zakatCalculator,
           actionLabel: context.strings.open,
-          actionSemanticLabel: 'Open zakat calculator',
+          actionSemanticLabel: tr('Open zakat calculator'),
           onAction: () =>
               Navigator.of(context)
                   .push(MaterialPageRoute(builder: (_) => const ZakatScreen())),
         ),
         SectionCard(
           child: latest == null
-              ? const EmptyState(
+              ? EmptyState(
                   compact: true,
                   icon: Icons.volunteer_activism_outlined,
-                  title: 'Zakat ka hisaab karein',
+                  title: tr('Zakat ka hisaab karein'),
                   message:
-                      'Nisab (sona 87.48g / chandi 612.36g) par 2.5%. '
+                      tr('Nisab (sona 87.48g / chandi 612.36g) par 2.5%. ') +
                       'Accounts aur khata se prefill ho jayega; sona/chandi '
-                      'ka rate khud likhna hoga.',
+                          'ka rate khud likhna hoga.',
                 )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     DetailRow(
-                      label: 'Zakatable maal (aakhri hisaab)',
+                      label: tr('Zakatable maal (aakhri hisaab)'),
                       value: Money.format(latest.netMinor, currency),
                     ),
                     DetailRow(
@@ -575,7 +583,7 @@ class ZakatSection extends ConsumerWidget {
                       value: Money.format(latest.nisabMinor, currency),
                     ),
                     DetailRow(
-                      label: 'Zakat banti hai',
+                      label: tr('Zakat banti hai'),
                       value: latest.zakatMinor > 0
                           ? Money.format(latest.zakatMinor, currency)
                           : 'Nisab se kam — zakat nahi',
@@ -583,7 +591,7 @@ class ZakatSection extends ConsumerWidget {
                     ),
                     if (latest.anniversary != null)
                       DetailRow(
-                        label: 'Zakat anniversary',
+                        label: tr('Zakat anniversary'),
                         value: formatDate(latest.anniversary!),
                       ),
                   ],
@@ -757,16 +765,16 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('Zakatable maal', style: context.text.titleMedium),
+                  Text(tr('Zakatable maal'), style: context.text.titleMedium),
                   const SizedBox(height: AppSpacing.sm),
                   Text(
-                    'Cash hisaab aur lene/dene khata se prefill hain — '
-                    'badal sakte hain. Aaj ka sona/chandi rate app khud '
-                    'le aata hai (international rate PKR mein, source + '
-                    'date neeche); Pakistan sarafa rate thora zyada ho '
-                    'sakta hai, wo ho to khud likh dein. AI chat mein '
-                    '"zakat kitni banti hai" likhne se AI khud rate le '
-                    'kar hisaab kar dega.',
+                    tr('Cash hisaab aur lene/dene khata se prefill hain — ') +
+                        'badal sakte hain. Aaj ka sona/chandi rate app khud '
+                            'le aata hai (international rate PKR mein, source + '
+                            'date neeche); Pakistan sarafa rate thora zyada ho '
+                            'sakta hai, wo ho to khud likh dein. AI chat mein '
+                            '"zakat kitni banti hai" likhne se AI khud rate le '
+                            'kar hisaab kar dega.',
                     style: context.text.bodySmall,
                   ),
                   const SizedBox(height: AppSpacing.md),
@@ -826,14 +834,14 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
                   _field(_debts, 'Qarz / dene hain (minus hoga) $currency'),
                   const SizedBox(height: AppSpacing.sm),
                   SegmentedButton<String>(
-                    segments: const [
+                    segments: [
                       ButtonSegment(
                         value: 'silver',
-                        label: Text('Nisab: Chandi 612.36g'),
+                        label: Text(tr('Nisab: Chandi 612.36g')),
                       ),
                       ButtonSegment(
                         value: 'gold',
-                        label: Text('Nisab: Sona 87.48g'),
+                        label: Text(tr('Nisab: Sona 87.48g')),
                       ),
                     ],
                     selected: {_basis},
@@ -843,7 +851,7 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.event_outlined),
-                    title: const Text('Zakat anniversary (reminder)'),
+                    title: Text(tr('Zakat anniversary (reminder)')),
                     trailing: Text(
                       _anniversary == null
                           ? 'Set karein'
@@ -870,11 +878,11 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   DetailRow(
-                    label: 'Kul zakatable maal',
+                    label: tr('Kul zakatable maal'),
                     value: Money.format(result.grossMinor, currency),
                   ),
                   DetailRow(
-                    label: 'Qarz minus kar ke (net)',
+                    label: tr('Qarz minus kar ke (net)'),
                     value: Money.format(result.netMinor, currency),
                   ),
                   DetailRow(
@@ -892,23 +900,27 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
                     )
                   else if (result.eligible)
                     DetailRow(
-                      label: 'Zakat banti hai (2.5%)',
+                      label: tr('Zakat banti hai (2.5%)'),
                       value: Money.format(result.zakatMinor, currency),
                       emphasize: true,
                     )
                   else
                     Text(
-                      'Net maal nisab se kam hai — is hisaab par zakat nahi banti.',
+                      tr(
+                        'Net maal nisab se kam hai — is hisaab par zakat nahi banti.',
+                      ),
                       style: context.text.bodyMedium,
                     ),
                   const SizedBox(height: AppSpacing.sm),
                   Text(
-                    'Zakat tab farz hoti hai jab maal nisab par ya us se zyada '
-                    'aik mukammal chand saal (haul) rahe. Ghar, gaari aur zaati '
-                    'istemaal ki cheezein shamil nahi. Sona/chandi ke zevar par '
-                    'mazahib mein ikhtilaf hai (Hanafi mein zakat hai). Ye sirf '
-                    'calculator hai, fatwa nahi — tasdeeq ke liye kisi aalim se '
-                    'zaroor poochh lein.',
+                    tr(
+                          'Zakat tab farz hoti hai jab maal nisab par ya us se zyada ',
+                        ) +
+                        'aik mukammal chand saal (haul) rahe. Ghar, gaari aur zaati '
+                            'istemaal ki cheezein shamil nahi. Sona/chandi ke zevar par '
+                            'mazahib mein ikhtilaf hai (Hanafi mein zakat hai). Ye sirf '
+                            'calculator hai, fatwa nahi — tasdeeq ke liye kisi aalim se '
+                            'zaroor poochh lein.',
                     style: context.text.bodySmall,
                   ),
                   const SizedBox(height: AppSpacing.md),
@@ -938,12 +950,12 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
                             ),
                           );
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Zakat hisaab save kar liya ✅'),
+                        SnackBar(
+                          content: Text(tr('Zakat hisaab save kar liya ✅')),
                         ),
                       );
                     },
-                    child: const Text('Save calculation'),
+                    child: Text(tr('Save calculation')),
                   ),
                 ],
               ),

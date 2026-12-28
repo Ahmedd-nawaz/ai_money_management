@@ -1,4 +1,8 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'package:material_ui/material_ui.dart';
+
+import '../../app/strings.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
@@ -59,11 +63,11 @@ class _TransactionDetailScreenState
     );
     if (transaction == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Transaction')),
-        body: const EmptyState(
+        appBar: AppBar(title: Text(tr('Transaction'))),
+        body: EmptyState(
           icon: Icons.receipt_long_outlined,
-          title: 'Transaction not found',
-          message: 'It may have been deleted.',
+          title: tr('Transaction not found'),
+          message: tr('It may have been deleted.'),
         ),
       );
     }
@@ -80,17 +84,19 @@ class _TransactionDetailScreenState
     }
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Transaction'),
+        title: Text(tr('Transaction')),
         actions: [
           IconButton(
             icon: const Icon(Icons.delete_outline),
-            tooltip: 'Delete transaction',
+            tooltip: tr('Delete transaction'),
             onPressed: () async {
               final confirmed = await showConfirmDialog(
                 context,
-                title: 'Delete this transaction?',
+                title: tr('Delete this transaction?'),
                 message:
-                    'Balances and reports will be recalculated without it. '
+                    tr(
+                      'Balances and reports will be recalculated without it. ',
+                    ) +
                     'You can undo right after deleting.',
                 confirmLabel: 'Delete',
                 destructive: true,
@@ -102,7 +108,7 @@ class _TransactionDetailScreenState
               controller.deleteTransaction(deleted.id);
               showUndoSnackBar(
                 context,
-                message: 'Transaction deleted',
+                message: tr('Transaction deleted'),
                 onUndo: () => controller.addTransaction(deleted),
               );
               Navigator.of(context).pop();
@@ -151,8 +157,8 @@ class _TransactionDetailScreenState
                 children: [
                   TextFormField(
                     controller: _nameController,
-                    decoration: const InputDecoration(
-                      labelText: 'Name / merchant',
+                    decoration: InputDecoration(
+                      labelText: tr('Name / merchant'),
                     ),
                     validator: (value) =>
                         (value == null || value.trim().isEmpty)
@@ -166,7 +172,7 @@ class _TransactionDetailScreenState
                       decimal: true,
                     ),
                     decoration: InputDecoration(
-                      labelText: 'Amount',
+                      labelText: tr('Amount'),
                       prefixText: '$currency ',
                     ),
                     validator: (value) =>
@@ -179,10 +185,11 @@ class _TransactionDetailScreenState
                     initialValue: kCategories.contains(transaction.category)
                         ? transaction.category
                         : 'Other',
-                    decoration: const InputDecoration(
-                      labelText: 'Category',
-                      helperText:
-                          'Correcting the category updates budgets and reports',
+                    decoration: InputDecoration(
+                      labelText: tr('Category'),
+                      helperText: tr(
+                        'Correcting the category updates budgets and reports',
+                      ),
                     ),
                     items: kCategories
                         .map((c) => DropdownMenuItem(value: c, child: Text(c)))
@@ -202,22 +209,22 @@ class _TransactionDetailScreenState
                   // correct and editable.
                   SegmentedButton<TxType>(
                     segments: [
-                      const ButtonSegment(
+                      ButtonSegment(
                         value: TxType.expense,
-                        label: Text('Expense'),
+                        label: Text(tr('Expense')),
                       ),
-                      const ButtonSegment(
+                      ButtonSegment(
                         value: TxType.income,
-                        label: Text('Income'),
+                        label: Text(tr('Income')),
                       ),
                       if (transaction.type == TxType.transfer)
-                        const ButtonSegment(
+                        ButtonSegment(
                           value: TxType.transfer,
-                          label: Text('Transfer'),
+                          label: Text(tr('Transfer')),
                         ),
-                      const ButtonSegment(
+                      ButtonSegment(
                         value: TxType.refund,
-                        label: Text('Refund'),
+                        label: Text(tr('Refund')),
                       ),
                     ],
                     selected: {transaction.type},
@@ -232,9 +239,9 @@ class _TransactionDetailScreenState
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Pending'),
-                    subtitle: const Text(
-                      'Excluded from balances and reports until posted',
+                    title: Text(tr('Pending')),
+                    subtitle: Text(
+                      tr('Excluded from balances and reports until posted'),
                     ),
                     value: transaction.status == TxStatus.pending,
                     onChanged: (value) {
@@ -251,15 +258,15 @@ class _TransactionDetailScreenState
                   ),
                   TextFormField(
                     controller: _noteController,
-                    decoration: const InputDecoration(
-                      labelText: 'Note (optional)',
+                    decoration: InputDecoration(
+                      labelText: tr('Note (optional)'),
                     ),
                   ),
                   const SizedBox(height: AppSpacing.md),
                   TextFormField(
                     controller: _tagsController,
-                    decoration: const InputDecoration(
-                      labelText: 'Tags (optional, comma separated)',
+                    decoration: InputDecoration(
+                      labelText: tr('Tags (optional, comma separated)'),
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
@@ -283,11 +290,11 @@ class _TransactionDetailScreenState
                             ),
                           );
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Transaction saved')),
+                        SnackBar(content: Text(tr('Transaction saved'))),
                       );
                       Navigator.of(context).pop();
                     },
-                    child: const Text('Save changes'),
+                    child: Text(tr('Save changes')),
                   ),
                 ],
               ),

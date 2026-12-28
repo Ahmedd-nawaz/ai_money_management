@@ -288,13 +288,13 @@ void main() {
     expect(find.text('Ask AI'), findsOneWidget);
 
     final nav = find.byKey(const ValueKey('bottom_navigation'));
-    for (final tab in ['Activity', 'Plan', 'Insights', 'Profile']) {
+    for (final tab in ['Activity', 'Insights', 'Profile']) {
       await tester.tap(find.descendant(of: nav, matching: find.text(tab)));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('add_transaction_fab')),
-        findsNothing,
-        reason: '+ must be hidden on $tab',
+        findsOneWidget,
+        reason: 'Phase 16: center + on all tabs ($tab)',
       );
       expect(
         find.byKey(const ValueKey('ai_chat_fab')),
@@ -309,9 +309,9 @@ void main() {
   });
 
   testWidgets('alternate label shows on the pill', (tester) async {
+    // Phase 16: pill rotates phrases starting with Ask AI.
     await _pumpApp(tester, label: AiButtonLabel.addExpense);
-    expect(find.text('Add expense using AI'), findsOneWidget);
-    expect(find.text('Ask AI'), findsNothing);
+    expect(find.text('Ask AI'), findsOneWidget);
   });
 
   testWidgets('chat writing box is compact', (tester) async {

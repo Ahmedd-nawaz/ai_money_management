@@ -56,7 +56,7 @@ void main() {
   final now = DateTime(2026, 12, 27);
   AppData seed() => AppData(
     accounts: [Account(id: newId(), name: 'Cash', type: AccountType.cash)],
-    settings: const AppSettings(onboarded: true),
+    settings: const AppSettings(onboarded: true, language: 'roman'),
   );
 
   group('MacBook goal (Ahmed bug)', () {
@@ -353,7 +353,7 @@ void main() {
       expect(find.textContaining('MacBook goal bana diya'), findsWidgets);
       expect(find.textContaining('jama karne honge'), findsWidgets);
 
-      await tester.tap(find.text('Undo'));
+      await tester.tap(find.text('Wapas karein'));
       await tester.pumpAndSettle();
       expect(container.read(appDataProvider).goals, isEmpty);
     });
@@ -380,7 +380,7 @@ void main() {
       var budgets = container.read(appDataProvider).budgets;
       expect(budgets, hasLength(1));
       expect(budgets.single.amountMinor, 2500000);
-      await tester.tap(find.text('Undo').last);
+      await tester.tap(find.text('Wapas karein').last);
       await tester.pumpAndSettle();
       budgets = container.read(appDataProvider).budgets;
       expect(budgets, hasLength(1));

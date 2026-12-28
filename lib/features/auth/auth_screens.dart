@@ -1,4 +1,7 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'dart:async';
+
+import '../../app/strings.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,8 +45,8 @@ class WelcomeScreen extends ConsumerWidget {
               ),
               const SizedBox(height: AppSpacing.sm),
               Text(
-                'Understand where your money goes, plan bills and goals, '
-                'and ask questions answered from your own records.',
+                tr('Understand where your money goes, plan bills and goals, ') +
+                    'and ask questions answered from your own records.',
                 style: context.text.bodyMedium?.copyWith(
                   color: context.secondaryText,
                 ),
@@ -55,21 +58,21 @@ class WelcomeScreen extends ConsumerWidget {
                   ref.read(appDataProvider.notifier).completeOnboarding();
                   onContinueAsGuest();
                 },
-                child: const Text('Continue as guest'),
+                child: Text(tr('Continue as guest')),
               ),
               const SizedBox(height: AppSpacing.md),
               OutlinedButton(
                 onPressed: () => Navigator.of(
                   context,
                 ).push(MaterialPageRoute(builder: (_) => const LoginScreen())),
-                child: const Text('Log in'),
+                child: Text(tr('Log in')),
               ),
               const SizedBox(height: AppSpacing.sm),
               TextButton(
                 onPressed: () => Navigator.of(
                   context,
                 ).push(MaterialPageRoute(builder: (_) => const SignUpScreen())),
-                child: const Text('Create account'),
+                child: Text(tr('Create account')),
               ),
               const SizedBox(height: AppSpacing.md),
               Text(
@@ -105,13 +108,13 @@ Future<void> _handleAuthResult(BuildContext context, AuthResult result) async {
   } else if (result is AuthFailure) {
     await showNotConnectedDialog(
       context,
-      title: 'Something went wrong',
+      title: tr('Something went wrong'),
       message: result.message,
     );
   } else if (result is AuthInfo) {
     await showNotConnectedDialog(
       context,
-      title: 'Check your email',
+      title: tr('Check your email'),
       message: result.message,
     );
   } else if (result is AuthConfirmationPending) {
@@ -134,14 +137,14 @@ class _OrDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
       child: Row(
         children: [
           Expanded(child: Divider()),
           Padding(
             padding: EdgeInsets.symmetric(horizontal: AppSpacing.md),
-            child: Text('or'),
+            child: Text(tr('or')),
           ),
           Expanded(child: Divider()),
         ],
@@ -173,7 +176,7 @@ class _GoogleButton extends StatelessWidget {
           color: dark ? const Color(0xFF8E918F) : const Color(0xFF747775),
         ),
       ),
-      child: const Row(
+      child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -181,7 +184,7 @@ class _GoogleButton extends StatelessWidget {
           SizedBox(width: AppSpacing.md),
           Flexible(
             child: Text(
-              'Continue with Google',
+              tr('Continue with Google'),
               softWrap: false,
               overflow: TextOverflow.ellipsis,
             ),
@@ -290,17 +293,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Log in')),
+      appBar: AppBar(title: Text(tr('Log in'))),
       body: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
-            Text('Welcome back', style: context.text.headlineSmall),
+            Text(tr('Welcome back'), style: context.text.headlineSmall),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              'Log in with your email account. Guest mode also works '
-              'fully, with data kept on this device.',
+              tr('Log in with your email account. Guest mode also works ') +
+                  'fully, with data kept on this device.',
               style: context.text.bodySmall,
             ),
             const SizedBox(height: AppSpacing.xl),
@@ -308,13 +311,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               controller: _emailController,
               keyboardType: TextInputType.emailAddress,
               autofillHints: const [AutofillHints.email],
-              decoration: const InputDecoration(labelText: 'Email'),
+              decoration: InputDecoration(labelText: tr('Email')),
               validator: _validateEmail,
             ),
             const SizedBox(height: AppSpacing.md),
             PasswordField(
               controller: _passwordController,
-              labelText: 'Password',
+              labelText: tr('Password'),
               autofillHints: const [AutofillHints.password],
               textInputAction: TextInputAction.done,
               validator: (value) => (value == null || value.isEmpty)
@@ -329,7 +332,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     builder: (_) => const ForgotPasswordScreen(),
                   ),
                 ),
-                child: const Text('Forgot password?'),
+                child: Text(tr('Forgot password?')),
               ),
             ),
             FilledButton(
@@ -352,7 +355,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       height: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text('Log in'),
+                  : Text(tr('Log in')),
             ),
             const _OrDivider(),
             _GoogleButton(
@@ -363,7 +366,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               onPressed: () => Navigator.of(context).pushReplacement(
                 MaterialPageRoute(builder: (_) => const SignUpScreen()),
               ),
-              child: const Text('New here? Create account'),
+              child: Text(tr('New here? Create account')),
             ),
           ],
         ),
@@ -435,19 +438,19 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Create account')),
+      appBar: AppBar(title: Text(tr('Create account'))),
       body: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
-            Text('Create your account', style: context.text.headlineSmall),
+            Text(tr('Create your account'), style: context.text.headlineSmall),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              'Create an account with email and password. You must '
-              'be 18 or older. We will send a verification link '
-              'before your first sign-in. Guest mode remains fully '
-              'available.',
+              tr('Create an account with email and password. You must ') +
+                  'be 18 or older. We will send a verification link '
+                      'before your first sign-in. Guest mode remains fully '
+                      'available.',
               style: context.text.bodySmall,
             ),
             const SizedBox(height: AppSpacing.xl),
@@ -456,7 +459,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
               textCapitalization: TextCapitalization.words,
               autofillHints: const [AutofillHints.name],
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(labelText: 'Name'),
+              decoration: InputDecoration(labelText: tr('Name')),
               validator: validateDisplayName,
             ),
             const SizedBox(height: AppSpacing.md),
@@ -465,14 +468,14 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
               onTap: _pickDateOfBirth,
               controller: _dateOfBirthController,
               decoration: InputDecoration(
-                labelText: 'Date of birth',
-                hintText: 'Select date',
+                labelText: tr('Date of birth'),
+                hintText: tr('Select date'),
                 helperText:
-                    'Used only to confirm you are 18 or older. '
+                    tr('Used only to confirm you are 18 or older. ') +
                     'Never shown publicly.',
                 errorText: _dateOfBirthError,
                 suffixIcon: IconButton(
-                  tooltip: 'Select date of birth',
+                  tooltip: tr('Select date of birth'),
                   constraints: const BoxConstraints(
                     minWidth: 48,
                     minHeight: 48,
@@ -487,14 +490,14 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
               controller: _emailController,
               keyboardType: TextInputType.emailAddress,
               autofillHints: const [AutofillHints.email],
-              decoration: const InputDecoration(labelText: 'Email'),
+              decoration: InputDecoration(labelText: tr('Email')),
               validator: _validateEmail,
             ),
             const SizedBox(height: AppSpacing.md),
             PasswordField(
               controller: _passwordController,
-              labelText: 'Password',
-              helperText: 'At least 8 characters',
+              labelText: tr('Password'),
+              helperText: tr('At least 8 characters'),
               autofillHints: const [AutofillHints.newPassword],
               textInputAction: TextInputAction.done,
               validator: (value) => (value == null || value.length < 8)
@@ -525,7 +528,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                       height: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text('Create account'),
+                  : Text(tr('Create account')),
             ),
             const _OrDivider(),
             _GoogleButton(
@@ -536,7 +539,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
               onPressed: () => Navigator.of(context).pushReplacement(
                 MaterialPageRoute(builder: (_) => const LoginScreen()),
               ),
-              child: const Text('Already have an account? Log in'),
+              child: Text(tr('Already have an account? Log in')),
             ),
           ],
         ),
@@ -567,22 +570,22 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Reset password')),
+      appBar: AppBar(title: Text(tr('Reset password'))),
       body: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
             Text(
-              'Enter your account email and we will send a link to '
-              'set a new password.',
+              tr('Enter your account email and we will send a link to ') +
+                  'set a new password.',
               style: context.text.bodyMedium,
             ),
             const SizedBox(height: AppSpacing.lg),
             TextFormField(
               controller: _emailController,
               keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(labelText: 'Email'),
+              decoration: InputDecoration(labelText: tr('Email')),
               validator: _validateEmail,
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -595,7 +598,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                 if (!context.mounted) return;
                 await _handleAuthResult(context, result);
               },
-              child: const Text('Send reset link'),
+              child: Text(tr('Send reset link')),
             ),
           ],
         ),
@@ -654,7 +657,7 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
   Widget build(BuildContext context) {
     final user = ref.watch(authUserProvider).value;
     return Scaffold(
-      appBar: AppBar(title: const Text('Verify your email')),
+      appBar: AppBar(title: Text(tr('Verify your email'))),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.lg),
         children: [
@@ -675,15 +678,15 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            'No email yet? Check spam or promotions. Links expire, '
-            'so use the newest one.',
+            tr('No email yet? Check spam or promotions. Links expire, ') +
+                'so use the newest one.',
             style: context.text.bodySmall,
           ),
           const SizedBox(height: AppSpacing.xl),
           if (user != null && user.emailConfirmed)
             FilledButton(
               onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst),
-              child: const Text('Continue'),
+              child: Text(tr('Continue')),
             )
           else ...[
             FilledButton(
@@ -699,7 +702,7 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
               onPressed: () => Navigator.of(context).pushReplacement(
                 MaterialPageRoute(builder: (_) => const LoginScreen()),
               ),
-              child: const Text('Back to log in'),
+              child: Text(tr('Back to log in')),
             ),
           ],
         ],
@@ -751,23 +754,23 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Set new password')),
+      appBar: AppBar(title: Text(tr('Set new password'))),
       body: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
             Text(
-              'Choose a new password for your account. If this link '
-              'has expired, request a fresh reset email and use the '
-              'newest link.',
+              tr('Choose a new password for your account. If this link ') +
+                  'has expired, request a fresh reset email and use the '
+                      'newest link.',
               style: context.text.bodyMedium,
             ),
             const SizedBox(height: AppSpacing.lg),
             PasswordField(
               controller: _passwordController,
-              labelText: 'New password',
-              helperText: 'At least 8 characters',
+              labelText: tr('New password'),
+              helperText: tr('At least 8 characters'),
               autofillHints: const [AutofillHints.newPassword],
               textInputAction: TextInputAction.next,
               validator: (value) => (value == null || value.length < 8)
@@ -777,7 +780,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
             const SizedBox(height: AppSpacing.md),
             PasswordField(
               controller: _confirmController,
-              labelText: 'Confirm new password',
+              labelText: tr('Confirm new password'),
               autofillHints: const [AutofillHints.newPassword],
               textInputAction: TextInputAction.done,
               validator: (value) => value != _passwordController.text
@@ -793,7 +796,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                       height: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text('Update password'),
+                  : Text(tr('Update password')),
             ),
           ],
         ),
@@ -874,14 +877,14 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Change password')),
+      appBar: AppBar(title: Text(tr('Change password'))),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.lg),
         children: [
           if (!_verified) ...[
             Text(
-              'First enter your current password. The new password '
-              'fields appear only after it matches.',
+              tr('First enter your current password. The new password ') +
+                  'fields appear only after it matches.',
               style: context.text.bodyMedium,
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -889,7 +892,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
               key: _oldFormKey,
               child: PasswordField(
                 controller: _oldController,
-                labelText: 'Current password',
+                labelText: tr('Current password'),
                 autofillHints: const [AutofillHints.password],
                 textInputAction: TextInputAction.done,
                 validator: (value) => (value == null || value.isEmpty)
@@ -904,7 +907,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
             ),
           ] else ...[
             Text(
-              'Current password verified. Choose a new password.',
+              tr('Current password verified. Choose a new password.'),
               style: context.text.bodyMedium,
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -915,8 +918,8 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                 children: [
                   PasswordField(
                     controller: _passwordController,
-                    labelText: 'New password',
-                    helperText: 'At least 8 characters',
+                    labelText: tr('New password'),
+                    helperText: tr('At least 8 characters'),
                     autofillHints: const [AutofillHints.newPassword],
                     textInputAction: TextInputAction.next,
                     validator: (value) => (value == null || value.length < 8)
@@ -928,7 +931,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                   const SizedBox(height: AppSpacing.md),
                   PasswordField(
                     controller: _confirmController,
-                    labelText: 'Confirm new password',
+                    labelText: tr('Confirm new password'),
                     autofillHints: const [AutofillHints.newPassword],
                     textInputAction: TextInputAction.done,
                     validator: (value) => value != _passwordController.text
@@ -981,7 +984,7 @@ class _ChangeEmailScreenState extends ConsumerState<ChangeEmailScreen> {
     if (result is AuthInfo) {
       await showNotConnectedDialog(
         context,
-        title: 'Confirm your new email',
+        title: tr('Confirm your new email'),
         message: result.message,
       );
       if (mounted) Navigator.of(context).pop();
@@ -994,7 +997,7 @@ class _ChangeEmailScreenState extends ConsumerState<ChangeEmailScreen> {
   Widget build(BuildContext context) {
     final current = ref.watch(authUserProvider).value?.email;
     return Scaffold(
-      appBar: AppBar(title: const Text('Change email')),
+      appBar: AppBar(title: Text(tr('Change email'))),
       body: Form(
         key: _formKey,
         child: ListView(
@@ -1013,7 +1016,7 @@ class _ChangeEmailScreenState extends ConsumerState<ChangeEmailScreen> {
               controller: _emailController,
               keyboardType: TextInputType.emailAddress,
               autofillHints: const [AutofillHints.email],
-              decoration: const InputDecoration(labelText: 'New email'),
+              decoration: InputDecoration(labelText: tr('New email')),
               validator: _validateEmail,
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -1025,7 +1028,7 @@ class _ChangeEmailScreenState extends ConsumerState<ChangeEmailScreen> {
                       height: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text('Send confirmation link'),
+                  : Text(tr('Send confirmation link')),
             ),
           ],
         ),
@@ -1092,11 +1095,11 @@ class _DateOfBirthCompletionScreenState
         // and explain plainly.
         await showNotConnectedDialog(
           context,
-          title: 'You must be 18 or older',
+          title: tr('You must be 18 or older'),
           message:
-              'This app is for adults aged 18 or older, so we have '
+              tr('This app is for adults aged 18 or older, so we have ') +
               'signed you out. Your account has not been deleted; '
-              'contact support if you believe this is a mistake.',
+                  'contact support if you believe this is a mistake.',
         );
         await ref.read(authServiceProvider).signOut();
       }
@@ -1121,17 +1124,17 @@ class _DateOfBirthCompletionScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('One last step')),
+      appBar: AppBar(title: Text(tr('One last step'))),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.lg),
         children: [
-          Text('Confirm your age', style: context.text.headlineSmall),
+          Text(tr('Confirm your age'), style: context.text.headlineSmall),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            'Google does not share your date of birth with us. '
-            'This app is for adults, so please confirm you are '
-            '18 or older. This is asked once and never shown '
-            'publicly.',
+            tr('Google does not share your date of birth with us. ') +
+                'This app is for adults, so please confirm you are '
+                    '18 or older. This is asked once and never shown '
+                    'publicly.',
             style: context.text.bodySmall,
           ),
           const SizedBox(height: AppSpacing.xl),
@@ -1140,14 +1143,14 @@ class _DateOfBirthCompletionScreenState
             onTap: _pick,
             controller: _controller,
             decoration: InputDecoration(
-              labelText: 'Date of birth',
-              hintText: 'Select date',
+              labelText: tr('Date of birth'),
+              hintText: tr('Select date'),
               helperText:
-                  'Used only to confirm you are 18 or older. '
+                  tr('Used only to confirm you are 18 or older. ') +
                   'Never shown publicly.',
               errorText: _error,
               suffixIcon: IconButton(
-                tooltip: 'Select date of birth',
+                tooltip: tr('Select date of birth'),
                 constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 icon: const Icon(Icons.calendar_today_outlined),
                 onPressed: _pick,
@@ -1163,14 +1166,14 @@ class _DateOfBirthCompletionScreenState
                     height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Text('Continue'),
+                : Text(tr('Continue')),
           ),
           const SizedBox(height: AppSpacing.md),
           TextButton(
             onPressed: _loading
                 ? null
                 : () => ref.read(authServiceProvider).signOut(),
-            child: const Text('Sign out instead'),
+            child: Text(tr('Sign out instead')),
           ),
         ],
       ),

@@ -413,9 +413,9 @@ void main() {
       tester,
     ) async {
       final container = await pumpApp(tester, seedDue());
-      expect(find.textContaining('Asim ko'), findsWidgets);
-      expect(find.text('Haan, de diye'), findsOneWidget);
-      await tester.tap(find.text('Abhi nahi'));
+      expect(find.textContaining('Asim'), findsWidgets);
+      expect(find.text('Yes, paid'), findsOneWidget);
+      await tester.tap(find.text('Not now'));
       await tester.pumpAndSettle();
       final data = container.read(appDataProvider);
       expect(data.khataCommitments.single.isPending, isTrue);
@@ -431,7 +431,7 @@ void main() {
       tester,
     ) async {
       final container = await pumpApp(tester, seedDue());
-      await tester.tap(find.text('Haan, de diye'));
+      await tester.tap(find.text('Yes, paid'));
       await tester.pumpAndSettle();
       final data = container.read(appDataProvider);
       expect(data.khataCommitments.single.status, CommitmentStatus.paid);
@@ -463,10 +463,10 @@ void main() {
         tester,
         seedDue(due: DateTime.now().add(const Duration(days: 3))),
       );
-      // Go to Plan, system back -> Home (app does not close).
-      await tester.tap(find.text('Plan').last);
+      // Go to Activity, system back -> Home (app does not close).
+      await tester.tap(find.text('Activity').last);
       await tester.pumpAndSettle();
-      expect(find.text('Budgets'), findsWidgets);
+      expect(find.text('Search transactions'), findsWidgets);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.text('Total balance'), findsOneWidget);
@@ -482,7 +482,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Udhar Khata').first);
       await tester.pumpAndSettle();
-      expect(find.text('Total dene hain'), findsOneWidget);
+      expect(find.text('Total to pay'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.text('Total balance'), findsOneWidget);
@@ -497,7 +497,9 @@ void main() {
           settings: const AppSettings(onboarded: true),
         ),
       );
-      await tester.tap(find.text('Plan').last);
+      await tester.tap(find.byKey(const ValueKey('app_menu_button')).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Plan'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add').first);
       await tester.pumpAndSettle();
@@ -507,7 +509,7 @@ void main() {
       );
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text('Entry save karein?'), findsOneWidget);
+      expect(find.text('Save this entry?'), findsOneWidget);
       await tester.tap(find.text('Save entry'));
       await tester.pumpAndSettle();
       expect(find.text('Add budget'), findsNothing);
@@ -529,7 +531,9 @@ void main() {
           settings: const AppSettings(onboarded: true),
         ),
       );
-      await tester.tap(find.text('Plan').last);
+      await tester.tap(find.byKey(const ValueKey('app_menu_button')).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Plan'));
       await tester.pumpAndSettle();
       expect(find.text('Budgets'), findsWidgets);
       await tester.scrollUntilVisible(find.text('Savings goals'), 200);
@@ -538,6 +542,8 @@ void main() {
       expect(find.text('Udhar Khata'), findsNothing);
       expect(find.text('Committee / BC'), findsNothing);
       expect(find.text('Zakat calculator'), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('app_menu_button')).first);
       await tester.pumpAndSettle();
       expect(find.text('Udhar Khata'), findsWidgets);
@@ -568,7 +574,7 @@ void main() {
         ),
       );
       expect(find.text('ہوم'), findsWidgets);
-      expect(find.text('منصوبہ'), findsWidgets);
+      expect(find.text('منصوبہ'), findsNothing); // Plan in menu now
       final context = tester.element(find.text('ہوم').first);
       expect(Directionality.of(context), TextDirection.rtl);
       expect(

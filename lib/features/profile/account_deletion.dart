@@ -1,3 +1,4 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 /// Account deletion (Phase 10).
 ///
 /// Deleting a Supabase auth user needs the service-role key, which
@@ -13,6 +14,9 @@
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../app/strings.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -206,8 +210,8 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
         if (!mounted) return;
         Navigator.of(context).popUntil((route) => route.isFirst);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Account deleted. You are in guest mode.'),
+          SnackBar(
+            content: Text(tr('Account deleted. You are in guest mode.')),
           ),
         );
     }
@@ -217,9 +221,14 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
   Widget build(BuildContext context) {
     final user = ref.watch(authUserProvider).value;
     return Scaffold(
-      appBar: AppBar(title: const Text('Delete account')),
+      appBar: AppBar(title: Text(tr('Delete account'))),
       body: ListView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.lg + MediaQuery.viewPaddingOf(context).bottom,
+        ),
         children: [
           SectionCard(
             child: Column(
@@ -232,7 +241,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
                 ),
                 const SizedBox(height: AppSpacing.md),
                 Text(
-                  'Delete your account permanently?',
+                  tr('Delete your account permanently?'),
                   style: context.text.titleMedium,
                 ),
                 const SizedBox(height: AppSpacing.sm),
@@ -254,8 +263,8 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
                   autocorrect: false,
                   enableSuggestions: false,
                   onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    labelText: 'Type DELETE to confirm',
+                  decoration: InputDecoration(
+                    labelText: tr('Type DELETE to confirm'),
                   ),
                 ),
                 if (_error != null) ...[
@@ -284,14 +293,14 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
                             color: Colors.white,
                           ),
                         )
-                      : const Text('Delete my account'),
+                      : Text(tr('Delete my account')),
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 OutlinedButton(
                   onPressed: _deleting
                       ? null
                       : () => Navigator.of(context).pop(),
-                  child: const Text('Cancel'),
+                  child: Text(tr('Cancel')),
                 ),
               ],
             ),

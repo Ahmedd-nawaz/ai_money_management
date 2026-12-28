@@ -16,6 +16,8 @@
 /// and is in scope for account export/deletion (Phase 8).
 library;
 
+import '../../app/strings.dart';
+
 /// Minimum age to create an account.
 const int minimumAccountAge = 18;
 
@@ -37,15 +39,15 @@ int ageOn(DateTime dateOfBirth, DateTime onDate) {
 /// Error message for [dateOfBirth], or null when it passes the gate.
 /// [today] is injectable for tests; defaults to the current date.
 String? validateDateOfBirth(DateTime? dateOfBirth, {DateTime? today}) {
-  if (dateOfBirth == null) return 'Enter your date of birth';
+  if (dateOfBirth == null) return tr('Enter your date of birth');
   final now = today ?? DateTime.now();
   final dob = DateTime(dateOfBirth.year, dateOfBirth.month, dateOfBirth.day);
   final todayDate = DateTime(now.year, now.month, now.day);
-  if (dob.isAfter(todayDate)) return 'Enter a valid date of birth';
+  if (dob.isAfter(todayDate)) return tr('Enter a valid date of birth');
   final age = ageOn(dob, todayDate);
-  if (age > maximumPlausibleAge) return 'Enter a valid date of birth';
+  if (age > maximumPlausibleAge) return tr('Enter a valid date of birth');
   if (age < minimumAccountAge) {
-    return 'You must be 18 or older to create an account.';
+    return tr('You must be 18 or older to create an account.');
   }
   return null;
 }
@@ -55,8 +57,8 @@ String? validateDateOfBirth(DateTime? dateOfBirth, {DateTime? today}) {
 /// display name.
 String? validateDisplayName(String? value) {
   final name = value?.trim() ?? '';
-  if (name.isEmpty) return 'Enter your name';
-  if (name.length < 2) return 'Enter your full name';
+  if (name.isEmpty) return tr('Enter your name');
+  if (name.length < 2) return tr('Enter your full name');
   return null;
 }
 

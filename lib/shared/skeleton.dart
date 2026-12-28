@@ -1,4 +1,8 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../app/strings.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../app/theme.dart';
@@ -56,7 +60,7 @@ class _SkeletonBlockState extends State<SkeletonBlock>
   Widget build(BuildContext context) {
     final base = context.scheme.surfaceContainerHighest;
     return Semantics(
-      label: 'Loading',
+      label: tr('Loading'),
       child: AnimatedBuilder(
         animation: _controller,
         builder: (context, _) {

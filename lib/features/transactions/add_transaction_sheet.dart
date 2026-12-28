@@ -1,4 +1,8 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'package:material_ui/material_ui.dart';
+
+import '../../app/strings.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
@@ -146,16 +150,22 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SheetHeader(title: 'Add transaction'),
+                SheetHeader(title: tr('Add transaction')),
                 const SizedBox(height: AppSpacing.lg),
                 SegmentedButton<TxType>(
-                  segments: const [
+                  segments: [
                     ButtonSegment(
                       value: TxType.expense,
-                      label: Text('Expense'),
+                      label: Text(tr('Expense')),
                     ),
-                    ButtonSegment(value: TxType.income, label: Text('Income')),
-                    ButtonSegment(value: TxType.refund, label: Text('Refund')),
+                    ButtonSegment(
+                      value: TxType.income,
+                      label: Text(tr('Income')),
+                    ),
+                    ButtonSegment(
+                      value: TxType.refund,
+                      label: Text(tr('Refund')),
+                    ),
                   ],
                   selected: {_type},
                   onSelectionChanged: (selection) =>
@@ -171,7 +181,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                   autofocus: true,
                   style: context.text.headlineSmall,
                   decoration: InputDecoration(
-                    labelText: 'Amount',
+                    labelText: tr('Amount'),
                     prefixText: '$currency ',
                   ),
                   validator: (value) => Money.parseToMinor(value ?? '') == null
@@ -195,7 +205,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                 if (_type != TxType.transfer)
                   DropdownButtonFormField<String>(
                     initialValue: _category,
-                    decoration: const InputDecoration(labelText: 'Category'),
+                    decoration: InputDecoration(labelText: tr('Category')),
                     items: kCategories
                         .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                         .toList(),
@@ -208,7 +218,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.calendar_today_outlined),
-                  title: const Text('Date'),
+                  title: Text(tr('Date')),
                   trailing: Text(formatDate(_date)),
                   onTap: () async {
                     final picked = await showDatePicker(
@@ -222,9 +232,9 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Pending'),
-                  subtitle: const Text(
-                    'Excluded from balances and reports until posted',
+                  title: Text(tr('Pending')),
+                  subtitle: Text(
+                    tr('Excluded from balances and reports until posted'),
                   ),
                   value: _pending,
                   onChanged: (value) => setState(() => _pending = value),
@@ -232,15 +242,13 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                 const SizedBox(height: AppSpacing.sm),
                 TextFormField(
                   controller: _noteController,
-                  decoration: const InputDecoration(
-                    labelText: 'Note (optional)',
-                  ),
+                  decoration: InputDecoration(labelText: tr('Note (optional)')),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 TextFormField(
                   controller: _tagsController,
-                  decoration: const InputDecoration(
-                    labelText: 'Tags (optional, comma separated)',
+                  decoration: InputDecoration(
+                    labelText: tr('Tags (optional, comma separated)'),
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xl),

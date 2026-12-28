@@ -1,3 +1,4 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -18,12 +19,16 @@ import '../notifications/reminder_plan.dart';
 
 String khataBalanceLabel(int balanceMinor, String currency) {
   if (balanceMinor > 0) {
-    return '${Money.format(balanceMinor, currency)} dene hain';
+    return trTemplate('{amount} to pay', {
+      'amount': Money.format(balanceMinor, currency),
+    });
   }
   if (balanceMinor < 0) {
-    return '${Money.format(-balanceMinor, currency)} lene hain';
+    return trTemplate('{amount} to receive', {
+      'amount': Money.format(-balanceMinor, currency),
+    });
   }
-  return 'Hisaab barabar';
+  return tr('Settled');
 }
 
 Color khataBalanceColor(BuildContext context, int balanceMinor) {
@@ -96,19 +101,19 @@ class KhataSection extends ConsumerWidget {
         SectionHeader(
           title: context.strings.udharKhata,
           actionLabel: context.strings.add,
-          actionSemanticLabel: 'Add udhar entry',
+          actionSemanticLabel: tr('Add udhar entry'),
           onAction: () => showKhataEntrySheet(context, ref),
         ),
         if (people.isEmpty)
-          const SectionCard(
+          SectionCard(
             child: EmptyState(
               compact: true,
               icon: Icons.menu_book_outlined,
-              title: 'No udhar yet',
+              title: tr('No udhar yet'),
               message:
-                  'Kisi se paise liye ya kisi ko diye — yahan hisaab '
+                  tr('Kisi se paise liye ya kisi ko diye — yahan hisaab ') +
                   'rakhein. AI chat mein "Ahmed se 5000 udhar liye" '
-                  'likhne se bhi entry ban jati hai.',
+                      'likhne se bhi entry ban jati hai.',
             ),
           )
         else
@@ -127,7 +132,7 @@ class KhataSection extends ConsumerWidget {
                     children: [
                       Expanded(
                         child: _KhataTotal(
-                          label: 'Total dene hain',
+                          label: tr('Total dene hain'),
                           amountMinor: dene,
                           currency: currency,
                           color: context.negativeColor,
@@ -135,7 +140,7 @@ class KhataSection extends ConsumerWidget {
                       ),
                       Expanded(
                         child: _KhataTotal(
-                          label: 'Total lene hain',
+                          label: tr('Total lene hain'),
                           amountMinor: lene,
                           currency: currency,
                           color: context.positiveColor,
@@ -298,7 +303,7 @@ class KhataPersonScreen extends ConsumerWidget {
     if (person == null) {
       return Scaffold(
         appBar: AppBar(title: Text(context.strings.udharKhata)),
-        body: const Center(child: Text('This person was removed.')),
+        body: Center(child: Text(tr('This person was removed.'))),
       );
     }
     final currency = data.settings.currencyCode;
@@ -328,7 +333,7 @@ class KhataPersonScreen extends ConsumerWidget {
                 context,
                 title: 'Delete ${person.name}?',
                 message:
-                    'Saari khata entries aur unki linked transactions '
+                    tr('Saari khata entries aur unki linked transactions ') +
                     'delete ho jayengi. Undo se wapas aa sakti hain.',
                 confirmLabel: 'Delete',
                 destructive: true,
@@ -357,8 +362,8 @@ class KhataPersonScreen extends ConsumerWidget {
               );
               Navigator.of(context).pop();
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'delete', child: Text('Delete person')),
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'delete', child: Text(tr('Delete person'))),
             ],
           ),
         ],
@@ -464,9 +469,11 @@ class KhataPersonScreen extends ConsumerWidget {
                           if (value == 'paid') {
                             controller.markCommitmentPaid(c.id);
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
+                              SnackBar(
                                 content: Text(
-                                  'Ho gaya — khata entry ban gayi, balance update ho gaya ✅',
+                                  tr(
+                                    'Ho gaya — khata entry ban gayi, balance update ho gaya ✅',
+                                  ),
                                 ),
                               ),
                             );
@@ -476,7 +483,7 @@ class KhataPersonScreen extends ConsumerWidget {
                             );
                             showUndoSnackBar(
                               context,
-                              message: 'Upcoming entry cancel kar di',
+                              message: tr('Upcoming entry cancel kar di'),
                               onUndo: () {
                                 controller.upsertKhataCommitment(
                                   c.copyWith(status: CommitmentStatus.pending),
@@ -487,7 +494,7 @@ class KhataPersonScreen extends ConsumerWidget {
                             controller.deleteKhataCommitment(c.id);
                             showUndoSnackBar(
                               context,
-                              message: 'Upcoming entry delete kar di',
+                              message: tr('Upcoming entry delete kar di'),
                               onUndo: () {
                                 controller.upsertKhataCommitment(c);
                               },
@@ -503,13 +510,13 @@ class KhataPersonScreen extends ConsumerWidget {
                                   : 'Mark received (mil gaye)',
                             ),
                           ),
-                          const PopupMenuItem(
+                          PopupMenuItem(
                             value: 'cancel',
-                            child: Text('Cancel commitment'),
+                            child: Text(tr('Cancel commitment')),
                           ),
-                          const PopupMenuItem(
+                          PopupMenuItem(
                             value: 'delete',
-                            child: Text('Delete'),
+                            child: Text(tr('Delete')),
                           ),
                         ],
                       ),
@@ -521,12 +528,12 @@ class KhataPersonScreen extends ConsumerWidget {
           const SizedBox(height: AppSpacing.xl),
           SectionHeader(title: context.strings.hisaabHistory),
           if (entries.isEmpty)
-            const SectionCard(
+            SectionCard(
               child: EmptyState(
                 compact: true,
                 icon: Icons.receipt_long_outlined,
-                title: 'No entries yet',
-                message: 'Add the first borrow, lend or repayment above.',
+                title: tr('No entries yet'),
+                message: tr('Add the first borrow, lend or repayment above.'),
               ),
             )
           else
@@ -662,10 +669,9 @@ void showKhataEntrySheet(
     final amount = Money.parseToMinor(amountController.text);
     if (name.isEmpty || amount == null) {
       ScaffoldMessenger.of(sheetContext).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Person name and an amount greater than '
-            'zero are needed.',
+            tr('Person name and an amount greater than ') + 'zero are needed.',
           ),
         ),
       );
@@ -729,15 +735,15 @@ void showKhataEntrySheet(
                   controller: nameController,
                   enabled: person == null && existing == null,
                   textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    labelText: 'Person name',
-                    hintText: 'e.g. Ahmed',
+                  decoration: InputDecoration(
+                    labelText: tr('Person name'),
+                    hintText: tr('e.g. Ahmed'),
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 DropdownButtonFormField<KhataKind>(
                   initialValue: kind,
-                  decoration: const InputDecoration(labelText: 'Type'),
+                  decoration: InputDecoration(labelText: tr('Type')),
                   items: KhataKind.values
                       .map(
                         (k) => DropdownMenuItem(value: k, child: Text(k.label)),
@@ -753,7 +759,7 @@ void showKhataEntrySheet(
                     decimal: true,
                   ),
                   decoration: InputDecoration(
-                    labelText: 'Amount',
+                    labelText: tr('Amount'),
                     prefixText: '$currency ',
                   ),
                 ),
@@ -761,7 +767,7 @@ void showKhataEntrySheet(
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.calendar_today_outlined),
-                  title: const Text('Date and time'),
+                  title: Text(tr('Date and time')),
                   trailing: Text(
                     '${formatDate(dateTime)} · ${_timeLabel(dateTime)}',
                   ),
@@ -791,7 +797,7 @@ void showKhataEntrySheet(
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.event_outlined),
-                  title: const Text('Wapsi ki date (due date, optional)'),
+                  title: Text(tr('Wapsi ki date (due date, optional)')),
                   subtitle: Text(
                     dueAt == null
                         ? 'Reminder k liye date set karein'
@@ -801,7 +807,7 @@ void showKhataEntrySheet(
                       ? const ForwardChevron()
                       : IconButton(
                           icon: const Icon(Icons.close),
-                          tooltip: 'Due date hatayein',
+                          tooltip: tr('Due date hatayein'),
                           onPressed: () => setSheetState(() => dueAt = null),
                         ),
                   onTap: () async {
@@ -826,9 +832,7 @@ void showKhataEntrySheet(
                 ),
                 TextField(
                   controller: noteController,
-                  decoration: const InputDecoration(
-                    labelText: 'Note (optional)',
-                  ),
+                  decoration: InputDecoration(labelText: tr('Note (optional)')),
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 FilledButton(
@@ -848,12 +852,12 @@ void showKhataEntrySheet(
                       Navigator.of(sheetContext).pop();
                       showUndoSnackBar(
                         context,
-                        message: 'Khata entry deleted',
+                        message: tr('Khata entry deleted'),
                         onUndo: () =>
                             controller.restoreKhataEntry(existing, linkedTx),
                       );
                     },
-                    child: const Text('Delete entry'),
+                    child: Text(tr('Delete entry')),
                   ),
                 ],
               ],

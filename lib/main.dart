@@ -1,4 +1,8 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'package:material_ui/material_ui.dart';
+
+import 'app/strings.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -134,7 +138,7 @@ class AppLoadingScreen extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              'Khata · Committee · Zakat',
+              tr('Khata · Committee · Zakat'),
               style: context.text.bodySmall,
               textAlign: TextAlign.center,
             ),

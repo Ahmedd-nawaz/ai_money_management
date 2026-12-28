@@ -1,4 +1,8 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../app/strings.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
@@ -36,35 +40,41 @@ Future<CommitmentDueAction> showCommitmentDueDialog(
       icon: const Icon(Icons.event_available_outlined),
       title: Text(
         pay
-            ? '${person.name} ko $amount de diye?'
-            : '${person.name} se $amount mil gaye?',
+            ? trTemplate('Did you pay {name} {amount}?', {
+                'name': person.name,
+                'amount': amount,
+              })
+            : trTemplate('Did you receive {amount} from {name}?', {
+                'name': person.name,
+                'amount': amount,
+              }),
       ),
       content: Text(
         pay
-            ? 'Ye ${formatDate(commitment.dueAt)} ko dene thay. '
-                  'Haan kahein to khata entry ban jayegi aur balance '
-                  'update ho jayega. Abhi nahi diye to kal phir '
-                  'yaad dila dunga.'
-            : 'Ye ${formatDate(commitment.dueAt)} ko lene thay. '
-                  'Haan kahein to khata entry ban jayegi aur balance '
-                  'update ho jayega. Abhi nahi mile to kal phir '
-                  'yaad dila dunga.',
+            ? trTemplate(
+                'This was due to pay on {date}. Say yes and the khata entry is made and balance updates. If not yet, I will remind tomorrow.',
+                {'date': formatDate(commitment.dueAt)},
+              )
+            : trTemplate(
+                'This was due to receive on {date}. Say yes and the khata entry is made and balance updates. If not yet, I will remind tomorrow.',
+                {'date': formatDate(commitment.dueAt)},
+              ),
       ),
       actions: [
         TextButton(
           onPressed: () =>
               Navigator.of(dialogContext).pop(CommitmentDueAction.cancelled),
-          child: const Text('Cancel commitment'),
+          child: Text(tr('Cancel commitment')),
         ),
         TextButton(
           onPressed: () =>
               Navigator.of(dialogContext).pop(CommitmentDueAction.snoozed),
-          child: const Text('Abhi nahi'),
+          child: Text(tr('Abhi nahi')),
         ),
         FilledButton(
           onPressed: () =>
               Navigator.of(dialogContext).pop(CommitmentDueAction.paid),
-          child: Text(pay ? 'Haan, de diye' : 'Haan, mil gaye'),
+          child: Text(tr(pay ? 'Yes, paid' : 'Yes, received')),
         ),
       ],
     ),
@@ -74,9 +84,9 @@ Future<CommitmentDueAction> showCommitmentDueDialog(
       controller.markCommitmentPaid(commitment.id);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'Ho gaya — khata entry ban gayi, balance update ho gaya ✅',
+              tr('Ho gaya — khata entry ban gayi, balance update ho gaya ✅'),
             ),
           ),
         );
@@ -95,7 +105,7 @@ Future<CommitmentDueAction> showCommitmentDueDialog(
       if (context.mounted) {
         showUndoSnackBar(
           context,
-          message: 'Upcoming entry cancel kar di',
+          message: tr('Upcoming entry cancel kar di'),
           onUndo: () => controller.upsertKhataCommitment(
             commitment.copyWith(status: CommitmentStatus.pending),
           ),
@@ -139,7 +149,7 @@ class DueCommitmentsBanner extends ConsumerWidget {
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
-                    'Confirm karein — waqt aa gaya hai',
+                    tr('Confirm karein — waqt aa gaya hai'),
                     style: context.text.titleSmall,
                   ),
                 ),
@@ -158,10 +168,18 @@ class DueCommitmentsBanner extends ConsumerWidget {
                       '';
                   final amount = Money.format(c.amountMinor, currency);
                   return c.direction == CommitmentDirection.pay
-                      ? '$name ko $amount de diye?'
-                      : '$name se $amount mil gaye?';
+                      ? trTemplate('Did you pay {name} {amount}?', {
+                          'name': name,
+                          'amount': amount,
+                        })
+                      : trTemplate('Did you receive {amount} from {name}?', {
+                          'name': name,
+                          'amount': amount,
+                        });
                 }()),
-                subtitle: Text('Due ${formatDate(c.dueAt)}'),
+                subtitle: Text(
+                  trTemplate('Due {date}', {'date': formatDate(c.dueAt)}),
+                ),
                 trailing: const ForwardChevron(),
                 onTap: () => showCommitmentDueDialog(context, ref, c),
               ),

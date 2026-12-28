@@ -1,4 +1,7 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'dart:math' as math;
+
+import '../../app/strings.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -28,7 +31,7 @@ void showUndoSnackBar(
       content: Text(message),
       // Long enough to read and reach, short of lingering.
       duration: const Duration(seconds: 6),
-      action: SnackBarAction(label: 'Undo', onPressed: onUndo),
+      action: SnackBarAction(label: tr('Undo'), onPressed: onUndo),
     ),
   );
 }
@@ -87,27 +90,27 @@ class FormSheetGuard extends StatelessWidget {
         final choice = await showDialog<String>(
           context: context,
           builder: (dialogContext) => AlertDialog(
-            title: const Text('Entry save karein?'),
-            content: const Text(
-              'Aap ne kuch likha hai jo abhi save nahi hua. '
-              'Entry save kar dun, ya delete kar dun?',
+            title: Text(tr('Entry save karein?')),
+            content: Text(
+              tr('Aap ne kuch likha hai jo abhi save nahi hua. ') +
+                  'Entry save kar dun, ya delete kar dun?',
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(dialogContext).pop('keep'),
-                child: const Text('Keep editing'),
+                child: Text(tr('Keep editing')),
               ),
               TextButton(
                 style: TextButton.styleFrom(
                   foregroundColor: AppColors.negative,
                 ),
                 onPressed: () => Navigator.of(dialogContext).pop('discard'),
-                child: const Text('Delete kar dein'),
+                child: Text(tr('Delete kar dein')),
               ),
               if (onSave != null)
                 FilledButton(
                   onPressed: () => Navigator.of(dialogContext).pop('save'),
-                  child: const Text('Save entry'),
+                  child: Text(tr('Save entry')),
                 ),
             ],
           ),
@@ -138,7 +141,7 @@ class SheetHeader extends StatelessWidget {
         Expanded(child: Text(title, style: context.text.titleLarge)),
         IconButton(
           icon: const Icon(Icons.close),
-          tooltip: 'Close',
+          tooltip: tr('Close'),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
       ],
@@ -472,7 +475,7 @@ Future<void> showNotConnectedDialog(
       actions: [
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Got it'),
+          child: Text(tr('Got it')),
         ),
       ],
     ),
@@ -494,7 +497,7 @@ Future<bool> showConfirmDialog(
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
+          child: Text(tr('Cancel')),
         ),
         FilledButton(
           style: destructive

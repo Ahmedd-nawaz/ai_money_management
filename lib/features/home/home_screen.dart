@@ -1,3 +1,4 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +9,7 @@ import '../auth/auth_providers.dart';
 import '../khata/commitment_due.dart';
 import 'alive.dart';
 import '../menu/app_menu.dart';
+import '../plan/plan_screen.dart';
 import '../sync/sync_coordinator.dart';
 import '../../core/app_state.dart';
 import '../../core/calculations.dart';
@@ -27,7 +29,7 @@ class HomeScreen extends ConsumerWidget {
     this.onOpenMenu = _noopMenu,
   });
 
-  /// Switches the shell tab (1 = Activity, 2 = Plan, 3 = Insights).
+  /// Switches the shell tab (1 = Activity, 2 = Insights, 3 = Profile). Plan is in the menu (Phase 16).
   final ValueChanged<int> onOpenTab;
 
   /// Opens the hamburger menu (khata / committee / zakat).
@@ -73,6 +75,7 @@ class HomeScreen extends ConsumerWidget {
       appBar: AppHeaderBar(
         onOpenMenu: onOpenMenu,
         tabLabel: context.strings.home,
+        showAppName: true,
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
@@ -164,13 +167,6 @@ class HomeScreen extends ConsumerWidget {
                   style: context.text.displaySmall,
                 ),
                 const SizedBox(height: AppSpacing.xs),
-                Text(
-                  // Phase 15 cash-only: one hisaab, entered by
-                  // the user / AI chat. No bank/wallet accounts.
-                  'Cash hisaab — jo entry aap ya AI kare, wahi '
-                  'ginti hai.',
-                  style: context.text.bodySmall,
-                ),
                 const Divider(height: AppSpacing.xl),
                 Row(
                   children: [
@@ -189,7 +185,7 @@ class HomeScreen extends ConsumerWidget {
                         ),
                         alignment: Alignment.centerRight,
                       ),
-                      child: const Text('How this is calculated'),
+                      child: Text(tr('How this is calculated')),
                     ),
                   ],
                 ),
@@ -236,7 +232,7 @@ class HomeScreen extends ConsumerWidget {
 
           // Report (own widget: changing the period rebuilds only
           // this card, not the whole screen).
-          _ReportCard(onOpenInsights: () => onOpenTab(3)),
+          _ReportCard(onOpenInsights: () => onOpenTab(2)),
           const SizedBox(height: AppSpacing.lg),
 
           // Next action -------------------------------------------------
@@ -287,7 +283,7 @@ class HomeScreen extends ConsumerWidget {
                       const SizedBox(height: AppSpacing.sm),
                       if (bills.isEmpty)
                         Text(
-                          'None due in 30 days',
+                          tr('None due in 30 days'),
                           style: context.text.bodySmall,
                         )
                       else ...[
@@ -304,7 +300,11 @@ class HomeScreen extends ConsumerWidget {
                       ],
                       _CardLink(
                         label: context.strings.viewPlan,
-                        onPressed: () => onOpenTab(2),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const PlanScreen(pushed: true),
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -322,17 +322,21 @@ class HomeScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       if (leftOfBudget == null)
-                        Text('No budget yet', style: context.text.bodySmall)
+                        Text(tr('No budget yet'), style: context.text.bodySmall)
                       else
                         MoneyText(
                           leftOfBudget,
                           currencyCode: currency,
                           style: context.text.titleLarge,
                         ),
-                      Text('This month', style: context.text.bodySmall),
+                      Text(tr('This month'), style: context.text.bodySmall),
                       _CardLink(
                         label: context.strings.viewBudgets,
-                        onPressed: () => onOpenTab(2),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const PlanScreen(pushed: true),
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -358,12 +362,13 @@ class HomeScreen extends ConsumerWidget {
                   ),
                 ),
                 if (recent.isEmpty)
-                  const EmptyState(
+                  EmptyState(
                     compact: true,
                     icon: Icons.receipt_long_outlined,
-                    title: 'No transactions yet',
-                    message:
-                        'Your latest income and spending will appear here.',
+                    title: tr('No transactions yet'),
+                    message: tr(
+                      'Your latest income and spending will appear here.',
+                    ),
                   )
                 else
                   for (final transaction in recent.take(5))
@@ -428,10 +433,10 @@ class HomeScreen extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('How this is calculated', style: context.text.titleLarge),
+            Text(tr('How this is calculated'), style: context.text.titleLarge),
             const SizedBox(height: AppSpacing.md),
             DetailRow(
-              label: 'Total balance (included accounts)',
+              label: tr('Total balance (included accounts)'),
               value: Money.format(available.balanceMinor, currency),
             ),
             DetailRow(
@@ -439,24 +444,24 @@ class HomeScreen extends ConsumerWidget {
               value: '-${Money.format(available.upcomingBillsMinor, currency)}',
             ),
             DetailRow(
-              label: 'Savings goal pace (this month)',
+              label: tr('Savings goal pace (this month)'),
               value: '-${Money.format(available.goalPaceMinor, currency)}',
             ),
             DetailRow(
-              label: 'Your safety buffer',
+              label: tr('Your safety buffer'),
               value: '-${Money.format(available.bufferMinor, currency)}',
             ),
             const Divider(height: AppSpacing.xl),
             DetailRow(
-              label: 'Available to spend',
+              label: tr('Available to spend'),
               value: Money.format(available.availableMinor, currency),
               emphasize: true,
             ),
             const SizedBox(height: AppSpacing.md),
             Text(
-              'Only your recorded data is used. Pending transactions and '
-              'excluded accounts do not count. Adjust the buffer in '
-              'Profile settings.',
+              tr('Only your recorded data is used. Pending transactions and ') +
+                  'excluded accounts do not count. Adjust the buffer in '
+                      'Profile settings.',
               style: context.text.bodySmall,
             ),
           ],
@@ -525,18 +530,24 @@ class _ReportCardState extends ConsumerState<_ReportCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SectionHeader(
-            title: 'Income and expenses',
-            actionLabel: 'Insights',
+            title: tr('Income and expenses'),
+            actionLabel: tr('Insights'),
             onAction: widget.onOpenInsights,
           ),
           SegmentedButton<ReportPeriod>(
-            segments: const [
-              ButtonSegment(value: ReportPeriod.weekly, label: Text('Weekly')),
+            segments: [
+              ButtonSegment(
+                value: ReportPeriod.weekly,
+                label: Text(tr('Weekly')),
+              ),
               ButtonSegment(
                 value: ReportPeriod.monthly,
-                label: Text('Monthly'),
+                label: Text(tr('Monthly')),
               ),
-              ButtonSegment(value: ReportPeriod.yearly, label: Text('Yearly')),
+              ButtonSegment(
+                value: ReportPeriod.yearly,
+                label: Text(tr('Yearly')),
+              ),
             ],
             selected: {_period},
             showSelectedIcon: false,
@@ -550,7 +561,7 @@ class _ReportCardState extends ConsumerState<_ReportCard> {
               icon: Icons.bar_chart_outlined,
               title: 'No activity ${Calc.periodLabel(_period).toLowerCase()}',
               message:
-                  'Add income or an expense and this report will be '
+                  tr('Add income or an expense and this report will be ') +
                   'calculated from your entries.',
             )
           else ...[
@@ -558,20 +569,23 @@ class _ReportCardState extends ConsumerState<_ReportCard> {
             const SizedBox(height: AppSpacing.sm),
             Row(
               children: [
-                _LegendDot(color: context.positiveColor, label: 'Income'),
+                _LegendDot(color: context.positiveColor, label: tr('Income')),
                 const SizedBox(width: AppSpacing.lg),
-                _LegendDot(color: context.expenseChartColor, label: 'Expenses'),
+                _LegendDot(
+                  color: context.expenseChartColor,
+                  label: tr('Expenses'),
+                ),
               ],
             ),
           ],
           const Divider(height: AppSpacing.xl),
-          DetailRow(label: 'Earned', value: Money.format(income, currency)),
+          DetailRow(label: tr('Earned'), value: Money.format(income, currency)),
           DetailRow(
-            label: 'Spent (net of refunds)',
+            label: tr('Spent (net of refunds)'),
             value: Money.format(spent, currency),
           ),
           DetailRow(
-            label: 'Difference',
+            label: tr('Difference'),
             value: Money.format(income - spent, currency, showSign: true),
             emphasize: true,
           ),

@@ -1,3 +1,4 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 /// Data export (Phase 10): full JSON + transactions CSV, shared as
 /// real files through the native share sheet.
 ///
@@ -8,6 +9,9 @@
 library;
 
 import 'dart:convert';
+
+import '../../app/strings.dart';
+
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -110,7 +114,7 @@ Future<void> _shareViaSheet({
     ShareParams(
       files: [XFile(file.path, mimeType: mimeType)],
       subject: 'AI Money Management export',
-      title: 'Export my data',
+      title: tr('Export my data'),
     ),
   );
 }

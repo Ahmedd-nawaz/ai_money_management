@@ -654,11 +654,11 @@ void main() {
     }
 
     await send('Ahmed se 5000 udhar liye hain aaj');
-    expect(find.textContaining('Add kar diya'), findsOneWidget);
-    expect(find.textContaining('5,000 dene hain'), findsWidgets);
+    expect(find.textContaining('Added'), findsOneWidget);
+    expect(find.textContaining('5,000 to pay'), findsWidgets);
 
     await send('Ahmed ko 2000 de diye hain');
-    expect(find.textContaining('3,000 dene hain'), findsWidgets);
+    expect(find.textContaining('3,000 to pay'), findsWidgets);
 
     // Question: answered, nothing added.
     await send('Ahmed ko kitne dene hain?');
@@ -674,55 +674,56 @@ void main() {
     expect(find.textContaining('(undone)'), findsWidgets);
   });
 
-  testWidgets('menu: Udhar Khata shows totals and person (moved out of Plan Phase 14)', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final seed = _seedWithKhata();
-    final person = KhataPerson(id: newId(), name: 'Ahmed');
-    final data = seed.copyWith(
-      khataPeople: [person],
-      khataEntries: [
-        KhataEntry(
-          id: newId(),
-          personId: person.id,
-          kind: KhataKind.borrowed,
-          amountMinor: 500000,
-          dateTime: _now,
-        ),
-        KhataEntry(
-          id: newId(),
-          personId: person.id,
-          kind: KhataKind.repaidGiven,
-          amountMinor: 200000,
-          dateTime: _now.add(const Duration(hours: 1)),
-        ),
-      ],
-    );
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          initialDataProvider.overrideWithValue(data),
-          sharedPreferencesProvider.overrideWithValue(prefs),
-          voiceInputProvider.overrideWithValue(_FakeVoice()),
+  testWidgets(
+    'menu: Udhar Khata shows totals and person (moved out of Plan Phase 14)',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final seed = _seedWithKhata();
+      final person = KhataPerson(id: newId(), name: 'Ahmed');
+      final data = seed.copyWith(
+        khataPeople: [person],
+        khataEntries: [
+          KhataEntry(
+            id: newId(),
+            personId: person.id,
+            kind: KhataKind.borrowed,
+            amountMinor: 500000,
+            dateTime: _now,
+          ),
+          KhataEntry(
+            id: newId(),
+            personId: person.id,
+            kind: KhataKind.repaidGiven,
+            amountMinor: 200000,
+            dateTime: _now.add(const Duration(hours: 1)),
+          ),
         ],
-        child: const MoneyApp(),
-      ),
-    );
-    await tester.pumpAndSettle();
-    // Phase 14: khata lives in the hamburger menu, not Plan.
-    await tester.tap(find.byKey(const ValueKey('app_menu_button')).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Udhar Khata').first);
-    await tester.pumpAndSettle();
-    expect(find.text('Total dene hain'), findsOneWidget);
-    expect(find.textContaining('3,000 dene hain'), findsWidgets);
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            initialDataProvider.overrideWithValue(data),
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            voiceInputProvider.overrideWithValue(_FakeVoice()),
+          ],
+          child: const MoneyApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // Phase 14: khata lives in the hamburger menu, not Plan.
+      await tester.tap(find.byKey(const ValueKey('app_menu_button')).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Udhar Khata').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Total to pay'), findsOneWidget);
+      expect(find.textContaining('3,000 to pay'), findsWidgets);
 
-    await tester.tap(find.text('Ahmed').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Hisaab history'), findsOneWidget);
-    expect(find.textContaining('Borrowed'), findsWidgets);
-    expect(find.textContaining('Repaid'), findsWidgets);
-  });
+      await tester.tap(find.text('Ahmed').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Hisaab history'), findsOneWidget);
+      expect(find.textContaining('Borrowed'), findsWidgets);
+      expect(find.textContaining('Repaid'), findsWidgets);
+    },
+  );
 }

@@ -1,4 +1,6 @@
+// ignore_for_file: prefer_interpolation_to_compose_strings
 import 'models.dart';
+import '../app/strings.dart';
 
 /// Pure financial calculations. No Flutter imports: every rule here is
 /// unit-tested in test/calculations_test.dart.
@@ -62,9 +64,9 @@ abstract final class Calc {
   }
 
   static String periodLabel(ReportPeriod period) => switch (period) {
-    ReportPeriod.weekly => 'This week',
-    ReportPeriod.monthly => 'This month',
-    ReportPeriod.yearly => 'This year',
+    ReportPeriod.weekly => tr('This week'),
+    ReportPeriod.monthly => tr('This month'),
+    ReportPeriod.yearly => tr('This year'),
   };
 
   /// Posted income in [start, end). Transfers and refunds are not income.
@@ -386,8 +388,8 @@ abstract final class Calc {
   /// One deterministic, evidence-backed next action for Home.
   static NextAction nextAction(AppData data, DateTime now) {
     if (data.transactions.isEmpty) {
-      return const NextAction(
-        title: 'Add your first transaction',
+      return NextAction(
+        title: tr('Add your first transaction'),
         detail:
             'Record income or an expense and your reports, budgets, and '
             'insights will be calculated from your real entries.',
@@ -398,7 +400,7 @@ abstract final class Calc {
     if (bills.isNotEmpty && available.availableMinor < 0) {
       final bill = bills.first;
       return NextAction(
-        title: 'Upcoming bills may exceed what is available',
+        title: tr('Upcoming bills may exceed what is available'),
         detail:
             '${bill.name} is due soon and available-to-spend is below '
             'zero after confirmed bills, goal pace, and your buffer.',
@@ -409,7 +411,9 @@ abstract final class Calc {
       final spent = budgetSpent(data, budget, now);
       if (effective > 0 && spent > effective) {
         return NextAction(
-          title: '${budget.title} budget is over for this month',
+          title: trTemplate('{title} budget is over for this month', {
+            'title': tr(budget.title),
+          }),
           detail:
               'Spending has passed the budget amount. Review the '
               'transactions counted in Plan to adjust or re-categorize.',
@@ -421,15 +425,17 @@ abstract final class Calc {
     if (categories.isNotEmpty) {
       final (category, amount) = categories.first;
       return NextAction(
-        title: '$category is your largest category this month',
+        title: trTemplate('{category} is your largest category this month', {
+          'category': tr(category),
+        }),
         detail:
             'It accounts for the biggest share of net spending so far. '
             'Open Insights to see the transactions behind it.',
         amountMinor: amount,
       );
     }
-    return const NextAction(
-      title: 'You are on track this month',
+    return NextAction(
+      title: tr('You are on track this month'),
       detail:
           'No budget is over and no confirmed bill is putting pressure '
           'on available-to-spend.',

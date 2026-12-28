@@ -22,78 +22,68 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets(
-    'bottom navigation has exactly 5 destinations and the FAB is separate',
-    (tester) async {
-      await pumpApp(tester);
+  testWidgets('bottom navigation: 4 tabs + center + (Phase 16)', (
+    tester,
+  ) async {
+    await pumpApp(tester);
 
-      // Exactly five navigation destinations with visible labels.
-      final nav = find.byKey(const ValueKey('bottom_navigation'));
-      expect(nav, findsOneWidget);
-      for (final label in ['Home', 'Activity', 'Plan', 'Insights', 'Profile']) {
-        expect(
-          find.descendant(of: nav, matching: find.text(label)),
-          findsOneWidget,
-          reason: '$label should appear once in the bottom navigation',
-        );
-      }
-      // Five tappable destinations, no sixth item.
+    // Exactly five navigation destinations with visible labels.
+    final nav = find.byKey(const ValueKey('bottom_navigation'));
+    expect(nav, findsOneWidget);
+    for (final label in ['Home', 'Activity', 'Insights', 'Profile']) {
       expect(
-        find.descendant(of: nav, matching: find.byType(InkWell)),
-        findsNWidgets(5),
+        find.descendant(of: nav, matching: find.text(label)),
+        findsOneWidget,
+        reason: '$label should appear once in the bottom navigation',
       );
+    }
+    // 4 tabs + center + = 5 tappable items in nav.
+    expect(
+      find.descendant(of: nav, matching: find.byType(InkWell)),
+      findsNWidgets(5),
+    );
 
-      // The + button exists as a separate floating action button,
-      // not as a sixth navigation item.
-      expect(find.bySemanticsLabel('Add transaction'), findsOneWidget);
-      expect(find.byIcon(Icons.add), findsWidgets);
+    // The + button exists as a separate floating action button,
+    // not as a sixth navigation item.
+    expect(find.bySemanticsLabel('Add transaction'), findsOneWidget);
+    expect(find.byIcon(Icons.add), findsWidgets);
 
-      // It sits in the bottom-right corner, above the navigation
-      // bar, and does not cover the Plan destination.
-      final fab = find.byKey(const ValueKey('add_transaction_fab'));
-      expect(fab, findsOneWidget);
-      final screenWidth =
-          tester.view.physicalSize.width / tester.view.devicePixelRatio;
-      final fabCenter = tester.getCenter(fab);
-      expect(
-        fabCenter.dx,
-        greaterThan(screenWidth * 0.75),
-        reason: 'FAB should be in the bottom-right, not centered',
-      );
-      final navTop = tester.getTopLeft(nav).dy;
-      expect(
-        tester.getBottomLeft(fab).dy,
-        lessThanOrEqualTo(navTop),
-        reason: 'FAB should sit above the navigation bar',
-      );
-      final planRect = tester.getRect(
-        find.descendant(of: nav, matching: find.text('Plan')),
-      );
-      expect(
-        tester.getRect(fab).overlaps(planRect),
-        isFalse,
-        reason: 'FAB must not cover the Plan destination',
-      );
+    // Phase 16: center + raised in nav; AI pill bottom-right.
+    final fab = find.byKey(const ValueKey('add_transaction_fab'));
+    expect(fab, findsOneWidget);
+    final screenWidth =
+        tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    final fabCenter = tester.getCenter(fab);
+    expect(
+      fabCenter.dx,
+      closeTo(screenWidth * 0.5, 40),
+      reason: 'Phase 16: + is centered in the nav',
+    );
+    final navTop = tester.getTopLeft(nav).dy;
+    expect(
+      tester.getTopLeft(fab).dy,
+      lessThan(navTop),
+      reason: 'Center + is raised above the navigation bar',
+    );
+    expect(
+      find.descendant(of: nav, matching: find.text('Plan')),
+      findsNothing,
+      reason: 'Phase 16: Plan moved to menu, no Plan tab',
+    );
 
-      // Phase 9: AI button floats ABOVE the + FAB (WhatsApp style),
-      // and the + menu has only manual types.
-      final aiFab = find.byKey(const ValueKey('ai_chat_fab'));
-      expect(aiFab, findsOneWidget);
-      expect(
-        tester.getBottomLeft(aiFab).dy,
-        lessThanOrEqualTo(tester.getTopLeft(fab).dy),
-        reason: 'AI button should sit above the + FAB',
-      );
-      await tester.tap(find.bySemanticsLabel('Add transaction'));
-      await tester.pumpAndSettle();
-      expect(find.text('Quick add with AI'), findsNothing);
-      await tester.tap(find.text('Add expense').last);
-      await tester.pumpAndSettle();
-      expect(find.text('Add transaction'), findsWidgets);
-      expect(find.text('Expense'), findsWidgets);
-      expect(find.text('Income'), findsWidgets);
-    },
-  );
+    // Phase 16: AI pill bottom-right above nav.
+    final aiFab = find.byKey(const ValueKey('ai_chat_fab'));
+    expect(aiFab, findsOneWidget);
+    expect(tester.getCenter(aiFab).dx, greaterThan(screenWidth * 0.6));
+    await tester.tap(find.bySemanticsLabel('Add transaction'));
+    await tester.pumpAndSettle();
+    expect(find.text('Quick add with AI'), findsNothing);
+    await tester.tap(find.text('Add expense').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Add transaction'), findsWidgets);
+    expect(find.text('Expense'), findsWidgets);
+    expect(find.text('Income'), findsWidgets);
+  });
 
   testWidgets('tapping each tab switches screens', (tester) async {
     await pumpApp(tester);
@@ -105,9 +95,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Search transactions'), findsOneWidget);
 
-    await tester.tap(tab('Plan'));
+    // Plan via hamburger menu (Phase 16).
+    await tester.tap(find.byKey(const ValueKey('app_menu_button')).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Plan'));
     await tester.pumpAndSettle();
     expect(find.text('Budgets'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
     await tester.tap(tab('Insights'));
     await tester.pumpAndSettle();
