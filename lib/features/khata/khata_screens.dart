@@ -758,17 +758,6 @@ void showKhataEntrySheet(
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
-                DropdownButtonFormField<String>(
-                  initialValue: accountId,
-                  decoration: const InputDecoration(labelText: 'Account'),
-                  items: data.accounts
-                      .map(
-                        (a) =>
-                            DropdownMenuItem(value: a.id, child: Text(a.name)),
-                      )
-                      .toList(),
-                  onChanged: (value) => setSheetState(() => accountId = value),
-                ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.calendar_today_outlined),

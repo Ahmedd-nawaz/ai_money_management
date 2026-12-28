@@ -143,6 +143,41 @@ class _RootState extends ConsumerState<_Root> {
     final nav = _navigatorKey.currentState;
     final navContext = _navigatorKey.currentContext;
     if (nav == null || navContext == null) return;
+    // Phase 15 notification actions: action:mark_paid:commitment:ID
+    if (payload.startsWith('action:')) {
+      final rest = payload.substring('action:'.length);
+      final sep = rest.indexOf(':');
+      if (sep > 0) {
+        final action = rest.substring(0, sep);
+        final inner = rest.substring(sep + 1);
+        if (inner.startsWith('commitment:')) {
+          final cid = inner.substring('commitment:'.length);
+          final controller = ref.read(appDataProvider.notifier);
+          if (action == 'mark_paid') {
+            controller.markCommitmentPaid(cid);
+          } else if (action == 'remind_tomorrow') {
+            final c = ref
+                .read(appDataProvider)
+                .khataCommitments
+                .where((e) => e.id == cid)
+                .firstOrNull;
+            if (c != null && c.isPending) {
+              final tomorrow = DateTime.now().add(const Duration(days: 1));
+              controller.upsertKhataCommitment(
+                c.copyWith(
+                  snoozedUntil: DateTime(
+                    tomorrow.year,
+                    tomorrow.month,
+                    tomorrow.day,
+                  ),
+                ),
+              );
+            }
+          }
+          return;
+        }
+      }
+    }
     final parts = payload.split(':');
     if (parts.length < 2) return;
     final kind = parts.first;
@@ -283,10 +318,13 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// hidden tabs.
   final Set<int> _visited = {0};
 
-  void _openTab(int index) => setState(() {
-    _index = index;
-    _visited.add(index);
-  });
+  void _openTab(int index) {
+    if (index != _index) HapticFeedback.selectionClick();
+    setState(() {
+      _index = index;
+      _visited.add(index);
+    });
+  }
 
   Widget _screen(int index) {
     final screen = switch (index) {
@@ -595,8 +633,9 @@ class _NavItem extends StatelessWidget {
   }
 }
 
-/// Add menu behind the + FAB: manual income/expense/transfer/
-/// refund only. AI lives on its own floating button above the +
+/// Add menu behind the + FAB: manual income/expense/refund
+/// only (cash-only since Phase 15; transfers between accounts
+/// no longer exist). AI lives on its own floating button above the +
 /// (Phase 9), not inside this menu.
 void _showAddMenu(BuildContext context) {
   showModalBottomSheet<void>(
@@ -617,7 +656,6 @@ void _showAddMenu(BuildContext context) {
           for (final (type, icon) in const [
             (TxType.expense, Icons.arrow_upward_outlined),
             (TxType.income, Icons.arrow_downward_outlined),
-            (TxType.transfer, Icons.swap_horiz_outlined),
             (TxType.refund, Icons.undo_outlined),
           ])
             ListTile(

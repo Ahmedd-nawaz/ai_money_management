@@ -44,9 +44,9 @@ class PlanScreen extends ConsumerWidget {
       ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
 
     return Scaffold(
-      appBar: AppBar(
-        leading: MenuButton(onPressed: onOpenMenu),
-        title: Text(context.strings.plan),
+      appBar: AppHeaderBar(
+        onOpenMenu: onOpenMenu,
+        tabLabel: context.strings.plan,
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(

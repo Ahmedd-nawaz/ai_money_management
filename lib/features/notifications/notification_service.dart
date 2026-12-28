@@ -68,6 +68,39 @@ class LocalNotificationService implements NotificationService {
   bool _unavailable = false;
   final Set<int> _shownThisSession = {};
 
+  /// Khata commitment reminders carry one-tap actions (Android;
+  /// iOS shows the notification and tap opens the confirm dialog).
+  static NotificationDetails _detailsFor(PlannedNotification item) {
+    if (!item.payload.startsWith('commitment:')) return _details;
+    return const NotificationDetails(
+      android: AndroidNotificationDetails(
+        'reminders',
+        'Reminders',
+        channelDescription: 'Bill, udhar khata, budget and goal reminders',
+        importance: Importance.high,
+        priority: Priority.high,
+        actions: [
+          AndroidNotificationAction(
+            'mark_paid',
+            'Mark paid ✅',
+            showsUserInterface: true,
+          ),
+          AndroidNotificationAction(
+            'remind_tomorrow',
+            'Kal yaad dilao',
+            showsUserInterface: true,
+          ),
+        ],
+      ),
+      iOS: DarwinNotificationDetails(
+        presentAlert: true,
+        presentBanner: true,
+        presentList: true,
+        presentSound: true,
+      ),
+    );
+  }
+
   static const NotificationDetails _details = NotificationDetails(
     android: AndroidNotificationDetails(
       'reminders',
@@ -99,9 +132,14 @@ class LocalNotificationService implements NotificationService {
       }
       await _plugin.initialize(
         onDidReceiveNotificationResponse: (response) {
-          if (response.payload != null) {
-            notificationTapPayload.value = response.payload;
-          }
+          if (response.payload == null) return;
+          // Phase 15 notification actions: "Mark paid" /
+          // "Kal yaad dilao" on khata reminders, handled by the
+          // app shell like a tap with an action prefix.
+          final action = response.actionId;
+          notificationTapPayload.value = action == null
+              ? response.payload
+              : 'action:$action:${response.payload}';
         },
         settings: const InitializationSettings(
           android: AndroidInitializationSettings('@mipmap/ic_launcher'),
@@ -172,7 +210,7 @@ class LocalNotificationService implements NotificationService {
           title: item.title,
           body: item.body,
           scheduledDate: tz.TZDateTime.from(item.scheduledAt!, tz.local),
-          notificationDetails: _details,
+          notificationDetails: _detailsFor(item),
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
           payload: item.payload,
         );
@@ -185,7 +223,7 @@ class LocalNotificationService implements NotificationService {
           id: item.id,
           title: item.title,
           body: item.body,
-          notificationDetails: _details,
+          notificationDetails: _detailsFor(item),
           payload: item.payload,
         );
         shown.add(item.id);

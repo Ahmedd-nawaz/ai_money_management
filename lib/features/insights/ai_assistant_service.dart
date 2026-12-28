@@ -498,7 +498,9 @@ String? _personBefore(String lower, String marker) {
   // Skip excluded words and keep scanning: "30 dec ko asim ko
   // 1000 dene hain" — first "dec ko" is the date, Asim is the
   // person (Ahmed's Phase 13 sentence).
-  for (final match in RegExp(r'([a-z]+)\s+' + marker + r'\b').allMatches(lower)) {
+  for (final match in RegExp(
+    r'([a-z]+)\s+' + marker + r'\b',
+  ).allMatches(lower)) {
     final name = match.group(1)!;
     if (_notPersonNames.contains(name) || name.length < 2) continue;
     return name[0].toUpperCase() + name.substring(1);
@@ -672,10 +674,10 @@ QuickAddParse? parseQuickAdd(String input, {DateTime? now}) {
     type = TxType.income;
   } else if (RegExp(r'\b(refund|refunded|wapas mil)\b').hasMatch(lower)) {
     type = TxType.refund;
-  } else if (RegExp(r'\b(transfer|bheje|bheja)\b').hasMatch(lower) &&
-      lower.contains('account')) {
-    type = TxType.transfer;
   }
+  // Phase 15 cash-only: "easypaisa se 500 bheje" is money out of
+  // the cash hisaab (expense, note keeps the original words) —
+  // there are no accounts to transfer between any more.
 
   // Date cues (Roman Urdu): aaj = today, kal/parso in past context.
   var date = DateTime(today.year, today.month, today.day);
@@ -708,9 +710,7 @@ QuickAddParse? parseQuickAdd(String input, {DateTime? now}) {
   }
   // Category from the full sentence (khana -> Food & Dining even
   // when the cleaned description lost the keyword).
-  final category = type == TxType.transfer
-      ? 'Transfer'
-      : guessCategory(lower, type);
+  final category = guessCategory(lower, type);
   if (description.isEmpty) {
     if (category == 'Other') return null;
     description = category;

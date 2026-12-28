@@ -6,7 +6,6 @@ import '../../app/config/app_config.dart';
 import '../../app/strings.dart';
 import '../../app/theme.dart';
 import '../menu/app_menu.dart';
-import '../../core/account_presets.dart';
 import '../../core/app_state.dart';
 import '../../core/calculations.dart';
 import '../../core/models.dart';
@@ -38,9 +37,9 @@ class ProfileScreen extends ConsumerWidget {
     final authConnected = ref.watch(authServiceProvider).isConnected;
 
     return Scaffold(
-      appBar: AppBar(
-        leading: MenuButton(onPressed: onOpenMenu),
-        title: Text(context.strings.profile),
+      appBar: AppHeaderBar(
+        onOpenMenu: onOpenMenu,
+        tabLabel: context.strings.profile,
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
@@ -213,44 +212,12 @@ class ProfileScreen extends ConsumerWidget {
           ),
           const SizedBox(height: AppSpacing.xl),
 
-          // Accounts -----------------------------------------------------
-          SectionHeader(
-            title: 'Accounts',
-            actionLabel: 'Add',
-            actionSemanticLabel: 'Add account',
-            onAction: () => _showAccountSheet(context, ref),
-          ),
+          // Cash hisaab (Phase 15: sirf cash, no bank/wallet
+          // accounts — jo data user/AI enter kare wahi ginti hai)
+          const SectionHeader(title: 'Cash hisaab'),
           SectionCard(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-            child: data.accounts.isEmpty
-                ? const EmptyState(
-                    compact: true,
-                    icon: Icons.account_balance_wallet_outlined,
-                    title: 'No accounts yet',
-                    message:
-                        'Add cash, bank, savings, or credit card accounts '
-                        'to track balances.',
-                  )
-                : Column(
-                    children: [
-                      for (var i = 0; i < data.accounts.length; i++) ...[
-                        if (i > 0)
-                          const Divider(
-                            height: 1,
-                            indent: 68,
-                            endIndent: AppSpacing.lg,
-                          ),
-                        _accountTile(
-                          context,
-                          ref,
-                          data: data,
-                          account: data.accounts[i],
-                          currency: currency,
-                          controller: controller,
-                        ),
-                      ],
-                    ],
-                  ),
+            child: _cashTile(context, ref, data: data, currency: currency),
           ),
           const SizedBox(height: AppSpacing.xl),
 
@@ -585,59 +552,35 @@ class ProfileScreen extends ConsumerWidget {
     );
   }
 
-  /// One account row (Phase 12): preset color/initials avatar,
-  /// honest "Manual balance · not connected" subtitle for
-  /// bank/wallet presets, and Cash locked always-ON (disabled
-  /// switch + lock label; the controller enforces the same guard).
-  Widget _accountTile(
+  /// The single Cash hisaab row (Phase 15). Tapping edits the
+  /// opening balance; there is no add/delete account any more.
+  Widget _cashTile(
     BuildContext context,
     WidgetRef ref, {
     required AppData data,
-    required Account account,
     required String currency,
-    required AppDataController controller,
   }) {
-    final cash = isCashAccount(account);
-    final preset = presetByKey(account.preset);
-    final balance = Money.format(Calc.accountBalance(data, account), currency);
-    final subtitle = StringBuffer('${account.type.label} · $balance');
-    if (!cash && !account.includedInOverview) {
-      subtitle.write(' · excluded from overview');
-    }
-    if (preset != null && preset.isManualProvider) {
-      subtitle.write('\nManual balance · not connected');
-    }
+    final cash = data.accounts.firstOrNull;
+    final balance = cash == null
+        ? Money.format(0, currency)
+        : Money.format(Calc.accountBalance(data, cash), currency);
     return ListTile(
-      leading: AccountPresetAvatar(account: account),
-      title: Text(account.name),
-      subtitle: Text(subtitle.toString()),
-      trailing: cash
-          ? Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.lock_outline,
-                  size: 16,
-                  color: context.secondaryText,
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                Text('Always on', style: context.text.labelMedium),
-                Switch(
-                  key: const ValueKey('cash_always_on_switch'),
-                  value: true,
-                  // Disabled: Cash is always counted in the overview.
-                  onChanged: null,
-                ),
-              ],
-            )
-          : Switch(
-              key: ValueKey('account_overview_switch_${account.id}'),
-              value: account.includedInOverview,
-              onChanged: (value) => controller.updateAccount(
-                account.copyWith(includedInOverview: value),
-              ),
-            ),
-      onTap: () => _showAccountSheet(context, ref, existing: account),
+      key: const ValueKey('cash_hisaab_tile'),
+      leading: CircleAvatar(
+        backgroundColor: context.accent,
+        child: Icon(
+          Icons.account_balance_wallet_outlined,
+          color: context.scheme.onPrimary,
+          size: 20,
+        ),
+      ),
+      title: const Text('Cash'),
+      subtitle: Text(
+        '$balance · sirf cash hisaab — bank/Easypaisa/JazzCash '
+        'accounts nahi, jo entry karein wahi count hoti hai',
+      ),
+      trailing: const ForwardChevron(),
+      onTap: cash == null ? null : () => _showCashSheet(context, ref, cash),
     );
   }
 
@@ -790,59 +733,27 @@ class ProfileScreen extends ConsumerWidget {
     );
   }
 
-  /// Add/Edit account (Phase 12): preset picker first (grouped
-  /// Wallets/Banks/Other), name prefilled from the preset but
-  /// editable, opening balance typed manually — presets never
-  /// connect to a bank/wallet. Cash edit has no preset picker, no
-  /// delete, and its overview switch is locked always-ON.
-  void _showAccountSheet(
-    BuildContext context,
-    WidgetRef ref, {
-    Account? existing,
-  }) {
+  /// Edit Cash opening balance (Phase 15 cash-only). Name/type
+  /// are fixed; dirty-form guard keeps back behavior (Phase 14).
+  void _showCashSheet(BuildContext context, WidgetRef ref, Account cash) {
     final data = ref.read(appDataProvider);
-    final cash = existing != null && isCashAccount(existing);
-    final nameController = TextEditingController(text: existing?.name ?? '');
     final balanceController = TextEditingController(
-      text: existing == null
-          ? ''
-          : Money.toInputText(existing.openingBalanceMinor),
+      text: Money.toInputText(cash.openingBalanceMinor),
     );
-    var type = existing?.type ?? AccountType.checking;
-    var included = cash ? true : (existing?.includedInOverview ?? true);
-    var presetKey = cash ? 'cash' : existing?.preset;
-    // Name last auto-filled from a preset; a user-typed name is
-    // never overwritten when they tap another preset chip.
-    String? autoFilledName;
-    final initialName = nameController.text;
     final initialBalance = balanceController.text;
-    final initialType = type;
-    final initialIncluded = included;
-    final initialPresetKey = presetKey;
-    bool isDirty() =>
-        nameController.text != initialName ||
-        balanceController.text != initialBalance ||
-        type != initialType ||
-        included != initialIncluded ||
-        presetKey != initialPresetKey;
     void saveEntry(BuildContext context) {
-      if (nameController.text.trim().isEmpty) return;
-      final account = Account(
-        id: existing?.id ?? newId(),
-        name: nameController.text.trim(),
-        type: cash ? AccountType.cash : type,
-        openingBalanceMinor: Money.parseToMinor(balanceController.text) ?? 0,
-        includedInOverview: cash ? true : included,
-        // Stamp legacy Cash with its preset so the
-        // always-ON guard survives a rename.
-        preset: cash ? 'cash' : presetKey,
-      );
-      final notifier = ref.read(appDataProvider.notifier);
-      if (existing == null) {
-        notifier.addAccount(account);
-      } else {
-        notifier.updateAccount(account);
-      }
+      ref
+          .read(appDataProvider.notifier)
+          .updateAccount(
+            cash.copyWith(
+              name: 'Cash',
+              type: AccountType.cash,
+              preset: 'cash',
+              includedInOverview: true,
+              openingBalanceMinor:
+                  Money.parseToMinor(balanceController.text) ?? 0,
+            ),
+          );
       Navigator.of(context).pop();
     }
 
@@ -853,187 +764,49 @@ class ProfileScreen extends ConsumerWidget {
       isDismissible: false,
       enableDrag: false,
       builder: (context) => FormSheetGuard(
-        isDirty: isDirty,
+        isDirty: () => balanceController.text != initialBalance,
         onSave: saveEntry,
-        child: StatefulBuilder(
-          builder: (context, setSheetState) {
-            void selectPreset(AccountPreset preset) {
-              setSheetState(() {
-                presetKey = preset.key;
-                type = preset.type;
-                if (nameController.text.trim().isEmpty ||
-                    nameController.text == autoFilledName) {
-                  nameController.text = preset.displayName;
-                  autoFilledName = preset.displayName;
-                }
-              });
-            }
-
-            Widget presetGroup(AccountPresetGroup group) {
-              final presets = presetsInGroup(group);
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(group.label, style: context.text.labelMedium),
-                  const SizedBox(height: AppSpacing.sm),
-                  Wrap(
-                    spacing: AppSpacing.sm,
-                    runSpacing: AppSpacing.sm,
-                    children: [
-                      for (final preset in presets)
-                        ChoiceChip(
-                          key: ValueKey('account_preset_${preset.key}'),
-                          avatar: CircleAvatar(
-                            backgroundColor: preset.color,
-                            child: Text(
-                              preset.initials,
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: preset.initials.length >= 3 ? 7.5 : 9,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          label: Text(preset.displayName),
-                          selected: presetKey == preset.key,
-                          onSelected: (_) => selectPreset(preset),
-                        ),
-                    ],
+        child: Padding(
+          padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.sm,
+              AppSpacing.lg,
+              sheetBottomPadding(context),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SheetHeader(title: 'Cash hisaab'),
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  'Sirf cash ka hisaab hai — bank, Easypaisa ya '
+                  'JazzCash account nahi banta. Easypaisa se paisay '
+                  'bhejein to AI ko bol dein, entry cash hisaab '
+                  'mein note ke saath add ho jayegi.',
+                  style: context.text.bodySmall,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                TextField(
+                  controller: balanceController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
                   ),
-                  const SizedBox(height: AppSpacing.md),
-                ],
-              );
-            }
-
-            return Padding(
-              padding: EdgeInsets.only(bottom: sheetOuterBottomInset(context)),
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  AppSpacing.sm,
-                  AppSpacing.lg,
-                  sheetBottomPadding(context),
+                  decoration: InputDecoration(
+                    labelText: 'Opening balance',
+                    prefixText: '${data.settings.currencyCode} ',
+                  ),
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SheetHeader(
-                      title: existing == null ? 'Add account' : 'Edit account',
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    if (cash) ...[
-                      Row(
-                        children: [
-                          AccountPresetAvatar(account: existing),
-                          const SizedBox(width: AppSpacing.md),
-                          Expanded(
-                            child: Text(
-                              'Cash hamesha overview mein ON rehta hai — '
-                              'ye delete ya off nahi hota.',
-                              style: context.text.bodySmall,
-                            ),
-                          ),
-                          Icon(
-                            Icons.lock_outline,
-                            size: 18,
-                            color: context.secondaryText,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.lg),
-                    ] else ...[
-                      presetGroup(AccountPresetGroup.wallets),
-                      presetGroup(AccountPresetGroup.banks),
-                      presetGroup(AccountPresetGroup.other),
-                      Text(
-                        'Balance aap khud likhenge — bank/wallet se '
-                        'connect nahi hota (Version 2 mein dekhenge)',
-                        style: context.text.bodySmall,
-                      ),
-                      const SizedBox(height: AppSpacing.lg),
-                    ],
-                    TextField(
-                      controller: nameController,
-                      decoration: const InputDecoration(
-                        labelText: 'Account name',
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    DropdownButtonFormField<AccountType>(
-                      initialValue: type,
-                      decoration: const InputDecoration(labelText: 'Type'),
-                      items: AccountType.values
-                          .map(
-                            (t) => DropdownMenuItem(
-                              value: t,
-                              child: Text(t.label),
-                            ),
-                          )
-                          .toList(),
-                      // Cash type is fixed; other accounts can still
-                      // switch e.g. a bank preset to Savings.
-                      onChanged: cash
-                          ? null
-                          : (value) =>
-                                setSheetState(() => type = value ?? type),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    TextField(
-                      controller: balanceController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: InputDecoration(
-                        labelText: 'Opening balance (manual)',
-                        prefixText: '${data.settings.currencyCode} ',
-                      ),
-                    ),
-                    SwitchListTile(
-                      key: cash
-                          ? const ValueKey('cash_always_on_sheet_switch')
-                          : null,
-                      contentPadding: EdgeInsets.zero,
-                      secondary: cash
-                          ? const Icon(Icons.lock_outline, size: 18)
-                          : null,
-                      title: Text(
-                        cash
-                            ? 'Include in overview — Always on'
-                            : 'Include in overview',
-                      ),
-                      subtitle: Text(
-                        cash
-                            ? 'Cash hamesha total balance mein count hota hai'
-                            : 'Counted in total balance and available-to-spend',
-                      ),
-                      value: cash ? true : included,
-                      onChanged: cash
-                          ? null
-                          : (value) => setSheetState(() => included = value),
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    FilledButton(
-                      onPressed: () => saveEntry(context),
-                      child: const Text('Save account'),
-                    ),
-                    if (existing != null && !cash) ...[
-                      const SizedBox(height: AppSpacing.sm),
-                      OutlinedButton(
-                        onPressed: () {
-                          ref
-                              .read(appDataProvider.notifier)
-                              .deleteAccount(existing.id);
-                          Navigator.of(context).pop();
-                        },
-                        child: const Text('Delete account'),
-                      ),
-                    ],
-                  ],
+                const SizedBox(height: AppSpacing.lg),
+                FilledButton(
+                  onPressed: () => saveEntry(context),
+                  child: const Text('Save'),
                 ),
-              ),
-            );
-          },
+              ],
+            ),
+          ),
         ),
       ),
     );

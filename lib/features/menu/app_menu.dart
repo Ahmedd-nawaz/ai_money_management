@@ -141,6 +141,55 @@ class _MenuItem extends StatelessWidget {
   }
 }
 
+/// Phase 15 fixed header (Ahmed): the hamburger and the app name
+/// are pinned at the top of EVERY tab, identical size/weight
+/// everywhere — Home previously had a smaller in-list title that
+/// scrolled away while other tabs used the larger AppBar title.
+/// The current tab is shown small at the trailing edge; the
+/// bottom navigation remains the primary tab indicator. RTL-safe:
+/// AppBar mirrors leading/title/actions automatically in Urdu.
+class AppHeaderBar extends StatelessWidget implements PreferredSizeWidget {
+  const AppHeaderBar({
+    super.key,
+    required this.onOpenMenu,
+    required this.tabLabel,
+  });
+
+  final VoidCallback onOpenMenu;
+  final String tabLabel;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+
+  @override
+  Widget build(BuildContext context) {
+    return AppBar(
+      leading: MenuButton(onPressed: onOpenMenu),
+      titleSpacing: 0,
+      title: Text(
+        'AI Money Management',
+        key: const ValueKey('app_header_name'),
+        style: context.text.titleLarge,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      actions: [
+        Padding(
+          padding: const EdgeInsetsDirectional.only(end: AppSpacing.lg),
+          child: Center(
+            child: Text(
+              tabLabel,
+              style: context.text.labelMedium?.copyWith(
+                color: context.secondaryText,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Menu button for tab AppBars / Home header. Opens the shell
 /// drawer via the callback (nested Scaffolds cannot find it).
 class MenuButton extends StatelessWidget {

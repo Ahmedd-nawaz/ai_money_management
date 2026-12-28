@@ -246,6 +246,37 @@ class MoneyText extends StatelessWidget {
   }
 }
 
+/// Phase 15 alive feedback: balance counts smoothly to its new
+/// value ONLY when it actually changes (research: animation must
+/// communicate a state change, not decorate). Reduced-motion
+/// users get the final number immediately.
+class AnimatedMoneyText extends StatelessWidget {
+  const AnimatedMoneyText(
+    this.minor, {
+    super.key,
+    required this.currencyCode,
+    this.style,
+  });
+
+  final int minor;
+  final String currencyCode;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return MoneyText(minor, currencyCode: currencyCode, style: style);
+    }
+    return TweenAnimationBuilder<int>(
+      tween: IntTween(begin: minor, end: minor),
+      duration: const Duration(milliseconds: 450),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, _) =>
+          MoneyText(value, currencyCode: currencyCode, style: style),
+    );
+  }
+}
+
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,

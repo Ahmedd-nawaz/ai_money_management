@@ -673,7 +673,7 @@ void main() {
       (state, reply) = advanceZakatChat(state, '2 tola 22 karat', data);
       expect(reply, contains('chandi'));
       (state, reply) = advanceZakatChat(state, 'nahi hai', data);
-      expect(reply, contains('Sarafa'));
+      expect(reply, contains('sarafa'));
       expect(reply, contains('11.6638'));
       (state, reply) = advanceZakatChat(state, '382536', data);
       expect(reply, contains('chandi ka'));

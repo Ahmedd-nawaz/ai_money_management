@@ -21,9 +21,9 @@ class InsightsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        leading: MenuButton(onPressed: onOpenMenu),
-        title: Text(context.strings.insights),
+      appBar: AppHeaderBar(
+        onOpenMenu: onOpenMenu,
+        tabLabel: context.strings.insights,
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(

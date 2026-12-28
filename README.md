@@ -1,6 +1,18 @@
 # AI Money Management
 
 A premium, calm, local-first AI money management app built with Flutter.
+Phase 15 (docs/PHASE_15_SETUP.md, research
+docs/RESEARCH_PHASE15_ALIVE.md): fixed pinned header (menu + app
+name, same size every tab); AI chat rides the keyboard; CASH-ONLY
+hisaab — bank/Easypaisa/JazzCash accounts removed, existing
+balances/history merged into Cash (note "via ...", sync
+tombstones, no migration needed); AI knows the whole app (manual
+in prompt + on-device help) and fetches today's gold/silver rate
+itself (free no-key international sources, source+date labelled,
+manual sarafa override, never invented); alive Home (greeting,
+forgiving weekly consistency, one insight, animated balance,
+haptics) and personal Roman Urdu notifications with Mark paid /
+Remind tomorrow actions. No dark patterns.
 Phase 14 (docs/PHASE_14_SETUP.md, audit docs/DESIGN_AUDIT_PHASE14.md):
 Mark-paid commitment no longer resurrects after sync (Phase 13
 records now queue in the sync coordinator); due-date confirm

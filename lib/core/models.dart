@@ -1263,6 +1263,180 @@ class AppData {
   );
 }
 
+/// Phase 15 cash-only merge result: normalized data plus what
+/// changed, so the controller can queue sync tombstones/dirty ids.
+class CashMergeResult {
+  const CashMergeResult({
+    required this.data,
+    this.mergedAccounts = const [],
+    this.changedTransactionIds = const {},
+    this.changedKhataEntryIds = const {},
+    this.changedRecordKeys = const {},
+    this.cashChanged = false,
+  });
+
+  final AppData data;
+
+  /// Non-cash accounts folded into Cash (tombstone these in sync).
+  final List<Account> mergedAccounts;
+  final Set<String> changedTransactionIds;
+  final Set<String> changedKhataEntryIds;
+
+  /// 'committeePayment:ID' keys for the Phase 13 record sync.
+  final Set<String> changedRecordKeys;
+  final bool cashChanged;
+
+  bool get changed =>
+      mergedAccounts.isNotEmpty ||
+      changedTransactionIds.isNotEmpty ||
+      changedKhataEntryIds.isNotEmpty ||
+      changedRecordKeys.isNotEmpty ||
+      cashChanged;
+}
+
+bool isCashAccountRecord(Account a) =>
+    a.preset == 'cash' || (a.type == AccountType.cash && a.name == 'Cash');
+
+/// Phase 15 (Ahmed): sirf cash hisaab — banks/Easypaisa/JazzCash
+/// accounts removed, only what the user enters counts. Existing
+/// non-cash accounts are MERGED into the single Cash account, never
+/// dropped: total balance is preserved exactly (including accounts
+/// previously excluded from the overview, via an opening-balance
+/// adjustment), every transaction keeps its history with the
+/// original account name noted, and khata/committee references are
+/// remapped. Idempotent: already-cash-only data returns unchanged.
+CashMergeResult mergeAccountsIntoCash(AppData data, {DateTime? now}) {
+  final stamp = now ?? DateTime.now();
+  if (data.accounts.isEmpty) {
+    final cash = Account(
+      id: newId(),
+      name: 'Cash',
+      type: AccountType.cash,
+      preset: 'cash',
+      updatedAt: stamp,
+    );
+    return CashMergeResult(
+      data: data.copyWith(accounts: [cash]),
+      cashChanged: true,
+    );
+  }
+  final cashIndex = data.accounts.indexWhere(isCashAccountRecord);
+  final base = cashIndex >= 0 ? data.accounts[cashIndex] : data.accounts.first;
+  final merged = [
+    for (final a in data.accounts)
+      if (a.id != base.id) a,
+  ];
+  final alreadyCashOnly =
+      merged.isEmpty &&
+      base.name == 'Cash' &&
+      base.type == AccountType.cash &&
+      base.preset == 'cash' &&
+      base.includedInOverview &&
+      data.transactions.every(
+        (t) =>
+            t.accountId == base.id && t.toAccountId != base.id ||
+            t.type == TxType.transfer && t.accountId == base.id,
+      );
+  if (alreadyCashOnly) return CashMergeResult(data: data);
+
+  // Preserve the exact pre-merge total balance (included accounts
+  // + starting balance). After reassignment every posted
+  // transaction moves Cash, so opening is set to make the new
+  // Cash balance equal the old total minus starting balance.
+  var oldTotal = data.settings.startingBalanceMinor;
+  for (final account in data.accounts.where((a) => a.includedInOverview)) {
+    var balance = account.openingBalanceMinor;
+    for (final t in data.transactions) {
+      if (t.status != TxStatus.posted) continue;
+      if (t.accountId == account.id) balance += t.signedMinor;
+      if (t.type == TxType.transfer && t.toAccountId == account.id) {
+        balance += t.amountMinor;
+      }
+    }
+    oldTotal += balance;
+  }
+  var txEffect = 0;
+  for (final t in data.transactions) {
+    if (t.status != TxStatus.posted) continue;
+    txEffect += t.signedMinor;
+    if (t.type == TxType.transfer) txEffect += t.amountMinor; // to Cash
+  }
+  final opening = oldTotal - data.settings.startingBalanceMinor - txEffect;
+
+  final nameById = {for (final a in data.accounts) a.id: a.name};
+  final changedTx = <String>{};
+  final transactions = [
+    for (final t in data.transactions)
+      if (t.accountId == base.id &&
+          (t.toAccountId == null || t.toAccountId == base.id))
+        t
+      else
+        () {
+          changedTx.add(t.id);
+          final origin = nameById[t.accountId];
+          final note = origin == null || origin == 'Cash'
+              ? t.note
+              : (t.note.isEmpty ? 'via $origin' : '${t.note} · via $origin');
+          return t.copyWith(
+            accountId: base.id,
+            toAccountId: t.type == TxType.transfer ? base.id : t.toAccountId,
+            note: note,
+            tags: [
+              ...t.tags,
+              if (origin != null && origin != 'Cash')
+                'merged-account:${origin.toLowerCase()}',
+            ],
+            updatedAt: stamp,
+          );
+        }(),
+  ];
+  final changedKhata = <String>{};
+  final khataEntries = [
+    for (final e in data.khataEntries)
+      if (e.accountId == null || e.accountId == base.id)
+        e
+      else
+        () {
+          changedKhata.add(e.id);
+          return e.copyWith(accountId: base.id, updatedAt: stamp);
+        }(),
+  ];
+  final changedRecords = <String>{};
+  final committeePayments = [
+    for (final pay in data.committeePayments)
+      if (pay.accountId == null || pay.accountId == base.id)
+        pay
+      else
+        () {
+          changedRecords.add('committeePayment:${pay.id}');
+          return pay.copyWith(accountId: base.id, updatedAt: stamp);
+        }(),
+  ];
+
+  final cash = Account(
+    id: base.id,
+    name: 'Cash',
+    type: AccountType.cash,
+    preset: 'cash',
+    openingBalanceMinor: opening,
+    includedInOverview: true,
+    updatedAt: stamp,
+  );
+  return CashMergeResult(
+    data: data.copyWith(
+      accounts: [cash],
+      transactions: transactions,
+      khataEntries: khataEntries,
+      committeePayments: committeePayments,
+    ),
+    mergedAccounts: merged,
+    changedTransactionIds: changedTx,
+    changedKhataEntryIds: changedKhata,
+    changedRecordKeys: changedRecords,
+    cashChanged: true,
+  );
+}
+
 /// AI Plan intent (Phase 12): a savings goal, budget, or
 /// bill/recurring entry parsed from chat. Never an expense —
 /// "MacBook leni hai 10000 ki, savings 1000, target 31 Dec 2027"

@@ -259,15 +259,21 @@ ReminderPlan buildReminderPlan(AppData data, DateTime now) {
           PlannedNotification(
             id: reminderId('commitment:${c.id}:$slot'),
             kind: ReminderKind.commitment,
-            title: 'Udhar yaad dehani',
-            body: switch ((slot, pay)) {
+            // Phase 15 alive copy: person + amount + dost tone,
+            // like a message you open at once — never generic.
+            title: switch ((slot, pay)) {
               ('before', true) =>
-                'Kal (${_shortDate(c.dueAt)}) ${person.name} ko $amount dene hain.',
+                '${person.name} ko kal $amount dene hain dost 💸',
               ('before', false) =>
-                'Kal (${_shortDate(c.dueAt)}) ${person.name} se $amount lene hain.',
-              (_, true) => 'Aaj ${person.name} ko $amount dene hain.',
-              (_, false) => 'Aaj ${person.name} se $amount lene hain.',
+                '${person.name} se kal $amount lene hain dost',
+              (_, true) =>
+                '${person.name} ko aaj $amount dene ka din hai dost 💸',
+              (_, false) =>
+                '${person.name} se aaj $amount lene ka din hai dost',
             },
+            body: pay
+                ? '${person.name} ko $amount dene hain — bhoolna mat dost, de diye to yahin se Mark paid kar dein, hisaab main update kar dunga.'
+                : '${person.name} se $amount lene hain — mil jayein to yahin se confirm kar dein, hisaab main update kar dunga.',
             payload: 'commitment:${c.id}',
             scheduledAt: at,
           ),
@@ -282,10 +288,12 @@ ReminderPlan buildReminderPlan(AppData data, DateTime now) {
           PlannedNotification(
             id: reminderId('commitment:${c.id}:overdue'),
             kind: ReminderKind.commitment,
-            title: 'Udhar overdue hai',
+            title: pay
+                ? '${person.name} ko $amount dene thay dost'
+                : '${person.name} se $amount lene thay dost',
             body: pay
-                ? '${person.name} ko $amount dene thay — de diye? App khol kar confirm karein.'
-                : '${person.name} se $amount lene thay — mil gaye? App khol kar confirm karein.',
+                ? 'De diye? Ek tap mein confirm kar dein, hisaab saaf ho jayega.'
+                : 'Mil gaye? Ek tap mein confirm kar dein, hisaab saaf ho jayega.',
             payload: 'commitment:${c.id}',
             scheduledAt: _nextNineAm(now),
           ),

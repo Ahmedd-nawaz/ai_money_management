@@ -40,6 +40,7 @@ Map<String, dynamic> buildExportJson(
   'accountEmail': ?accountEmail,
   'currencyCode': data.settings.currencyCode,
   'amountUnit': 'minor units (e.g. paisa); divide by 100',
+  'cashOnly': true,
   'counts': {
     'accounts': data.accounts.length,
     'transactions': data.transactions.length,

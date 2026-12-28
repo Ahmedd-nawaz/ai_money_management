@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/strings.dart';
 import '../../app/theme.dart';
 import '../../shared/skeleton.dart';
+import '../auth/auth_providers.dart';
 import '../khata/commitment_due.dart';
+import 'alive.dart';
 import '../menu/app_menu.dart';
 import '../sync/sync_coordinator.dart';
 import '../../core/app_state.dart';
@@ -44,6 +46,9 @@ class HomeScreen extends ConsumerWidget {
           d.budgets,
           d.goals,
           d.bills,
+          d.khataPeople,
+          d.khataCommitments,
+          d.committees,
           d.settings.currencyCode,
           d.settings.startingBalanceMinor,
           d.settings.bufferMinor,
@@ -60,286 +65,323 @@ class HomeScreen extends ConsumerWidget {
     final recent = [...data.transactions]
       ..sort((a, b) => b.date.compareTo(a.date));
     final nextAction = Calc.nextAction(data, now);
-    final includedAccounts = data.accounts
-        .where((a) => a.includedInOverview)
-        .toList();
 
-    // No AppBar: the selected bottom-nav destination already says
-    // "Home", and dropping the redundant title brings the balance —
-    // the one number that matters here — to the top of the screen.
+    // Phase 15 (Ahmed): fixed header — hamburger + app name pinned
+    // at the top, same size as every other tab; it no longer
+    // scrolls away with the list.
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.lg,
-            AppSpacing.lg,
-            AppSpacing.fabClearance,
-          ),
-          children: [
-            // Phase 14: hamburger menu + app name header.
-            Row(
-              children: [
-                MenuButton(onPressed: onOpenMenu),
-                const SizedBox(width: AppSpacing.sm),
-                Text('AI Money Management', style: context.text.titleMedium),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.md),
-            // Due khata confirmations (Phase 14).
-            const DueCommitmentsBanner(),
-            // Skeleton only while the first sync pull is running
-            // and there is nothing local to show yet.
-            if (ref.watch(syncStatusProvider).state == SyncState.syncing &&
-                data.transactions.isEmpty) ...[
-              const SkeletonCard(),
-              const SizedBox(height: AppSpacing.lg),
-            ],
-            // Balance + available to spend: one hero card, one
-            // dominant number. (These used to be two stacked cards
-            // both shouting the same PKR 0 in the empty state.)
-            SectionCard(
-              child: Column(
+      appBar: AppHeaderBar(
+        onOpenMenu: onOpenMenu,
+        tabLabel: context.strings.home,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.sm,
+          AppSpacing.lg,
+          AppSpacing.fabClearance,
+        ),
+        children: [
+          // Phase 15 alive: greeting by time/name, one living
+          // insight ranked by real urgency, forgiving weekly
+          // consistency (no fragile streak, no shame).
+          Builder(
+            builder: (context) {
+              final name = ref.watch(authUserProvider).value?.displayName;
+              final insight = aliveInsight(data, now);
+              final activeDays = activeDaysThisWeek(data, now);
+              return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    context.strings.totalBalance,
-                    style: context.text.labelMedium,
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  MoneyText(
-                    balance,
-                    currencyCode: currency,
-                    style: context.text.displaySmall,
+                    aliveGreeting(now, name),
+                    style: context.text.titleMedium,
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
-                    includedAccounts.isEmpty
-                        ? 'Starting balance only — add accounts in Profile'
-                        : 'Includes ${includedAccounts.map((a) => a.name).join(', ')}'
-                              '${data.settings.startingBalanceMinor != 0 ? ' and your starting balance' : ''}. '
-                              'Manual data, updated by you.',
+                    consistencyLine(activeDays),
                     style: context.text.bodySmall,
                   ),
-                  const Divider(height: AppSpacing.xl),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          context.strings.availableToSpend,
-                          style: context.text.titleSmall,
+                  const SizedBox(height: AppSpacing.md),
+                  SectionCard(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.auto_awesome_outlined,
+                          color: context.accent,
+                          size: 20,
                         ),
-                      ),
-                      TextButton(
-                        onPressed: () => _showAvailableBreakdown(
-                          context,
-                          available,
-                          currency,
-                        ),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsetsDirectional.only(
-                            start: AppSpacing.sm,
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                insight.title,
+                                style: context.text.titleSmall,
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                insight.detail,
+                                style: context.text.bodySmall,
+                              ),
+                            ],
                           ),
-                          alignment: Alignment.centerRight,
                         ),
-                        child: const Text('How this is calculated'),
-                      ),
-                    ],
-                  ),
-                  MoneyText(
-                    available.availableMinor,
-                    currencyCode: currency,
-                    style: context.text.titleLarge,
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    _availableCopy(available),
-                    style: context.text.bodySmall,
+                      ],
+                    ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
-                  // Both entry points are neutral: the solid-accent
-                  // FAB is the one primary Add action, so the accent
-                  // stays sparing instead of appearing four times.
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => showAddTransactionSheet(
-                            context,
-                            initialType: TxType.expense,
-                          ),
-                          icon: const Icon(Icons.remove, size: 18),
-                          label: Text(context.strings.addExpense),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.md),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => showAddTransactionSheet(
-                            context,
-                            initialType: TxType.income,
-                          ),
-                          icon: const Icon(Icons.add, size: 18),
-                          label: Text(context.strings.addIncome),
-                        ),
-                      ),
-                    ],
-                  ),
                 ],
-              ),
-            ),
+              );
+            },
+          ),
+          // Due khata confirmations (Phase 14).
+          const DueCommitmentsBanner(),
+          // Skeleton only while the first sync pull is running
+          // and there is nothing local to show yet.
+          if (ref.watch(syncStatusProvider).state == SyncState.syncing &&
+              data.transactions.isEmpty) ...[
+            const SkeletonCard(),
             const SizedBox(height: AppSpacing.lg),
-
-            // Report (own widget: changing the period rebuilds only
-            // this card, not the whole screen).
-            _ReportCard(onOpenInsights: () => onOpenTab(3)),
-            const SizedBox(height: AppSpacing.lg),
-
-            // Next action -------------------------------------------------
-            SectionCard(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.lightbulb_outline, color: context.secondaryText),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(nextAction.title, style: context.text.titleSmall),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(nextAction.detail, style: context.text.bodySmall),
-                        if (nextAction.amountMinor != null) ...[
-                          const SizedBox(height: AppSpacing.xs),
-                          MoneyText(
-                            nextAction.amountMinor!,
-                            currencyCode: currency,
-                            style: context.text.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-
-            // Upcoming bills + left of budget ----------------------------
-            Row(
+          ],
+          // Balance + available to spend: one hero card, one
+          // dominant number. (These used to be two stacked cards
+          // both shouting the same PKR 0 in the empty state.)
+          SectionCard(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: SectionCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          context.strings.upcomingBills,
-                          style: context.text.titleSmall,
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        if (bills.isEmpty)
-                          Text(
-                            'None due in 30 days',
-                            style: context.text.bodySmall,
-                          )
-                        else ...[
-                          MoneyText(
-                            bills.fold<int>(0, (s, b) => s + b.amountMinor),
-                            currencyCode: currency,
-                            style: context.text.titleLarge,
-                          ),
-                          Text(
-                            '${bills.first.name} due '
-                            '${formatDate(bills.first.dueDate)}',
-                            style: context.text.bodySmall,
-                          ),
-                        ],
-                        _CardLink(
-                          label: context.strings.viewPlan,
-                          onPressed: () => onOpenTab(2),
-                        ),
-                      ],
-                    ),
-                  ),
+                Text(
+                  context.strings.totalBalance,
+                  style: context.text.labelMedium,
                 ),
+                const SizedBox(height: AppSpacing.xs),
+                MoneyText(
+                  balance,
+                  currencyCode: currency,
+                  style: context.text.displaySmall,
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  // Phase 15 cash-only: one hisaab, entered by
+                  // the user / AI chat. No bank/wallet accounts.
+                  'Cash hisaab — jo entry aap ya AI kare, wahi '
+                  'ginti hai.',
+                  style: context.text.bodySmall,
+                ),
+                const Divider(height: AppSpacing.xl),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        context.strings.availableToSpend,
+                        style: context.text.titleSmall,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          _showAvailableBreakdown(context, available, currency),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsetsDirectional.only(
+                          start: AppSpacing.sm,
+                        ),
+                        alignment: Alignment.centerRight,
+                      ),
+                      child: const Text('How this is calculated'),
+                    ),
+                  ],
+                ),
+                MoneyText(
+                  available.availableMinor,
+                  currencyCode: currency,
+                  style: context.text.titleLarge,
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(_availableCopy(available), style: context.text.bodySmall),
+                const SizedBox(height: AppSpacing.lg),
+                // Both entry points are neutral: the solid-accent
+                // FAB is the one primary Add action, so the accent
+                // stays sparing instead of appearing four times.
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => showAddTransactionSheet(
+                          context,
+                          initialType: TxType.expense,
+                        ),
+                        icon: const Icon(Icons.remove, size: 18),
+                        label: Text(context.strings.addExpense),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => showAddTransactionSheet(
+                          context,
+                          initialType: TxType.income,
+                        ),
+                        icon: const Icon(Icons.add, size: 18),
+                        label: Text(context.strings.addIncome),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+
+          // Report (own widget: changing the period rebuilds only
+          // this card, not the whole screen).
+          _ReportCard(onOpenInsights: () => onOpenTab(3)),
+          const SizedBox(height: AppSpacing.lg),
+
+          // Next action -------------------------------------------------
+          SectionCard(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.lightbulb_outline, color: context.secondaryText),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
-                  child: SectionCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          context.strings.leftOfBudget,
-                          style: context.text.titleSmall,
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        if (leftOfBudget == null)
-                          Text('No budget yet', style: context.text.bodySmall)
-                        else
-                          MoneyText(
-                            leftOfBudget,
-                            currencyCode: currency,
-                            style: context.text.titleLarge,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(nextAction.title, style: context.text.titleSmall),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(nextAction.detail, style: context.text.bodySmall),
+                      if (nextAction.amountMinor != null) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        MoneyText(
+                          nextAction.amountMinor!,
+                          currencyCode: currency,
+                          style: context.text.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
                           ),
-                        Text('This month', style: context.text.bodySmall),
-                        _CardLink(
-                          label: context.strings.viewBudgets,
-                          onPressed: () => onOpenTab(2),
                         ),
                       ],
-                    ),
+                    ],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: AppSpacing.lg),
+          ),
+          const SizedBox(height: AppSpacing.lg),
 
-            // Recent transactions ----------------------------------------
-            SectionCard(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.lg,
-                    ),
-                    child: SectionHeader(
-                      title: context.strings.recentActivity,
-                      actionLabel: context.strings.seeAll,
-                      onAction: () => onOpenTab(1),
-                    ),
+          // Upcoming bills + left of budget ----------------------------
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: SectionCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        context.strings.upcomingBills,
+                        style: context.text.titleSmall,
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      if (bills.isEmpty)
+                        Text(
+                          'None due in 30 days',
+                          style: context.text.bodySmall,
+                        )
+                      else ...[
+                        MoneyText(
+                          bills.fold<int>(0, (s, b) => s + b.amountMinor),
+                          currencyCode: currency,
+                          style: context.text.titleLarge,
+                        ),
+                        Text(
+                          '${bills.first.name} due '
+                          '${formatDate(bills.first.dueDate)}',
+                          style: context.text.bodySmall,
+                        ),
+                      ],
+                      _CardLink(
+                        label: context.strings.viewPlan,
+                        onPressed: () => onOpenTab(2),
+                      ),
+                    ],
                   ),
-                  if (recent.isEmpty)
-                    const EmptyState(
-                      compact: true,
-                      icon: Icons.receipt_long_outlined,
-                      title: 'No transactions yet',
-                      message:
-                          'Your latest income and spending will appear here.',
-                    )
-                  else
-                    for (final transaction in recent.take(5))
-                      TransactionTile(
-                        transaction: transaction,
-                        currencyCode: currency,
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => TransactionDetailScreen(
-                              transactionId: transaction.id,
-                            ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: SectionCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        context.strings.leftOfBudget,
+                        style: context.text.titleSmall,
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      if (leftOfBudget == null)
+                        Text('No budget yet', style: context.text.bodySmall)
+                      else
+                        MoneyText(
+                          leftOfBudget,
+                          currencyCode: currency,
+                          style: context.text.titleLarge,
+                        ),
+                      Text('This month', style: context.text.bodySmall),
+                      _CardLink(
+                        label: context.strings.viewBudgets,
+                        onPressed: () => onOpenTab(2),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.lg),
+
+          // Recent transactions ----------------------------------------
+          SectionCard(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.lg,
+                  ),
+                  child: SectionHeader(
+                    title: context.strings.recentActivity,
+                    actionLabel: context.strings.seeAll,
+                    onAction: () => onOpenTab(1),
+                  ),
+                ),
+                if (recent.isEmpty)
+                  const EmptyState(
+                    compact: true,
+                    icon: Icons.receipt_long_outlined,
+                    title: 'No transactions yet',
+                    message:
+                        'Your latest income and spending will appear here.',
+                  )
+                else
+                  for (final transaction in recent.take(5))
+                    TransactionTile(
+                      transaction: transaction,
+                      currencyCode: currency,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => TransactionDetailScreen(
+                            transactionId: transaction.id,
                           ),
                         ),
                       ),
-                ],
-              ),
+                    ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

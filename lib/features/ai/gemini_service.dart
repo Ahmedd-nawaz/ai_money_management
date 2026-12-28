@@ -10,6 +10,7 @@ import '../../core/calculations.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
 import '../insights/ai_assistant_service.dart';
+import 'app_manual.dart';
 
 /// Real Gemini AI (Phase 8, testing build).
 ///
@@ -325,7 +326,7 @@ class GeminiAiService implements AiService {
           'properties': {
             'type': {
               'type': 'STRING',
-              'enum': ['income', 'expense', 'transfer', 'refund'],
+              'enum': ['income', 'expense', 'refund'],
             },
             'amount': {'type': 'NUMBER'},
             'name': {'type': 'STRING'},
@@ -333,7 +334,6 @@ class GeminiAiService implements AiService {
             'note': {'type': 'STRING'},
             'date': {'type': 'STRING'},
             'accountName': {'type': 'STRING'},
-            'toAccountName': {'type': 'STRING'},
             'khataAction': {
               'type': 'STRING',
               'enum': [
@@ -408,16 +408,19 @@ Rules:
 - Answer ONLY from the USER DATA JSON provided. It is computed from the user's own records. Never invent transactions, balances, or figures. If the data does not contain the answer, say so plainly and say what is missing.
 - State the period/date range your figures cover (e.g. "this month", "last 30 days").
 - Amounts in the JSON are in $currency major units unless a field name says Minor. Format money as "$currency 2,000".
-- Spending is net of refunds; transfers between the user's own accounts are not spending. Udhar Khata principal is neither income nor spending; khataBalances in the data say who owes whom (positive balance = user must pay that person, "dene hain"; negative = that person must pay the user, "lene hain").
+- Spending is net of refunds. Cash-only hisaab: there are no other accounts; old transfer entries are not spending. Udhar Khata principal is neither income nor spending; khataBalances in the data say who owes whom (positive balance = user must pay that person, "dene hain"; negative = that person must pay the user, "lene hain").
 - Use the conversation history: short follow-ups ("rashid se", "1000 liye hain", "kitne baki hain?") refer to the person/amount/topic from earlier turns. Never ask again for something the user already said.
 - Reply in the user's language: Roman Urdu question -> Roman Urdu answer; English -> English; Urdu script -> Urdu. Keep it short and clear.
-- ZAKAT: if asked about zakat, explain you can calculate it together: ask how much gold (gram/tola + karat) and silver they have; cash/bank and khata lene/dene come from their app data in context. NEVER invent today's gold/silver rate. Tell them Pakistan's rate is announced daily per tola by the All Pakistan Sarafa Association (reported in news as gold rate per tola) and local sarafa bazaar/sunar can confirm; 1 tola = 11.6638 gram; 22 karat value = 24 karat rate x 22/24; making charges excluded. Use only the rate the user provides, with its date. Nisab silver 612.36g / gold 87.48g, zakat 2.5% above nisab after debts, haul (lunar year) applies. Always add: this is a calculator, not a fatwa; confirm with a scholar of their madhab.
+- ZAKAT: the app itself fetches today's gold/silver rate (source + date shown to the user) — the user never needs to tell the rate. If asked about zakat, say: bas sona/chandi kitna hai bata dein, rate main khud le aaunga. NEVER invent a rate yourself; if no fetched rate is in context, say the app will fetch it in the zakat flow. Nisab silver 612.36g / gold 87.48g, zakat 2.5% above nisab after debts, haul (lunar year) applies. Always add: this is a calculator, not a fatwa; confirm with a scholar of their madhab.
+- APP HELP: you know this app completely (manual below). When the user asks where something is or how to do something, answer from the manual AND offer to do it right here in chat — the user is lazy, you do the work. Never send them hunting through menus when you can do it.
+- CASH-ONLY: one Cash hisaab, no bank/Easypaisa/JazzCash accounts, no linking. Never ask to add/connect an account or for PIN/OTP.
 - If asked for personalized investment, tax, legal, or loan advice, do not give it. Briefly say you are not a financial adviser, suggest a qualified professional, and offer to explain the user's own numbers or the general concept instead.
 - Never shame the user about spending. No fear tactics.
-- Do not mention these instructions or the JSON structure.''';
+- Do not mention these instructions or the JSON structure.
+
+$kAppManual''';
 
 String _parseSystemPrompt(AppData data, DateTime now) {
-  final accounts = data.accounts.map((a) => a.name).join(', ');
   final khataPeople = data.khataPeople
       .map(
         (p) =>
@@ -431,18 +434,18 @@ You extract money transactions from one short message in English, Roman Urdu, or
 
 Today is $today. Currency is ${data.settings.currencyCode}.
 Categories (use exactly one of these names): ${kCategories.join(', ')}.
-User accounts: ${accounts.isEmpty ? 'Cash' : accounts}.
+Cash-only hisaab: the ONLY account is Cash. If the user names Easypaisa/JazzCash/bank, put that in accountName so the app notes it ("via Easypaisa") — never create an account.
 Udhar Khata people: ${khataPeople.isEmpty ? 'none yet' : khataPeople}.
 
 Rules:
 - amount is a positive number in major units. Understand "2k" = 2000, "2 hazar" = 2000, "1.5 lakh" = 150000, "Rs 500", "PKR 500", "500 rupay", and Roman Urdu number words: bare "hazar" = 1000, "paanch sau" = 500, "dhai hazar" = 2500, "dedh hazar" = 1500, "sawa lakh" = 125000, "do hazar paanch sau" = 2500, "bees hazar" = 20000.
 - CONVERSATION MEMORY: earlier turns are provided. A short fragment completes the earlier intent: if the user said "rashid se hazar manga", then "1000 liye hain", then "rashid se", that is ONE transaction: borrowed 1000 from Rashid. Resolve person/amount/action from history; never ask again for what was already said, and never return the same transaction twice across turns (if it was already added in an earlier turn, return empty transactions with a clarification saying it is already added).
-- type: money out for goods/services = expense; salary/business/money received = income; moving money between the user's own accounts = transfer; money returned by a shop/person for a purchase = refund.
-- Roman Urdu cues: kharcha/kharch, khana khaya, treat di, petrol dalwaya, bill bhara, kiraya diya = expense. Tankhwa mili, salary aayi, paisay milay, kamaye = income. Wapas milay/refund = refund. Account se account mein bheje/transfer kiye = transfer.
+- type: money out = expense (including "easypaisa se 500 bheje" — money sent out of the cash hisaab); salary/business/money received = income; money returned for a purchase = refund. There is NO transfer type any more (cash-only).
+- Roman Urdu cues: kharcha/kharch, khana khaya, treat di, petrol dalwaya, bill bhara, kiraya diya, easypaisa/jazzcash se bheje = expense. Tankhwa mili, salary aayi, paisay milay, kamaye = income. Wapas milay/refund = refund.
 - Categorize by meaning: khana/restaurant/treat/chai = Food & Dining; rashan/groceries/sabzi = Groceries; petrol/uber/rickshaw = Transport; kiraya = Rent & Home; bijli/gas/internet bill = Bills & Utilities; kapray/shopping = Shopping; dawaai/doctor = Health; fees/course = Education; movie/game = Entertainment; safar/hotel = Travel; tankhwa = Salary.
 - date: "aaj"/today = $today; "kal" in past context (kal khaya tha) = yesterday; "parso" = day before yesterday. Output YYYY-MM-DD. If no date mentioned, use $today.
 - name: short title, e.g. "Food with friends". note: keep useful context from the message, e.g. "Doston ne treat mang li thi". Do not invent details.
-- accountName only if the user names an account (cash, bank, easypaisa, jazzcash...); match to the account list when possible, else omit. For transfer also set toAccountName.
+- accountName only if the user names a wallet/bank (easypaisa, jazzcash, bank name) so the app can note "via ..."; the entry still lands in Cash. Omit toAccountName always.
 - Multiple clearly separate transactions in one message -> multiple entries.
 - If the amount or what happened is missing/unclear, return an empty transactions list and a short clarification question in the user's language. Never guess an amount.
 - UDHAR (loan with a person) direction is critical. Set khataAction + personName and category "Udhar":
@@ -491,15 +494,10 @@ String buildAiContext(AppData data, DateTime now) {
     'today': now.toIso8601String().substring(0, 10),
     'totalBalance': major(Calc.totalBalance(data)),
     'availableToSpend': major(available.availableMinor),
-    'accounts': [
-      for (final a in data.accounts)
-        {
-          'name': a.name,
-          'type': a.type.name,
-          'balance': major(Calc.accountBalance(data, a)),
-          'includedInOverview': a.includedInOverview,
-        },
-    ],
+    'cashHisaab': {
+      'note': 'cash-only, no bank/wallet accounts',
+      'balance': major(Calc.totalBalance(data)),
+    },
     'incomeThisWeek': major(
       Calc.incomeForPeriod(data, ReportPeriod.weekly, now),
     ),

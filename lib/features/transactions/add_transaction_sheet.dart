@@ -122,10 +122,10 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
 
   @override
   Widget build(BuildContext context) {
-    // Only accounts + currency are rendered here; typing in the form
+    // Only currency is rendered here (cash-only, Phase 15); typing in the form
     // or unrelated data changes must not rebuild the whole sheet.
-    final (accounts, currency) = ref.watch(
-      appDataProvider.select((d) => (d.accounts, d.settings.currencyCode)),
+    final currency = ref.watch(
+      appDataProvider.select((d) => d.settings.currencyCode),
     );
     return FormSheetGuard(
       isDirty: () => _isDirty,
@@ -155,10 +155,6 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                       label: Text('Expense'),
                     ),
                     ButtonSegment(value: TxType.income, label: Text('Income')),
-                    ButtonSegment(
-                      value: TxType.transfer,
-                      label: Text('Transfer'),
-                    ),
                     ButtonSegment(value: TxType.refund, label: Text('Refund')),
                   ],
                   selected: {_type},
@@ -208,41 +204,6 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                   ),
                 if (_type != TxType.transfer)
                   const SizedBox(height: AppSpacing.md),
-                DropdownButtonFormField<String>(
-                  initialValue:
-                      _accountId ??
-                      (accounts.isEmpty ? null : accounts.first.id),
-                  decoration: InputDecoration(
-                    labelText: _type == TxType.transfer
-                        ? 'From account'
-                        : 'Account',
-                  ),
-                  items: accounts
-                      .map(
-                        (a) =>
-                            DropdownMenuItem(value: a.id, child: Text(a.name)),
-                      )
-                      .toList(),
-                  onChanged: (value) => setState(() => _accountId = value),
-                ),
-                if (_type == TxType.transfer) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  DropdownButtonFormField<String>(
-                    initialValue: _toAccountId,
-                    decoration: const InputDecoration(labelText: 'To account'),
-                    items: accounts
-                        .map(
-                          (a) => DropdownMenuItem(
-                            value: a.id,
-                            child: Text(a.name),
-                          ),
-                        )
-                        .toList(),
-                    validator: (value) =>
-                        value == null ? 'Choose the destination account' : null,
-                    onChanged: (value) => setState(() => _toAccountId = value),
-                  ),
-                ],
                 const SizedBox(height: AppSpacing.md),
                 ListTile(
                   contentPadding: EdgeInsets.zero,

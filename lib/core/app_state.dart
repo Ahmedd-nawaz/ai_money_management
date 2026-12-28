@@ -102,9 +102,31 @@ class AppDataController extends Notifier<AppData> {
   void switchOwner(String? ownerId, AppData data) {
     _flushSave();
     _ownerId = ownerId;
-    state = data;
-    _pendingSave = data;
+    // Phase 15 cash-only merge on every owner switch (guest claim,
+    // sign-in cache, sign-out guest doc).
+    final merge = mergeAccountsIntoCash(data);
+    state = merge.data;
+    _pendingSave = merge.data;
     _flushSave();
+    _emitCashMerge(merge);
+  }
+
+  /// Queues a cash merge for sync: merged bank/wallet accounts are
+  /// tombstoned, reassigned records + Cash are dirty. Guest merges
+  /// emit too but the coordinator ignores guest changes.
+  void _emitCashMerge(CashMergeResult merge) {
+    if (!merge.changed) return;
+    _emit(
+      CoreChange(
+        accountIds: merge.cashChanged
+            ? {merge.data.accounts.first.id}
+            : const {},
+        deletedAccounts: merge.mergedAccounts,
+        transactionIds: merge.changedTransactionIds,
+        khataEntryIds: merge.changedKhataEntryIds,
+        recordIds: merge.changedRecordKeys,
+      ),
+    );
   }
 
   /// Account deletion (Phase 10), called ONLY after the server
@@ -131,9 +153,14 @@ class AppDataController extends Notifier<AppData> {
   /// Applies a sync outcome to the current owner's cache without
   /// re-marking records dirty.
   void replaceFromSync(AppData data) {
-    state = data;
-    _pendingSave = data;
+    // A pull from an older app version may reintroduce bank/wallet
+    // accounts; merge again and queue tombstones so the next sync
+    // archives them in the cloud. No merge = no emit = no loop.
+    final merge = mergeAccountsIntoCash(data);
+    state = merge.data;
+    _pendingSave = merge.data;
     _flushSave();
+    _emitCashMerge(merge);
   }
 
   @override
@@ -141,7 +168,7 @@ class AppDataController extends Notifier<AppData> {
     _prefs = ref.read(sharedPreferencesProvider);
     // Flush any debounced save if the provider is torn down.
     ref.onDispose(_flushSave);
-    return ref.read(initialDataProvider);
+    return mergeAccountsIntoCash(ref.read(initialDataProvider)).data;
   }
 
   void _update(AppData next) {
@@ -179,7 +206,19 @@ class AppDataController extends Notifier<AppData> {
 
   // ---- Transactions ---------------------------------------------------
   void addTransaction(Transaction transaction) {
-    final stamped = transaction.copyWith(updatedAt: DateTime.now());
+    // Cash-only: every entry lands in Cash whatever account an old
+    // form/trash payload/AI parse named (name kept in the note by
+    // callers that know it, e.g. "easypaisa se bheje").
+    final cashId = state.accounts.isEmpty
+        ? transaction.accountId
+        : state.accounts.first.id;
+    final stamped = transaction.copyWith(
+      accountId: cashId,
+      toAccountId: transaction.type == TxType.transfer
+          ? cashId
+          : transaction.toAccountId,
+      updatedAt: DateTime.now(),
+    );
     _update(state.copyWith(transactions: [stamped, ...state.transactions]));
     _emit(CoreChange(transactionIds: {stamped.id}));
   }
@@ -266,9 +305,14 @@ class AppDataController extends Notifier<AppData> {
   }
 
   // ---- Accounts -------------------------------------------------------
+  /// Phase 15 cash-only: no new bank/wallet accounts can be
+  /// created. Kept as a guard so old call sites cannot resurrect
+  /// presets; the single Cash account is edited via updateAccount.
   void addAccount(Account account) {
+    if (!isCashAccountRecord(account)) return;
+    if (state.accounts.isNotEmpty) return;
     final stamped = account.copyWith(updatedAt: DateTime.now());
-    _update(state.copyWith(accounts: [...state.accounts, stamped]));
+    _update(state.copyWith(accounts: [stamped]));
     _emit(CoreChange(accountIds: {stamped.id}));
   }
 
@@ -290,8 +334,7 @@ class AppDataController extends Notifier<AppData> {
     _emit(CoreChange(accountIds: {stamped.id}));
   }
 
-  static bool _isCashAccount(Account a) =>
-      a.preset == 'cash' || (a.type == AccountType.cash && a.name == 'Cash');
+  static bool _isCashAccount(Account a) => isCashAccountRecord(a);
 
   void deleteAccount(String id) {
     // Cash can never be deleted/archived (always ON).
@@ -523,9 +566,8 @@ class AppDataController extends Notifier<AppData> {
       amountMinor: amountMinor,
       dateTime: dateTime ?? DateTime.now(),
       note: note,
-      accountId:
-          accountId ??
-          (state.accounts.isEmpty ? null : state.accounts.first.id),
+      // Cash-only: ignore any legacy accountId.
+      accountId: state.accounts.isEmpty ? null : state.accounts.first.id,
       updatedAt: DateTime.now(),
       dueAt: dueAt,
     );
@@ -552,16 +594,20 @@ class AppDataController extends Notifier<AppData> {
 
   /// Restores a deleted entry + linked transaction (Undo).
   void restoreKhataEntry(KhataEntry entry, Transaction? transaction) {
+    final cashId = state.accounts.isEmpty ? null : state.accounts.first.id;
     _update(
       state.copyWith(
         khataEntries: [
-          entry.copyWith(updatedAt: DateTime.now()),
+          entry.copyWith(updatedAt: DateTime.now(), accountId: cashId),
           ...state.khataEntries.where((e) => e.id != entry.id),
         ],
         transactions: transaction == null
             ? state.transactions
             : [
-                transaction.copyWith(updatedAt: DateTime.now()),
+                transaction.copyWith(
+                  updatedAt: DateTime.now(),
+                  accountId: cashId ?? transaction.accountId,
+                ),
                 ...state.transactions.where((t) => t.id != transaction.id),
               ],
       ),
@@ -1020,9 +1066,11 @@ class AppDataController extends Notifier<AppData> {
         for (final tx in (payload['transactions'] as List? ?? const [])) {
           addTransaction(Transaction.fromJson(tx as Map<String, dynamic>));
         }
+        final cashId = state.accounts.isEmpty ? null : state.accounts.first.id;
         final payments = [
           for (final pay in (payload['payments'] as List? ?? const []))
-            CommitteePayment.fromJson(pay as Map<String, dynamic>),
+            CommitteePayment.fromJson(pay as Map<String, dynamic>)
+                .copyWith(accountId: cashId),
         ];
         _update(
           state.copyWith(

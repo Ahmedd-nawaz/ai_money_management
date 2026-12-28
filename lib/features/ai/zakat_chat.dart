@@ -1,20 +1,20 @@
 import '../../core/calculations.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
+import '../zakat/metal_rates.dart';
 
-/// Phase 14 guided zakat in AI chat (Ahmed): the AI asks how much
-/// gold/silver the user has, explains how to check today's rate,
-/// takes the rate from the user (never invents a live rate), and
-/// combines it with money already in the app (accounts + khata
-/// lene/dene). Multi-turn state persists with the chat.
+/// Phase 14 guided zakat in AI chat; Phase 15 (Ahmed): the AI asks
+/// only how much gold/silver the user has and fetches today's rate
+/// itself (metal_rates.dart) — "user khud kabhi nahi bataye ga".
+/// Manual rate entry remains as override / offline fallback. The
+/// rate is never invented: fetched rates carry source + date.
 ///
-/// Rate facts (researched 2026-12-28, docs/PHASE_14_SETUP.md):
-/// Pakistan quotes 24K gold and silver per tola (All Pakistan
-/// Sarafa Gems & Jewellers Association daily announcement, also
-/// reported by news; local sarafa bazaar board can differ a
-/// little). 1 tola = 11.6638g. 22K value = 24K rate x 22/24;
-/// making charges are not zakatable value. No free authoritative
-/// API exists, so the rate is always user-provided and dated.
+/// Rate facts (researched 2026-12-28): Pakistan quotes 24K gold and
+/// silver per tola (APGJSA daily announcement, republished by
+/// news; local sarafa can differ a little). 1 tola = 11.6638g.
+/// 22K value = 24K rate x 22/24; making charges are not zakatable
+/// value. No free no-key APGJSA API exists, so fetched rates are
+/// international spot converted to PKR, labelled as such.
 const double gramsPerTola = 11.6638;
 
 enum ZakatChatStep { gold, silver, goldRate, silverRate, done }
@@ -28,6 +28,7 @@ class ZakatChatState {
     this.goldRatePerTolaMinor,
     this.silverRatePerTolaMinor,
     this.rateDateLabel,
+    this.rateSource,
   });
 
   final ZakatChatStep step;
@@ -40,6 +41,7 @@ class ZakatChatState {
   final int? goldRatePerTolaMinor;
   final int? silverRatePerTolaMinor;
   final String? rateDateLabel;
+  final String? rateSource;
 
   ZakatChatState copyWith({
     ZakatChatStep? step,
@@ -49,6 +51,7 @@ class ZakatChatState {
     int? goldRatePerTolaMinor,
     int? silverRatePerTolaMinor,
     String? rateDateLabel,
+    String? rateSource,
   }) => ZakatChatState(
     step: step ?? this.step,
     goldGrams: goldGrams ?? this.goldGrams,
@@ -58,6 +61,7 @@ class ZakatChatState {
     silverRatePerTolaMinor:
         silverRatePerTolaMinor ?? this.silverRatePerTolaMinor,
     rateDateLabel: rateDateLabel ?? this.rateDateLabel,
+    rateSource: rateSource ?? this.rateSource,
   );
 
   Map<String, dynamic> toJson() => {
@@ -68,6 +72,7 @@ class ZakatChatState {
     'goldRatePerTolaMinor': goldRatePerTolaMinor,
     'silverRatePerTolaMinor': silverRatePerTolaMinor,
     'rateDateLabel': rateDateLabel,
+    'rateSource': rateSource,
   };
 
   factory ZakatChatState.fromJson(Map<String, dynamic> j) => ZakatChatState(
@@ -78,6 +83,7 @@ class ZakatChatState {
     goldRatePerTolaMinor: (j['goldRatePerTolaMinor'] as num?)?.toInt(),
     silverRatePerTolaMinor: (j['silverRatePerTolaMinor'] as num?)?.toInt(),
     rateDateLabel: j['rateDateLabel'] as String?,
+    rateSource: j['rateSource'] as String?,
   );
 
   int get goldRatePerGramMinor =>
@@ -158,16 +164,12 @@ int? parseRatePerTolaMinor(String text) {
 /// Money already known from the app, split like the calculator.
 ({int cashMinor, int bankMinor, int receivablesMinor, int debtsMinor})
 zakatAppMoney(AppData data) {
+  // Phase 15 cash-only hisaab.
   var cash = 0;
-  var bank = 0;
   for (final account in data.accounts) {
-    final balance = Calc.accountBalance(data, account);
-    if (account.preset == 'cash' || account.type == AccountType.cash) {
-      cash += balance;
-    } else {
-      bank += balance;
-    }
+    cash += Calc.accountBalance(data, account);
   }
+  const bank = 0;
   final (dene, lene) = Calc.khataTotals(data);
   return (
     cashMinor: cash < 0 ? 0 : cash,
@@ -182,23 +184,68 @@ String zakatOpeningQuestion(AppData data) {
   final currency = data.settings.currencyCode;
   String fmt(int minor) => Money.format(minor, currency);
   return 'Zaroor dost, zakat ka hisaab karte hain 🤲\n'
-      'App se mujhe ye mil gaya hai: cash ${fmt(money.cashMinor)}, '
-      'bank/wallet ${fmt(money.bankMinor)}, khata mein lene hain '
+      'App se mujhe ye mil gaya hai: cash hisaab ${fmt(money.cashMinor)}, '
+      'khata mein lene hain '
       '${fmt(money.receivablesMinor)}, dene hain '
       '${fmt(money.debtsMinor)} (qarz minus hoga).\n'
-      'Pehle ye bata dein: aap ke paas sona kitna hai? '
+      'Aaj ka sona/chandi rate main khud le aaunga, aap ko rate batane ki zaroorat nahi. Pehle ye bata dein: aap ke paas sona kitna hai? '
       'Gram ya tola mein likh dein, maslan "2 tola 22 karat" ya '
       '"10 gram". Sona nahi hai to "nahi hai" likh dein.';
 }
 
 String zakatRateHelp() =>
-    'Rate aise milega: Pakistan mein sona/chandi ka rate roz '
-    'All Pakistan Sarafa Association announce karti hai, khabron '
-    'mein "gold rate per tola" likha aata hai; apne shehar ke '
-    'sarafa bazaar / sunar se bhi confirm kar sakte hain. '
-    '1 tola = 11.6638 gram hota hai, main per-gram khud nikaal '
-    'lunga. Rate main khud invent nahi karta, aap jo rate dein '
-    'ge wahi use hoga.';
+    'Rate main khud fetch karne ki koshish karunga (international '
+    'rate PKR mein, source aur date ke saath bataunga). Pakistan '
+    'ka sarafa rate (APGJSA roz announce karti hai) thora zyada ho '
+    'sakta hai — agar aap ke paas aaj ka sarafa rate hai to wo '
+    'likh dein, wahi use hoga. 1 tola = 11.6638 gram.';
+
+/// Phase 15: complete the flow with fetched rates (per-tola minor
+/// units), recording source + date for the reply.
+ZakatChatState applyFetchedRates(ZakatChatState state, MetalRates rates) =>
+    state.copyWith(
+      step: ZakatChatStep.done,
+      goldRatePerTolaMinor: (rates.gold24PerTolaPkr * 100).round(),
+      silverRatePerTolaMinor: (rates.silverPerTolaPkr * 100).round(),
+      rateDateLabel: rateDateLabel(rates.fetchedAt),
+      rateSource: rates.source,
+    );
+
+/// Direct "aaj sona ka rate kitna hai" answer from fetched rates.
+String metalRateAnswer(MetalRates rates, String currency) {
+  String fmt(double rupees) => Money.format((rupees * 100).round(), currency);
+  return 'Aaj ka rate le aaya dost ✨ (${rateDateLabel(rates.fetchedAt)}, '
+      'source: ${rates.source}${rates.fromCache && !rates.isToday ? ', ye cached hai — internet par fresh nahi mila' : ''})\n'
+      '• Sona 24K: ${fmt(rates.gold24PerTolaPkr)} per tola '
+      '(${fmt(rates.gold24PerGramPkr)} per gram)\n'
+      '• Sona 22K: ${fmt(rates.gold22PerTolaPkr)} per tola '
+      '(${fmt(rates.gold22PerGramPkr)} per gram)\n'
+      '• Chandi: ${fmt(rates.silverPerTolaPkr)} per tola '
+      '(${fmt(rates.silverPerGramPkr)} per gram)\n'
+      'Note: ye international rate PKR mein hai; Pakistan sarafa '
+      '(APGJSA) rate thora sa zyada hota hai. Zakat ke liye '
+      '"zakat kitni banti hai" likh dein, main isi rate se hisaab '
+      'kar dunga — sarafa rate ho to wo bhi de sakte hain.';
+}
+
+bool isMetalRateQuestion(String text) {
+  final lower = text.toLowerCase();
+  final metal =
+      lower.contains('sona') ||
+      lower.contains('gold') ||
+      lower.contains('chandi') ||
+      lower.contains('silver') ||
+      lower.contains('سونا') ||
+      lower.contains('چاندی');
+  final rate =
+      lower.contains('rate') ||
+      lower.contains('qemat') ||
+      lower.contains('qeemat') ||
+      lower.contains('price') ||
+      lower.contains('kitna') ||
+      lower.contains('bhao');
+  return metal && rate && !lower.contains('zakat');
+}
 
 /// Advances the guided flow with the user's reply. Returns the
 /// next state and the AI's reply; when step becomes done the
@@ -351,7 +398,7 @@ String zakatRateHelp() =>
   ].join(', ');
   final reply =
       'Hisaab ho gaya dost 🤲\n'
-      '• Cash + bank: ${fmt(money.cashMinor + money.bankMinor)}\n'
+      '• Cash hisaab: ${fmt(money.cashMinor + money.bankMinor)}\n'
       '• Sona: ${fmt(result.goldValueMinor)}'
       '${(state.goldGrams ?? 0) > 0 ? ' (${state.goldGrams!.toStringAsFixed(2)}g, ${state.goldKarat} karat)' : ''}\n'
       '• Chandi: ${fmt(result.silverValueMinor)}\n'
@@ -360,7 +407,7 @@ String zakatRateHelp() =>
       '• Zakatable maal: ${fmt(result.netMinor)}\n'
       '• Nisab (chandi 612.36g): ${fmt(result.nisabMinor)}\n'
       '${result.eligible ? '• Zakat (2.5%): ${fmt(result.zakatMinor)}' : '• Nisab se kam hai, is hisaab par zakat nahi banti.'}\n'
-      'Rate aap ne diya tha ($rateNote, ${formatDate(now)}). '
+      '${state.rateSource != null ? 'Rate main ne khud liya tha ($rateNote, ${state.rateDateLabel ?? formatDate(now)}, source: ${state.rateSource}). Sarafa rate mukhtalif ho to bata dein, dobara hisaab kar dunga.' : 'Rate aap ne diya tha ($rateNote, ${formatDate(now)}).'} '
       'Ye hisaab save kar diya hai — menu (☰) → Zakat calculator '
       'mein history mil jayegi.\n'
       'Note: ye calculator hai, fatwa nahi. Zakat tab wajib hoti '

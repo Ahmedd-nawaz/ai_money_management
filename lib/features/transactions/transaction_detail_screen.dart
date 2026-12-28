@@ -197,21 +197,25 @@ class _TransactionDetailScreenState
                     },
                   ),
                   const SizedBox(height: AppSpacing.md),
+                  // Phase 15 cash-only: no new transfers. A legacy
+                  // transfer keeps its segment so history stays
+                  // correct and editable.
                   SegmentedButton<TxType>(
-                    segments: const [
-                      ButtonSegment(
+                    segments: [
+                      const ButtonSegment(
                         value: TxType.expense,
                         label: Text('Expense'),
                       ),
-                      ButtonSegment(
+                      const ButtonSegment(
                         value: TxType.income,
                         label: Text('Income'),
                       ),
-                      ButtonSegment(
-                        value: TxType.transfer,
-                        label: Text('Transfer'),
-                      ),
-                      ButtonSegment(
+                      if (transaction.type == TxType.transfer)
+                        const ButtonSegment(
+                          value: TxType.transfer,
+                          label: Text('Transfer'),
+                        ),
+                      const ButtonSegment(
                         value: TxType.refund,
                         label: Text('Refund'),
                       ),

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
@@ -12,7 +13,9 @@ import '../../shared/skeleton.dart';
 
 import '../insights/ai_assistant_service.dart';
 import '../khata/khata_screens.dart';
+import '../zakat/metal_rates.dart';
 import '../transactions/transaction_detail_screen.dart';
+import 'app_manual.dart';
 import 'gemini_service.dart';
 import 'zakat_chat.dart';
 import 'voice_input.dart';
@@ -122,7 +125,8 @@ class _ChatMessage {
   );
 }
 
-class _AiChatScreenState extends ConsumerState<AiChatScreen> {
+class _AiChatScreenState extends ConsumerState<AiChatScreen>
+    with WidgetsBindingObserver {
   final _inputController = TextEditingController();
   final _scrollController = ScrollController();
   final List<_ChatMessage> _messages = [];
@@ -153,14 +157,43 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadHistory();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _inputController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  double _lastKeyboardInset = 0;
+
+  /// Phase 15 (Ahmed): keyboard khulne par aakhri messages keyboard
+  /// ke neeche reh jate thay. Jab keyboard upar aaye to list ko
+  /// bottom par le jao (agar user pehle se neeche ke qareeb tha —
+  /// purani chat parh raha ho to zabardasti na ghaseeto), aur
+  /// keyboard band honay par bhi bottom par rakho. Composer
+  /// Scaffold resize se keyboard ke saath upar/neeche hota hai.
+  @override
+  void didChangeMetrics() {
+    final inset = WidgetsBinding
+        .instance
+        .platformDispatcher
+        .views
+        .first
+        .viewInsets
+        .bottom;
+    if (inset == _lastKeyboardInset) return;
+    final opening = inset > _lastKeyboardInset;
+    _lastKeyboardInset = inset;
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final nearBottom =
+        position.maxScrollExtent - position.pixels < 240 || opening;
+    if (nearBottom) _scrollToBottom();
   }
 
   String get _pendingKey => '${_historyKey}_pending';
@@ -304,6 +337,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       ref.read(voiceInputProvider).stop();
     }
     _inputController.clear();
+    HapticFeedback.lightImpact();
     _addMessage(_ChatMessage(isUser: true, text: text));
     setState(() => _sending = true);
     try {
@@ -407,7 +441,34 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     // Phase 14 guided zakat: an in-progress zakat conversation
     // consumes the reply (gold/silver/rate answers).
     if (_pendingZakat != null) {
-      _advanceZakat(text, data, now);
+      await _advanceZakat(text, data, now);
+      return;
+    }
+    // Phase 15: "aaj sona ka rate kitna hai" — fetch real rate,
+    // never let Gemini invent one.
+    if (isMetalRateQuestion(text) && _pending == null) {
+      final rates = await MetalRateService().todayRates();
+      if (!mounted) return;
+      _addMessage(
+        _ChatMessage(
+          isUser: false,
+          text: rates == null
+              ? 'Dost, abhi rate fetch nahi ho saka (internet check '
+                    'kar lein). Main rate invent nahi karta — thori '
+                    'der baad dobara pooch lein, ya apne sarafa ka '
+                    'aaj ka rate bata dein to zakat hisaab kar dun.'
+              : metalRateAnswer(rates, data.settings.currencyCode),
+        ),
+      );
+      return;
+    }
+    // Phase 15 app help: AI knows the whole app (manual) and
+    // answers "khata kahan hai / committee kaise banau" itself,
+    // offering to do the work here instead of sending the user
+    // hunting through menus.
+    final help = localAppHelpAnswer(text);
+    if (help != null && _pending == null) {
+      _addMessage(_ChatMessage(isUser: false, text: help));
       return;
     }
     // Phase 13 committee intent.
@@ -979,36 +1040,34 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           '${parsed.dueAt == null ? '' : ' · due ${formatDate(parsed.dueAt!)} — waqt par yaad dila dunga!'}',
         );
       } else {
-        final accountId = _matchAccountId(parsed.accountName, data);
-        final toAccountId = parsed.toAccountName == null
-            ? null
-            : _matchAccountId(parsed.toAccountName, data);
-        if (parsed.type == TxType.transfer &&
-            (toAccountId == null || toAccountId == accountId)) {
-          summary.add(
-            'Transfer add nahi kiya — do alag accounts clear '
-            'nahi thay. Manual add kar lein.',
-          );
-          continue;
-        }
+        // Phase 15 cash-only: everything lands in Cash. A named
+        // wallet/bank ("easypaisa se 500 bheje") is kept in the
+        // note, never turned into an account; a Gemini "transfer"
+        // becomes money out (expense) since there is no second
+        // account.
+        final cashId = data.accounts.isEmpty ? '' : data.accounts.first.id;
+        final via = parsed.accountName?.trim();
+        final note = via == null || via.isEmpty || via.toLowerCase() == 'cash'
+            ? parsed.note
+            : (parsed.note.isEmpty ? 'via $via' : '${parsed.note} · via $via');
+        final type = parsed.type == TxType.transfer
+            ? TxType.expense
+            : parsed.type;
         final transaction = Transaction(
           id: newId(),
           name: parsed.name,
           amountMinor: parsed.amountMinor,
-          type: parsed.type,
-          category: parsed.type == TxType.transfer
-              ? 'Transfer'
-              : parsed.category,
-          accountId: accountId,
-          toAccountId: parsed.type == TxType.transfer ? toAccountId : null,
+          type: type,
+          category: parsed.category == 'Transfer' ? 'Other' : parsed.category,
+          accountId: cashId,
           date: parsed.date,
-          note: parsed.note,
+          note: note,
           source: 'ai_quick_add',
         );
         controller.addTransaction(transaction);
         txIds.add(transaction.id);
         summary.add(
-          '${parsed.type.label}: '
+          '${type.label}: '
           '${Money.format(parsed.amountMinor, currency)} · '
           '${parsed.category} · ${parsed.name}',
         );
@@ -1110,24 +1169,33 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     );
   }
 
-  String _matchAccountId(String? name, AppData data) {
-    if (data.accounts.isEmpty) return '';
-    if (name != null) {
-      final needle = name.toLowerCase();
-      for (final account in data.accounts) {
-        final candidate = account.name.toLowerCase();
-        if (candidate == needle ||
-            candidate.contains(needle) ||
-            needle.contains(candidate)) {
-          return account.id;
-        }
+  Future<void> _advanceZakat(String text, AppData data, DateTime now) async {
+    var (next, reply) = advanceZakatChat(_pendingZakat!, text, data);
+    // Phase 15: when the flow reaches "rate bata dein", fetch
+    // today's rate ourselves instead of asking the lazy user.
+    // Manual entry remains if fetch fails (offline/stale handled
+    // in the service; stale cache is date-labelled in the reply).
+    if (next.step == ZakatChatStep.goldRate ||
+        next.step == ZakatChatStep.silverRate) {
+      _addMessage(
+        _ChatMessage(
+          isUser: false,
+          text:
+              'Rate aap ko batane ki zaroorat nahi dost, '
+              'aaj ka rate main khud le kar aata hun… ✨',
+        ),
+      );
+      final rates = await MetalRateService().todayRates();
+      if (!mounted) return;
+      if (rates != null) {
+        next = applyFetchedRates(next, rates);
+        reply = '';
+      } else {
+        reply =
+            'Dost, abhi internet se rate nahi mil saka aur main '
+            'rate invent nahi karta. $reply';
       }
     }
-    return data.accounts.first.id;
-  }
-
-  void _advanceZakat(String text, AppData data, DateTime now) {
-    final (next, reply) = advanceZakatChat(_pendingZakat!, text, data);
     if (next.step != ZakatChatStep.done) {
       _pendingZakat = next;
       _persistPending();
@@ -1292,6 +1360,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   Widget build(BuildContext context) {
     final ai = ref.watch(aiServiceProvider);
     return Scaffold(
+      // Composer rides the keyboard; list shrinks above it.
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1604,12 +1674,28 @@ class _Bubble extends StatelessWidget {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        message.undone
-                            ? Icons.undo_outlined
-                            : Icons.check_circle_outline,
-                        size: 16,
-                        color: context.secondaryText,
+                      // Phase 15 alive: the check pops in once —
+                      // meaningful completion, not decoration.
+                      TweenAnimationBuilder<double>(
+                        tween: Tween(
+                          begin: MediaQuery.disableAnimationsOf(context)
+                              ? 1
+                              : 0.4,
+                          end: 1,
+                        ),
+                        duration: const Duration(milliseconds: 300),
+                        curve: Curves.easeOutBack,
+                        builder: (context, scale, child) =>
+                            Transform.scale(scale: scale, child: child),
+                        child: Icon(
+                          message.undone
+                              ? Icons.undo_outlined
+                              : Icons.check_circle,
+                          size: 16,
+                          color: message.undone
+                              ? context.secondaryText
+                              : context.positiveColor,
+                        ),
                       ),
                       const SizedBox(width: AppSpacing.xs),
                       Expanded(

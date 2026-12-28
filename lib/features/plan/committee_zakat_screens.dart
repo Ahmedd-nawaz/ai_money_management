@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../zakat/metal_rates.dart';
 import '../../app/strings.dart';
 import '../../app/theme.dart';
 import '../../core/app_state.dart';
@@ -613,6 +614,8 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
   String _basis = 'silver';
   DateTime? _anniversary;
   bool _prefilled = false;
+  String? _rateLabel;
+  bool _fetchingRate = false;
 
   @override
   void dispose() {
@@ -657,16 +660,14 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
     _prefilled = true;
     final latest = data.zakatRecords.isEmpty ? null : data.zakatRecords.first;
     String major(int minor) => (minor / 100).toStringAsFixed(0);
+    // Phase 15 cash-only: cash prefill is the Cash hisaab balance.
+    // Bank/wallet zakatable money is typed manually below (it is
+    // an asset the user declares, not an app account).
     var cash = 0;
-    var bank = 0;
     for (final account in data.accounts) {
-      final balance = Calc.accountBalance(data, account);
-      if (account.preset == 'cash' || account.type == AccountType.cash) {
-        cash += balance;
-      } else {
-        bank += balance;
-      }
+      cash += Calc.accountBalance(data, account);
     }
+    final bank = latest?.bankMinor ?? 0;
     final (dene, lene) = Calc.khataTotals(data);
     _cash.text = major(cash < 0 ? 0 : cash);
     _bank.text = major(bank < 0 ? 0 : bank);
@@ -690,6 +691,32 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
     }
   }
 
+  /// Phase 15: fetch today's rate ourselves; user only overrides
+  /// if they have the local sarafa rate.
+  Future<void> _fetchRates({bool silent = false}) async {
+    if (_fetchingRate) return;
+    setState(() => _fetchingRate = true);
+    final rates = await MetalRateService().todayRates();
+    if (!mounted) return;
+    setState(() {
+      _fetchingRate = false;
+      if (rates != null) {
+        _goldRate.text = rates.gold24PerGramPkr.toStringAsFixed(0);
+        _silverRate.text = rates.silverPerGramPkr.toStringAsFixed(0);
+        _rateLabel =
+            'Aaj ka rate le aaya ✨ ${rateDateLabel(rates.fetchedAt)} · '
+            '${rates.source}. Sona 24K '
+            '${rates.gold24PerTolaPkr.toStringAsFixed(0)}/tola, chandi '
+            '${rates.silverPerTolaPkr.toStringAsFixed(0)}/tola. '
+            'Sarafa rate mukhtalif ho to khud badal dein.';
+      } else if (!silent) {
+        _rateLabel =
+            'Rate fetch nahi ho saka (internet check karein). '
+            'App rate invent nahi karta — sarafa rate khud likh dein.';
+      }
+    });
+  }
+
   Widget _field(TextEditingController c, String label, {bool decimal = true}) =>
       Padding(
         padding: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -704,7 +731,13 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
   @override
   Widget build(BuildContext context) {
     final data = ref.watch(appDataProvider);
+    final wasPrefilled = _prefilled;
     _prefill(data);
+    if (!wasPrefilled) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _fetchRates(silent: true),
+      );
+    }
     final currency = data.settings.currencyCode;
     final result = _result();
     final rateMissing = result.nisabMinor == 0;
@@ -727,19 +760,42 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
                   Text('Zakatable maal', style: context.text.titleMedium),
                   const SizedBox(height: AppSpacing.sm),
                   Text(
-                    'Cash/bank accounts se aur lene/dene khata se prefill hain — '
-                    'badal sakte hain. Sona/chandi ka rate per gram likhein: '
-                    'Pakistan mein rate per tola announce hota hai (Sarafa '
-                    'Association / khabrein / apna sarafa bazaar), 1 tola = '
-                    '11.6638 gram, to per-tola rate ko 11.6638 se divide kar '
-                    'dein. App live rate invent nahi karta — AI chat mein '
-                    '"zakat kitni banti hai" likhne se AI poochh kar hisaab '
-                    'kar dega.',
+                    'Cash hisaab aur lene/dene khata se prefill hain — '
+                    'badal sakte hain. Aaj ka sona/chandi rate app khud '
+                    'le aata hai (international rate PKR mein, source + '
+                    'date neeche); Pakistan sarafa rate thora zyada ho '
+                    'sakta hai, wo ho to khud likh dein. AI chat mein '
+                    '"zakat kitni banti hai" likhne se AI khud rate le '
+                    'kar hisaab kar dega.',
                     style: context.text.bodySmall,
                   ),
                   const SizedBox(height: AppSpacing.md),
+                  OutlinedButton.icon(
+                    key: const ValueKey('zakat_fetch_rate'),
+                    onPressed: _fetchingRate ? null : () => _fetchRates(),
+                    icon: _fetchingRate
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh_outlined),
+                    label: Text(
+                      _fetchingRate
+                          ? 'Rate le raha hun…'
+                          : 'Aaj ka rate le aao',
+                    ),
+                  ),
+                  if (_rateLabel != null) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(_rateLabel!, style: context.text.bodySmall),
+                  ],
+                  const SizedBox(height: AppSpacing.md),
                   _field(_cash, 'Cash (ghar par) $currency'),
-                  _field(_bank, 'Bank / wallet balances $currency'),
+                  _field(
+                    _bank,
+                    'Bank/wallet mein para paisa (khud likhein) $currency',
+                  ),
                   Row(
                     children: [
                       Expanded(child: _field(_goldGrams, 'Sona (grams)')),

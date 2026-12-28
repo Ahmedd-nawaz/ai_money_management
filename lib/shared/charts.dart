@@ -41,20 +41,30 @@ class IncomeExpenseBars extends StatelessWidget {
       0,
       (m, b) => math.max(m, math.max(b.$2, b.$3.abs())),
     );
+    // Phase 15 alive: bars draw in once (450ms), reduced-motion
+    // shows them immediately. Rebuilds with new data animate from
+    // the current progress, never replay from zero on scroll.
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Semantics(
       label: 'Income versus spending chart with ${buckets.length} periods',
       child: RepaintBoundary(
         child: SizedBox(
           height: height,
-          child: CustomPaint(
-            size: Size.infinite,
-            painter: _BarsPainter(
-              buckets: buckets,
-              maxValue: maxValue,
-              incomeColor: context.positiveColor,
-              spentColor: context.expenseChartColor,
-              labelColor: context.secondaryText,
-              gridColor: context.borderColor,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: reduceMotion ? 1 : 0, end: 1),
+            duration: const Duration(milliseconds: 450),
+            curve: Curves.easeOutCubic,
+            builder: (context, progress, _) => CustomPaint(
+              size: Size.infinite,
+              painter: _BarsPainter(
+                buckets: buckets,
+                maxValue: maxValue,
+                incomeColor: context.positiveColor,
+                spentColor: context.expenseChartColor,
+                labelColor: context.secondaryText,
+                gridColor: context.borderColor,
+                progress: progress,
+              ),
             ),
           ),
         ),
@@ -71,6 +81,7 @@ class _BarsPainter extends CustomPainter {
     required this.spentColor,
     required this.labelColor,
     required this.gridColor,
+    this.progress = 1,
   });
 
   final List<(String, int, int)> buckets;
@@ -79,6 +90,7 @@ class _BarsPainter extends CustomPainter {
   final Color spentColor;
   final Color labelColor;
   final Color gridColor;
+  final double progress;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -137,7 +149,8 @@ class _BarsPainter extends CustomPainter {
       old.incomeColor != incomeColor ||
       old.spentColor != spentColor ||
       old.labelColor != labelColor ||
-      old.gridColor != gridColor;
+      old.gridColor != gridColor ||
+      old.progress != progress;
 }
 
 /// Donut chart for category shares. [slices] are (label, valueMinor).

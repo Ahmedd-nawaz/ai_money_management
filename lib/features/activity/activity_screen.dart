@@ -86,9 +86,9 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     final days = groups.keys.toList()..sort((a, b) => b.compareTo(a));
 
     return Scaffold(
-      appBar: AppBar(
-        leading: MenuButton(onPressed: widget.onOpenMenu),
-        title: Text(context.strings.activity),
+      appBar: AppHeaderBar(
+        onOpenMenu: widget.onOpenMenu,
+        tabLabel: context.strings.activity,
       ),
       body: Column(
         children: [
