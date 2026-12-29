@@ -135,8 +135,7 @@ DateTime _nextNineAm(DateTime now) {
 
 bool _inQuietWindow(DateTime now) => now.hour >= 22 || now.hour < 7;
 
-String _shortDate(DateTime d) =>
-    '${d.day} ${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.month - 1]}';
+String _shortDate(DateTime d) => '${d.day} ${monthName(d.month)}';
 
 /// Day-before + due-day 09:00 slots for [dueDate] that are still in
 /// the future. Empty when both slots have passed (overdue handling
@@ -309,29 +308,29 @@ ReminderPlan buildReminderPlan(AppData data, DateTime now) {
             // like a message you open at once — never generic.
             title: switch ((slot, pay)) {
               ('before', true) => trTemplate(
-                'Tomorrow you pay {name} {amount} dost 💸',
+                'Tomorrow you pay {name} {amount}, friend 💸',
                 {'name': person.name, 'amount': amount},
               ),
               ('before', false) => trTemplate(
-                'Tomorrow you receive {amount} from {name} dost',
+                'Tomorrow you receive {amount} from {name}, friend',
                 {'name': person.name, 'amount': amount},
               ),
               (_, true) => trTemplate(
-                'Today is the day to pay {name} {amount} dost 💸',
+                'Today is the day to pay {name} {amount}, friend 💸',
                 {'name': person.name, 'amount': amount},
               ),
               (_, false) => trTemplate(
-                'Today is the day to receive {amount} from {name} dost',
+                'Today is the day to receive {amount} from {name}, friend',
                 {'name': person.name, 'amount': amount},
               ),
             },
             body: pay
                 ? trTemplate(
-                    'You have to pay {name} {amount} — do not forget dost, tap Mark paid here and I will update the hisaab.',
+                    'You have to pay {name} {amount} — do not forget, friend. Tap Mark paid here and I will update your records.',
                     {'name': person.name, 'amount': amount},
                   )
                 : trTemplate(
-                    'You have to receive {amount} from {name} — confirm here when it arrives and I will update the hisaab.',
+                    'You have to receive {amount} from {name} — confirm here when it arrives and I will update your records.',
                     {'name': person.name, 'amount': amount},
                   ),
             payload: 'commitment:${c.id}',
@@ -349,18 +348,18 @@ ReminderPlan buildReminderPlan(AppData data, DateTime now) {
             id: reminderId('commitment:${c.id}:overdue'),
             kind: ReminderKind.commitment,
             title: pay
-                ? trTemplate('You had to pay {name} {amount} dost', {
+                ? trTemplate('You had to pay {name} {amount}, friend', {
                     'name': person.name,
                     'amount': amount,
                   })
-                : trTemplate('You had to receive {amount} from {name} dost', {
-                    'name': person.name,
-                    'amount': amount,
-                  }),
+                : trTemplate(
+                    'You had to receive {amount} from {name}, friend',
+                    {'name': person.name, 'amount': amount},
+                  ),
             body: pay
-                ? tr('Paid it? Confirm in one tap and the hisaab is clear.')
+                ? tr('Paid it? Confirm in one tap and your records are clear.')
                 : tr(
-                    'Received it? Confirm in one tap and the hisaab is clear.',
+                    'Received it? Confirm in one tap and your records are clear.',
                   ),
             payload: 'commitment:${c.id}',
             scheduledAt: _nextNineAm(now),
@@ -387,7 +386,7 @@ ReminderPlan buildReminderPlan(AppData data, DateTime now) {
                   ? tr('Committee qist tomorrow')
                   : tr('Committee qist today'),
               body: trTemplate(
-                '{name} month {month} qist {amount} is due {when}.',
+                '{name} month {month} instalment {amount} is due {when}.',
                 {
                   'name': committee.name,
                   'month': '$next',
@@ -411,7 +410,7 @@ ReminderPlan buildReminderPlan(AppData data, DateTime now) {
               kind: ReminderKind.committee,
               title: tr('Committee qist overdue hai'),
               body: trTemplate(
-                '{name} month {month} qist {amount} was due on {date}.',
+                '{name} month {month} instalment {amount} was due on {date}.',
                 {
                   'name': committee.name,
                   'month': '$next',
@@ -519,10 +518,20 @@ ReminderPlan buildReminderPlan(AppData data, DateTime now) {
             title: threshold == 100
                 ? tr('Budget finished')
                 : tr('Budget 80% used'),
-            body:
-                '${budget.title}: ${Money.format(spent, currency)} / '
-                '${Money.format(effective, currency)} is month'
-                '${threshold == 100 ? ' — limit se zyada.' : '.'}',
+            body: threshold == 100
+                ? trTemplate(
+                    '{title}: {spent} / {limit} this month — over the limit.',
+                    {
+                      'title': budget.title,
+                      'spent': Money.format(spent, currency),
+                      'limit': Money.format(effective, currency),
+                    },
+                  )
+                : trTemplate('{title}: {spent} / {limit} this month.', {
+                    'title': budget.title,
+                    'spent': Money.format(spent, currency),
+                    'limit': Money.format(effective, currency),
+                  }),
             payload: 'budget:${budget.id}',
           ),
         );
@@ -549,9 +558,11 @@ ReminderPlan buildReminderPlan(AppData data, DateTime now) {
             title: milestone == 100
                 ? tr('Goal complete ho gaya')
                 : trTemplate('Goal {pct}% complete', {'pct': '$milestone'}),
-            body:
-                '${goal.name}: ${Money.format(goal.currentMinor, currency)}'
-                ' / ${Money.format(goal.targetMinor, currency)} save ho gaye.',
+            body: trTemplate('{name}: {saved} / {target} saved.', {
+              'name': goal.name,
+              'saved': Money.format(goal.currentMinor, currency),
+              'target': Money.format(goal.targetMinor, currency),
+            }),
             payload: 'goal:${goal.id}',
           ),
         );

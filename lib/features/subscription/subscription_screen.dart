@@ -19,7 +19,9 @@ class SubscriptionScreen extends StatelessWidget {
     if (result is SubscriptionNotConnected) {
       await showNotConnectedDialog(
         context,
-        title: '${result.action} not connected yet',
+        title: trTemplate('{action} not connected yet', {
+          'action': tr(result.action),
+        }),
         message: result.message,
       );
     }
@@ -40,10 +42,9 @@ class SubscriptionScreen extends StatelessWidget {
           Text(tr('Choose your plan'), style: context.text.headlineSmall),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            tr('Core money tracking stays free and your data is always ') +
-                'accessible, whatever plan you are on. Premium prices will '
-                    'be announced before billing launches — nothing is charged '
-                    'in this build.',
+            tr(
+              'Core money tracking stays free and your data is always accessible, whatever plan you are on. Premium prices will be announced before billing launches — nothing is charged in this build.',
+            ),
             style: context.text.bodySmall,
           ),
           const SizedBox(height: AppSpacing.lg),
@@ -55,7 +56,10 @@ class SubscriptionScreen extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(plan.name, style: context.text.titleMedium),
+                        child: Text(
+                          tr(plan.name),
+                          style: context.text.titleMedium,
+                        ),
                       ),
                       if (plan.id == 'free')
                         Chip(
@@ -69,9 +73,9 @@ class SubscriptionScreen extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.baseline,
                     textBaseline: TextBaseline.alphabetic,
                     children: [
-                      Text(plan.priceLabel, style: context.text.titleLarge),
+                      Text(tr(plan.priceLabel), style: context.text.titleLarge),
                       const SizedBox(width: AppSpacing.sm),
-                      Text(plan.periodLabel, style: context.text.bodySmall),
+                      Text(tr(plan.periodLabel), style: context.text.bodySmall),
                     ],
                   ),
                   const SizedBox(height: AppSpacing.md),
@@ -85,7 +89,7 @@ class SubscriptionScreen extends StatelessWidget {
                           const SizedBox(width: AppSpacing.sm),
                           Expanded(
                             child: Text(
-                              feature,
+                              tr(feature),
                               style: context.text.bodyMedium,
                             ),
                           ),
@@ -100,7 +104,9 @@ class SubscriptionScreen extends StatelessWidget {
                         if (!context.mounted) return;
                         await _handle(context, result);
                       },
-                      child: Text('Choose ${plan.name}'),
+                      child: Text(
+                        trTemplate('Choose {plan}', {'plan': tr(plan.name)}),
+                      ),
                     ),
                   ],
                 ],
@@ -127,11 +133,9 @@ class SubscriptionScreen extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.lg),
           Text(
-            tr('When billing launches: exact price, billing period, ') +
-                'renewal terms, and any trial will be shown before '
-                    'purchase. Cancellation stays in your App Store / Google '
-                    'Play subscription settings, and Premium features — never '
-                    'your data — are what change if a subscription ends.',
+            tr(
+              'When billing launches: exact price, billing period, renewal terms, and any trial will be shown before purchase. Cancellation stays in your App Store / Google Play subscription settings, and Premium features — never your data — are what change if a subscription ends.',
+            ),
             style: context.text.bodySmall,
           ),
         ],

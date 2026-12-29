@@ -5,11 +5,11 @@ import '../../app/strings.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../app/config/app_config.dart';
 import '../../app/theme.dart';
 import '../../core/app_state.dart';
+import '../../core/money.dart';
 import '../../shared/google_logo.dart';
 import '../../shared/widgets.dart';
 import 'auth_providers.dart';
@@ -32,11 +32,7 @@ class WelcomeScreen extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Spacer(),
-              Icon(
-                Icons.account_balance_wallet_outlined,
-                size: 56,
-                color: context.accent,
-              ),
+              const Center(child: AppLogo(size: 80)),
               const SizedBox(height: AppSpacing.lg),
               Text(
                 AppConfig.appName,
@@ -45,8 +41,9 @@ class WelcomeScreen extends ConsumerWidget {
               ),
               const SizedBox(height: AppSpacing.sm),
               Text(
-                tr('Understand where your money goes, plan bills and goals, ') +
-                    'and ask questions answered from your own records.',
+                tr(
+                  'Understand where your money goes, plan bills and goals, and ask questions answered from your own records.',
+                ),
                 style: context.text.bodyMedium?.copyWith(
                   color: context.secondaryText,
                 ),
@@ -77,12 +74,12 @@ class WelcomeScreen extends ConsumerWidget {
               const SizedBox(height: AppSpacing.md),
               Text(
                 ref.watch(authServiceProvider).isConnected
-                    ? 'Guest mode keeps everything on this device. '
-                          'Create an account and your records sync '
-                          'securely to the cloud.'
-                    : 'Guest mode keeps everything on this device. '
-                          'Account sync is not connected in this '
-                          'build.',
+                    ? tr(
+                        'Guest mode keeps everything on this device. Create an account and your records sync securely to the cloud.',
+                      )
+                    : tr(
+                        'Guest mode keeps everything on this device. Account sync is not connected in this build.',
+                      ),
                 style: context.text.bodySmall,
                 textAlign: TextAlign.center,
               ),
@@ -102,7 +99,9 @@ Future<void> _handleAuthResult(BuildContext context, AuthResult result) async {
   } else if (result is AuthNotConnected) {
     await showNotConnectedDialog(
       context,
-      title: '${result.provider} not connected yet',
+      title: trTemplate('{provider} not connected yet', {
+        'provider': result.provider,
+      }),
       message: result.message,
     );
   } else if (result is AuthFailure) {
@@ -125,9 +124,13 @@ Future<void> _handleAuthResult(BuildContext context, AuthResult result) async {
 }
 
 void _signedIn(BuildContext context, AuthSuccess result) {
-  ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text('Signed in as ${result.user.email}')));
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(
+        trTemplate('Signed in as {email}', {'email': result.user.email}),
+      ),
+    ),
+  );
   Navigator.of(context).popUntil((route) => route.isFirst);
 }
 
@@ -235,7 +238,7 @@ class _PasswordFieldState extends State<PasswordField> {
         labelText: widget.labelText,
         helperText: widget.helperText,
         suffixIcon: IconButton(
-          tooltip: _visible ? 'Hide password' : 'Show password',
+          tooltip: _visible ? tr('Hide password') : tr('Show password'),
           constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           icon: Icon(
             _visible
@@ -246,6 +249,44 @@ class _PasswordFieldState extends State<PasswordField> {
         ),
       ),
       validator: widget.validator,
+    );
+  }
+}
+
+/// Phase 17 (Ahmed): premium centered auth header — logo centered,
+/// title centered, tagline centered — shared by log in and sign up
+/// so both screens feel like one product. Keyboard-safe: it lives
+/// inside the scrolling form, nothing is pinned.
+class _AuthHeader extends StatelessWidget {
+  const _AuthHeader({required this.title, required this.tagline});
+
+  final String title;
+  final String tagline;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        const SizedBox(height: AppSpacing.md),
+        const Center(child: AppLogo(size: 76)),
+        const SizedBox(height: AppSpacing.lg),
+        Text(
+          title,
+          style: context.text.headlineSmall?.copyWith(
+            fontSize: 26,
+            fontWeight: FontWeight.w700,
+          ),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          tagline,
+          style: context.text.bodyMedium?.copyWith(
+            color: context.secondaryText,
+          ),
+          textAlign: TextAlign.center,
+        ),
+      ],
     );
   }
 }
@@ -299,12 +340,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
-            Text(tr('Welcome back'), style: context.text.headlineSmall),
+            _AuthHeader(
+              title: tr('Welcome back'),
+              tagline: tr('Log in and continue tracking your daily expenses'),
+            ),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              tr('Log in with your email account. Guest mode also works ') +
-                  'fully, with data kept on this device.',
+              tr(
+                'Log in with your email account. Guest mode also works fully, with data kept on this device.',
+              ),
               style: context.text.bodySmall,
+              textAlign: TextAlign.center,
             ),
             const SizedBox(height: AppSpacing.xl),
             TextFormField(
@@ -321,7 +367,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               autofillHints: const [AutofillHints.password],
               textInputAction: TextInputAction.done,
               validator: (value) => (value == null || value.isEmpty)
-                  ? 'Enter your password'
+                  ? tr('Enter your password')
                   : null,
             ),
             Align(
@@ -418,7 +464,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     final now = DateTime.now();
     final picked = await showDatePicker(
       context: context,
-      helpText: 'Select your date of birth',
+      helpText: tr('Select your date of birth'),
       initialDate: _dateOfBirth ?? DateTime(now.year - 25, now.month, now.day),
       firstDate: DateTime(now.year - maximumPlausibleAge, now.month, now.day),
       lastDate: now,
@@ -426,7 +472,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     if (picked == null || !mounted) return;
     setState(() {
       _dateOfBirth = picked;
-      _dateOfBirthController.text = DateFormat('d MMM yyyy').format(picked);
+      _dateOfBirthController.text = formatDate(picked);
       // Only re-check live once an error has been shown, so the field
       // does not scold before the user has tried to submit.
       if (_dateOfBirthError != null) {
@@ -444,14 +490,17 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
-            Text(tr('Create your account'), style: context.text.headlineSmall),
+            _AuthHeader(
+              title: tr('Create your account'),
+              tagline: tr('Sign up and start tracking your daily expenses'),
+            ),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              tr('Create an account with email and password. You must ') +
-                  'be 18 or older. We will send a verification link '
-                      'before your first sign-in. Guest mode remains fully '
-                      'available.',
+              tr(
+                'Create an account with email and password. You must be 18 or older. We will send a verification link before your first sign-in. Guest mode remains fully available.',
+              ),
               style: context.text.bodySmall,
+              textAlign: TextAlign.center,
             ),
             const SizedBox(height: AppSpacing.xl),
             TextFormField(
@@ -470,9 +519,9 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
               decoration: InputDecoration(
                 labelText: tr('Date of birth'),
                 hintText: tr('Select date'),
-                helperText:
-                    tr('Used only to confirm you are 18 or older. ') +
-                    'Never shown publicly.',
+                helperText: tr(
+                  'Used only to confirm you are 18 or older. Never shown publicly.',
+                ),
                 errorText: _dateOfBirthError,
                 suffixIcon: IconButton(
                   tooltip: tr('Select date of birth'),
@@ -501,7 +550,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
               autofillHints: const [AutofillHints.newPassword],
               textInputAction: TextInputAction.done,
               validator: (value) => (value == null || value.length < 8)
-                  ? 'Use at least 8 characters'
+                  ? tr('Use at least 8 characters')
                   : null,
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -577,8 +626,9 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
           padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
             Text(
-              tr('Enter your account email and we will send a link to ') +
-                  'set a new password.',
+              tr(
+                'Enter your account email and we will send a link to set a new password.',
+              ),
               style: context.text.bodyMedium,
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -669,17 +719,21 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
           const SizedBox(height: AppSpacing.lg),
           Text(
             user != null && user.emailConfirmed
-                ? 'Your email is verified. You are signed in as '
-                      '${user.email}.'
-                : 'We sent a verification link to ${widget.email}. '
-                      'Open it on this device to finish creating your '
-                      'account, then log in.',
+                ? trTemplate(
+                    'Your email is verified. You are signed in as {email}.',
+                    {'email': user.email},
+                  )
+                : trTemplate(
+                    'We sent a verification link to {email}. Open it on this device to finish creating your account, then log in.',
+                    {'email': widget.email},
+                  ),
             style: context.text.bodyMedium,
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            tr('No email yet? Check spam or promotions. Links expire, ') +
-                'so use the newest one.',
+            tr(
+              'No email yet? Check spam or promotions. Links expire, so use the newest one.',
+            ),
             style: context.text.bodySmall,
           ),
           const SizedBox(height: AppSpacing.xl),
@@ -693,8 +747,10 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
               onPressed: (_loading || _cooldown > 0) ? null : _resend,
               child: Text(
                 _cooldown > 0
-                    ? 'Resend link in ${_cooldown}s'
-                    : 'Resend verification link',
+                    ? trTemplate('Resend link in {seconds}s', {
+                        'seconds': '$_cooldown',
+                      })
+                    : tr('Resend verification link'),
               ),
             ),
             const SizedBox(height: AppSpacing.md),
@@ -761,9 +817,9 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
           padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
             Text(
-              tr('Choose a new password for your account. If this link ') +
-                  'has expired, request a fresh reset email and use the '
-                      'newest link.',
+              tr(
+                'Choose a new password for your account. If this link has expired, request a fresh reset email and use the newest link.',
+              ),
               style: context.text.bodyMedium,
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -774,7 +830,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
               autofillHints: const [AutofillHints.newPassword],
               textInputAction: TextInputAction.next,
               validator: (value) => (value == null || value.length < 8)
-                  ? 'Use at least 8 characters'
+                  ? tr('Use at least 8 characters')
                   : null,
             ),
             const SizedBox(height: AppSpacing.md),
@@ -784,7 +840,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
               autofillHints: const [AutofillHints.newPassword],
               textInputAction: TextInputAction.done,
               validator: (value) => value != _passwordController.text
-                  ? 'Passwords do not match'
+                  ? tr('Passwords do not match')
                   : null,
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -883,8 +939,9 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
         children: [
           if (!_verified) ...[
             Text(
-              tr('First enter your current password. The new password ') +
-                  'fields appear only after it matches.',
+              tr(
+                'First enter your current password. The new password fields appear only after it matches.',
+              ),
               style: context.text.bodyMedium,
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -896,14 +953,14 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                 autofillHints: const [AutofillHints.password],
                 textInputAction: TextInputAction.done,
                 validator: (value) => (value == null || value.isEmpty)
-                    ? 'Enter your current password'
+                    ? tr('Enter your current password')
                     : null,
               ),
             ),
             const SizedBox(height: AppSpacing.lg),
             FilledButton(
               onPressed: _loading ? null : _verify,
-              child: _loadingChild('Verify current password'),
+              child: _loadingChild(tr('Verify current password')),
             ),
           ] else ...[
             Text(
@@ -923,9 +980,9 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                     autofillHints: const [AutofillHints.newPassword],
                     textInputAction: TextInputAction.next,
                     validator: (value) => (value == null || value.length < 8)
-                        ? 'Use at least 8 characters'
+                        ? tr('Use at least 8 characters')
                         : value == _oldController.text
-                        ? 'New password must be different'
+                        ? tr('New password must be different')
                         : null,
                   ),
                   const SizedBox(height: AppSpacing.md),
@@ -935,7 +992,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                     autofillHints: const [AutofillHints.newPassword],
                     textInputAction: TextInputAction.done,
                     validator: (value) => value != _passwordController.text
-                        ? 'Passwords do not match'
+                        ? tr('Passwords do not match')
                         : null,
                   ),
                 ],
@@ -944,7 +1001,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
             const SizedBox(height: AppSpacing.lg),
             FilledButton(
               onPressed: _loading ? null : _submit,
-              child: _loadingChild('Update password'),
+              child: _loadingChild(tr('Update password')),
             ),
           ],
         ],
@@ -1005,10 +1062,11 @@ class _ChangeEmailScreenState extends ConsumerState<ChangeEmailScreen> {
           children: [
             Text(
               current == null
-                  ? 'Enter your new email address.'
-                  : 'Your current email is $current. We will send a '
-                        'confirmation link to the new address; nothing '
-                        'changes until you confirm.',
+                  ? tr('Enter your new email address.')
+                  : trTemplate(
+                      'Your current email is {email}. We will send a confirmation link to the new address; nothing changes until you confirm.',
+                      {'email': current},
+                    ),
               style: context.text.bodyMedium,
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -1040,7 +1098,7 @@ class _ChangeEmailScreenState extends ConsumerState<ChangeEmailScreen> {
 String? _validateEmail(String? value) {
   final email = value?.trim() ?? '';
   final valid = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email);
-  return valid ? null : 'Enter a valid email address';
+  return valid ? null : tr('Enter a valid email address');
 }
 
 /// One-time date-of-birth completion for Google accounts (Phase 4).
@@ -1072,7 +1130,7 @@ class _DateOfBirthCompletionScreenState
     final now = DateTime.now();
     final picked = await showDatePicker(
       context: context,
-      helpText: 'Select your date of birth',
+      helpText: tr('Select your date of birth'),
       initialDate: _dateOfBirth ?? DateTime(now.year - 25, now.month, now.day),
       firstDate: DateTime(now.year - maximumPlausibleAge, now.month, now.day),
       lastDate: now,
@@ -1080,7 +1138,7 @@ class _DateOfBirthCompletionScreenState
     if (picked == null || !mounted) return;
     setState(() {
       _dateOfBirth = picked;
-      _controller.text = DateFormat('d MMM yyyy').format(picked);
+      _controller.text = formatDate(picked);
       if (_error != null) _error = validateDateOfBirth(picked);
     });
   }
@@ -1096,10 +1154,9 @@ class _DateOfBirthCompletionScreenState
         await showNotConnectedDialog(
           context,
           title: tr('You must be 18 or older'),
-          message:
-              tr('This app is for adults aged 18 or older, so we have ') +
-              'signed you out. Your account has not been deleted; '
-                  'contact support if you believe this is a mistake.',
+          message: tr(
+            'This app is for adults aged 18 or older, so we have signed you out. Your account has not been deleted; contact support if you believe this is a mistake.',
+          ),
         );
         await ref.read(authServiceProvider).signOut();
       }
@@ -1131,10 +1188,9 @@ class _DateOfBirthCompletionScreenState
           Text(tr('Confirm your age'), style: context.text.headlineSmall),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            tr('Google does not share your date of birth with us. ') +
-                'This app is for adults, so please confirm you are '
-                    '18 or older. This is asked once and never shown '
-                    'publicly.',
+            tr(
+              'Google does not share your date of birth with us. This app is for adults, so please confirm you are 18 or older. This is asked once and never shown publicly.',
+            ),
             style: context.text.bodySmall,
           ),
           const SizedBox(height: AppSpacing.xl),
@@ -1145,9 +1201,9 @@ class _DateOfBirthCompletionScreenState
             decoration: InputDecoration(
               labelText: tr('Date of birth'),
               hintText: tr('Select date'),
-              helperText:
-                  tr('Used only to confirm you are 18 or older. ') +
-                  'Never shown publicly.',
+              helperText: tr(
+                'Used only to confirm you are 18 or older. Never shown publicly.',
+              ),
               errorText: _error,
               suffixIcon: IconButton(
                 tooltip: tr('Select date of birth'),

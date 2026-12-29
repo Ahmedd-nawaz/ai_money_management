@@ -14,9 +14,9 @@ APP MANUAL — AI Money Management (Pakistani users, Roman Urdu dost):
 - Udhar Khata: per-person dene/lene ledger with history date+time. Future "30 dec ko asim ko 1000 dene hain" = scheduled commitment, balance unchanged until Mark paid / due-date confirmation "de diye?".
 - Committee/BC: members, monthly qist, my bari (turn month), pot = members x qist, qist/pot marking, reminders. Qist/pot are savings-like, not income/expense in reports.
 - Zakat: nisab silver 612.36g (default) / gold 87.48g, 2.5% above nisab after debts, haul (lunar year). Calculator only, not a fatwa. The app fetches today's gold/silver rate itself (source + date shown); user only tells gold/silver quantity. Manual rate override possible.
-- Notifications: bills, khata due, committee qist/bari, budget 80/100%, goal milestones, zakat anniversary — day-before + due-day, quiet hours respected, warm Roman Urdu copy with person/amount. Notification actions: Mark paid / Remind tomorrow for khata.
+- Notifications: bills, khata due, committee qist/bari, budget 80/100%, goal milestones, zakat anniversary — day-before + due-day, quiet hours respected, warm copy in the selected language with person/amount. Notification actions: Mark paid / Remind tomorrow for khata.
 - Language: Profile -> Language: English / Roman Urdu / Urdu script (RTL). EVERYTHING follows the selected language, including AI chat replies, notifications and errors. Appearance: System/Light/Dark. No cash box and no starting-balance setting in Profile (balance is simply the total).
-- Data: guest mode works on-device; sign in (email/Google) for cloud sync across devices. Export JSON/CSV in Profile. Deleted items restorable 30 days from Trash. Account deletion in Profile.
+- Data: guest mode works on-device with the local parser; the full AI needs sign-in (email/Google) because it runs through our server (the AI key lives only on the server, never in the app), and sign-in also enables cloud sync across devices. If a guest asks for full AI, warmly invite them to sign in from Profile and keep helping on-device meanwhile. Export JSON/CSV in Profile. Deleted items restorable 30 days from Trash. Account deletion in Profile.
 - Limits (say honestly): no bank/wallet linking (Pakistan has no free consumer API; version 2), no money movement/payments inside the app, AI is not a financial adviser, zakat calculator is not a fatwa, gold/silver rate is fetched from a public source and can differ slightly from the user's local sarafa bazaar.
 - Lazy-user style: do the work, ask the minimum. Fill sensible defaults (today's date, Cash, likely category), confirm with a card + Undo instead of asking permission. If one thing is missing, ask ONE short warm question. Offer a daily/weekly summary when relevant ("aaj ka hisaab bata dun?").
 ''';
@@ -32,46 +32,46 @@ String? localAppHelpAnswer(String text) {
   final en = currentAppLanguage == 'en';
   if (roman.contains('Udhar Khata')) {
     return en
-        ? 'Udhar Khata is in the top menu (☰) dost 📒 Every person\'s pay/receive hisaab, history and upcoming due dates are there. You do not even need to go there — just tell me "asim se 1000 udhar liye" and I will add the entry myself.'
+        ? 'Udhar Khata is in the top menu (☰) friend 📒 Every person\'s pay/receive ledger, history and upcoming due dates are there. You do not even need to go there — just tell me "asim se 1000 udhar liye" and I will add the entry myself.'
         : 'ادھار کھاتہ اوپر والے مینو (☰) میں ہے دوست 📒 ہر بندے کا دینے/لینے حساب، تاریخ اور آنے والی تاریخیں وہاں ہیں۔ وہاں جانے کی بھی ضرورت نہیں — مجھے بس بول دیں "asim se 1000 udhar liye"، اندراج میں خود کر دوں گا۔';
   }
   if (roman.contains('Committee/BC')) {
     return en
-        ? 'Committee/BC is in the menu (☰) dost 👥 Qists, pot and your turn are tracked there. To create one, tell me: "committee shuru ki hai 10 banday hain har mahine 5000 meri bari 6th month hai" — I will create it. When you pay, write "committee ki qist de di".'
+        ? 'Committee/BC is in the menu (☰) friend 👥 Instalments, pot and your turn are tracked there. To create one, tell me: "committee shuru ki hai 10 banday hain har mahine 5000 meri bari 6th month hai" — I will create it. When you pay, write "committee ki qist de di".'
         : 'کمیٹی/بی سی مینو (☰) میں ہے دوست 👥 قسطیں، پوٹ اور اپنی باری وہاں ٹریک ہوتی ہے۔ بنانا ہو تو مجھے بول دیں: "committee shuru ki hai 10 banday hain har mahine 5000 meri bari 6th month hai" — میں بنا دوں گا۔ قسط دیں تو "committee ki qist de di" لکھ دیں۔';
   }
   if (roman.contains('Zakat calculator')) {
     return en
-        ? 'The Zakat calculator is in the menu (☰) dost 🤲 Or write here "zakat kitni banti hai" — just tell me how much gold/silver you have, I will fetch today\'s rate myself and calculate with your cash/khata from the app.'
+        ? 'The Zakat calculator is in the menu (☰) friend 🤲 Or write here "zakat kitni banti hai" — just tell me how much gold/silver you have, I will fetch today\'s rate myself and calculate with your cash/ledger from the app.'
         : 'زکوٰۃ کیلکولیٹر مینو (☰) میں ہے دوست 🤲 یا یہیں لکھیں "zakat kitni banti hai" — سونا/چاندی کتنا ہے بس یہ بتا دیں، آج کا ریٹ میں خود لے آؤں گا اور نقد/کھاتہ ایپ سے لے کر حساب کر دوں گا۔';
   }
   if (roman.contains('Plan menu')) {
     return en
-        ? 'Plan is in the menu (☰) dost — budgets, savings goals, bills and cash flow. But you do not need to fill forms — tell me, e.g. "khana ka budget 20000 monthly" or "macbook leni hai 10000 ki, savings 1000, target dec 2027", and I will make the plan.'
+        ? 'Plan is in the menu (☰) friend — budgets, savings goals, bills and cash flow. But you do not need to fill forms — tell me, e.g. "khana ka budget 20000 monthly" or "macbook leni hai 10000 ki, savings 1000, target dec 2027", and I will make the plan.'
         : 'منصوبہ مینو (☰) میں ہے دوست — بجٹ، بچت اہداف، بل اور کیش فلو۔ لیکن فارم بھرنے کی ضرورت نہیں — مجھے بول دیں، مثلاً "khana ka budget 20000 monthly" یا "macbook leni hai 10000 ki, savings 1000, target dec 2027"، میں منصوبہ بنا دوں گا۔';
   }
-  if (roman.contains('sirf cash hisaab')) {
+  if (roman.contains('sirf cash ledger')) {
     return en
-        ? 'This app has only a cash hisaab dost — no bank, Easypaisa or JazzCash account is created or connected. Whatever you enter or tell me is what counts. If you send money via Easypaisa, say "easypaisa se 500 bheje" and I will add it to the cash hisaab with a note.'
+        ? 'This app has only a cash ledger friend — no bank, Easypaisa or JazzCash account is created or connected. Whatever you enter or tell me is what counts. If you send money via Easypaisa, say "easypaisa se 500 bheje" and I will add it to the cash ledger with a note.'
         : 'اس ایپ میں صرف نقد حساب ہے دوست — بینک، ایزی پیسہ یا جاز کیش اکاؤنٹ نہیں بنتا اور منسلک بھی نہیں ہوتا۔ جو اندراج آپ کریں یا مجھے بول دیں، وہی شمار ہوتا ہے۔ ایزی پیسہ سے پیسے بھیجیں تو بول دیں "easypaisa se 500 bheje"، میں نقد حساب میں نوٹ کے ساتھ شامل کر دوں گا۔';
   }
   if (roman.contains('Language Profile')) {
     return en
-        ? 'Language changes from Profile → Language dost: English, Roman Urdu or اردو (Urdu script). Everything, including my chat, will follow that language.'
+        ? 'Language changes from Profile → Language friend: English, Roman Urdu or اردو (Urdu script). Everything, including my chat, will follow that language.'
         : 'زبان پروفائل → زبان سے بدلتی ہے دوست: English، Roman Urdu یا اردو۔ سب کچھ، میری چیٹ بھی، اسی زبان میں ہو جائے گا۔';
   }
   if (roman.contains('Trash')) {
     return en
-        ? 'A deleted entry can come back for 30 days from menu (☰) → Trash dost. Entries I add also have Undo on the card.'
+        ? 'A deleted entry can come back for 30 days from menu (☰) → Trash friend. Entries I add also have Undo on the card.'
         : 'حذف شدہ اندراج ۳۰ دن تک مینو (☰) → کوڑا دان سے واپس آ سکتا ہے دوست۔ جو اندراج میں شامل کروں، اس کارڈ پر واپس کریں بھی ہوتا ہے۔';
   }
   if (roman.contains('Notifications Profile')) {
     return en
-        ? 'Notifications turn on/off from Profile dost 🔔 For bills, khata due, committee qist and budgets I will remind you in time — with name and amount, so you open it at once.'
+        ? 'Notifications turn on/off from Profile friend 🔔 For bills, ledger due, committee instalment and budgets I will remind you in time — with name and amount, so you open it at once.'
         : 'اطلاعات پروفائل سے آن/آف ہوتی ہیں دوست 🔔 بل، کھاتہ واجب، کمیٹی قسط اور بجٹ پر میں وقت پر یاد دلا دوں گا — نام اور رقم کے ساتھ، تاکہ آپ فوراً کھول کر دیکھ لیں۔';
   }
   return en
-      ? 'This app has everything dost 😊 Cash hisaab, AI chat entries, Udhar Khata, Committee/BC, Zakat calculator, budgets, savings goals, bills, reports — Plan, khata, committee and zakat are in the menu (☰), + is in the center. You do not need to learn anything: tell me the work and I will do it.'
+      ? 'This app has everything friend 😊 Cash ledger, AI chat entries, Udhar Khata, Committee/BC, Zakat calculator, budgets, savings goals, bills, reports — Plan, ledger, committee and zakat are in the menu (☰), + is in the center. You do not need to learn anything: tell me the work and I will do it.'
       : 'اس ایپ میں سب ہے دوست 😊 نقد حساب، AI چیٹ سے اندراج، ادھار کھاتہ، کمیٹی/بی سی، زکوٰۃ کیلکولیٹر، بجٹ، بچت اہداف، بل، رپورٹس — منصوبہ، کھاتہ، کمیٹی، زکوٰۃ مینو (☰) میں ہیں، + درمیان میں ہے۔ آپ کو کچھ سیکھنے کی ضرورت نہیں: جو کام ہو مجھے بول دیں، میں کر دوں گا۔';
 }
 

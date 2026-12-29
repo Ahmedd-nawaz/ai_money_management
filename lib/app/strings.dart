@@ -87,7 +87,7 @@ class AppStrings {
       _pick('Trash (30 days)', 'Trash (30 din)', 'کوڑا دان (۳۰ دن)');
   String get settings => _pick('Settings', 'Settings', 'ترتیبات');
   String get menuSubtitle => _pick(
-    'Plan, khata, committee and zakat',
+    'Plan, ledger, committee and zakat',
     'Plan, khata, committee aur zakat',
     'منصوبہ، کھاتہ، کمیٹی اور زکوٰۃ',
   );
@@ -132,12 +132,12 @@ class AppStrings {
 
   // Khata / committee / zakat headings
   String get upcomingDeneLene => _pick(
-    'Upcoming (dene / lene hain)',
+    'Upcoming (to pay / receive)',
     'Upcoming (dene / lene hain)',
     'آنے والے (دینے / لینے ہیں)',
   );
   String get hisaabHistory =>
-      _pick('Hisaab history', 'Hisaab history', 'حساب کی تاریخ');
+      _pick('Ledger history', 'Hisaab history', 'حساب کی تاریخ');
   String get addEntry =>
       _pick('Add entry', 'Entry add karein', 'اندراج شامل کریں');
   String get monthlySchedule =>

@@ -1,3 +1,4 @@
+import '../../app/strings.dart';
 import '../../core/calculations.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
@@ -31,10 +32,10 @@ class LocalAiAssistantService implements AiAssistantService {
   const LocalAiAssistantService();
 
   // Ahmed 2026-12-27: keep example chips few and small.
-  static const List<String> suggestedQuestions = [
-    'Is mahine khana par kitna kharcha hua?',
-    'How much can I safely spend?',
-    'Which bills are coming up?',
+  static List<String> get suggestedQuestions => [
+    tr('How much did I spend on food this month?'),
+    tr('How much can I safely spend?'),
+    tr('Which bills are coming up?'),
   ];
 
   @override
@@ -42,7 +43,10 @@ class LocalAiAssistantService implements AiAssistantService {
     final q = question.toLowerCase();
     final currency = data.settings.currencyCode;
     if (isGreeting(question)) {
-      return AiAnswer(text: greetingReply(question), dateRangeLabel: 'Chat');
+      return AiAnswer(
+        text: greetingReply(question),
+        dateRangeLabel: tr('Chat'),
+      );
     }
     String fmt(int minor) => Money.format(minor, currency);
 
@@ -52,39 +56,67 @@ class LocalAiAssistantService implements AiAssistantService {
       final accountsTotal = Calc.totalBalance(data);
       if (latest == null) {
         return AiAnswer(
-          text:
-              'Zakat ka hisaab menu (☰) ke Zakat calculator mein hota hai, dost — '
-              'wahan sona/chandi ka rate khud likhna hota hai, main live rate invent nahi karta. '
-              'Abhi aapke accounts mein kul ${fmt(accountsTotal)} hain, khata mein ${fmt(lene)} lene hain '
-              'aur ${fmt(dene)} dene hain (qarz zakatable maal se minus hota hai). '
-              'Calculator mein ye prefill ho jayenge. Ye sirf calculator hai, fatwa nahi — '
-              'tasdeeq ke liye kisi aalim se zaroor poochh lein.',
-          dateRangeLabel: 'Zakat calculator',
+          text: trTemplate(
+            'Zakat is calculated in the Zakat calculator in the menu (☰), friend — '
+            "the app fetches today's gold/silver rate itself, I never invent a live rate. "
+            'Right now your cash is {total}, to receive in the ledger {receivables} '
+            'and to pay {debts} (debt is subtracted from zakatable wealth). '
+            'These are prefilled in the calculator. This is only a calculator, not a fatwa — '
+            'please confirm with a scholar.',
+            {
+              'total': fmt(accountsTotal),
+              'receivables': fmt(lene),
+              'debts': fmt(dene),
+            },
+          ),
+          dateRangeLabel: tr('Zakat calculator'),
         );
       }
       return AiAnswer(
-        text:
-            'Aapki aakhri saved zakat calculation ke mutabiq zakatable maal '
-            '${fmt(latest.netMinor)} tha, nisab ${fmt(latest.nisabMinor)} '
-            '(${latest.basis} basis), aur zakat ${fmt(latest.zakatMinor)} banti thi. '
-            'Abhi accounts mein ${fmt(accountsTotal)}, khata lene ${fmt(lene)}, dene ${fmt(dene)} hain — '
-            'taaza hisaab ke liye yahin likhein "zakat kitni banti hai", main sona/chandi poochh kar hisaab kar dunga. '
-            'Ye sirf calculator hai, fatwa nahi — tasdeeq ke liye kisi aalim se poochh lein.',
-        dateRangeLabel: 'Zakat calculator',
+        text: trTemplate(
+          'By your last saved zakat calculation, zakatable wealth was '
+          '{net}, nisab {nisab} ({basis} basis), and zakat was {zakat}. '
+          'Right now cash is {total}, to receive {receivables}, to pay {debts} — '
+          'for a fresh calculation write here "how much zakat is due", I will ask gold/silver and calculate. '
+          'This is only a calculator, not a fatwa — please confirm with a scholar.',
+          {
+            'net': fmt(latest.netMinor),
+            'nisab': fmt(latest.nisabMinor),
+            'basis': tr(latest.basis),
+            'zakat': fmt(latest.zakatMinor),
+            'total': fmt(accountsTotal),
+            'receivables': fmt(lene),
+            'debts': fmt(dene),
+          },
+        ),
+        dateRangeLabel: tr('Zakat calculator'),
       );
     }
     if (q.contains('committee') || q.contains('bc ')) {
       if (data.committees.isEmpty) {
-        return const AiAnswer(
-          text: 'Abhi koi committee record nahi hai, dost. menu (☰) se bana lein, ya likhein: "committee shuru ki hai 10 banday hain har mahine 5000 meri bari 6th month hai".',
-          dateRangeLabel: 'Committee',
+        return AiAnswer(
+          text: tr(
+            'There is no committee record yet, friend. Create one from the menu (☰), or write: "committee shuru ki hai 10 banday hain har mahine 5000 meri bari 6th month hai".',
+          ),
+          dateRangeLabel: tr('Committee'),
         );
       }
       final lines = [
         for (final c in data.committees)
-          '${c.name}: ${c.members} banday, har mahine ${fmt(c.installmentMinor)}, pot ${fmt(c.potMinor)}, meri bari month ${c.myTurn} (${formatDate(c.turnDate)}), ${Calc.committeePaidCount(data, c.id)}/${c.members} qistein di hui.',
+          trTemplate(
+            '{name}: {members} members, {instalment} every month, pot {pot}, my turn month {turn} ({date}), {paid}/{members} instalments paid.',
+            {
+              'name': c.name,
+              'members': '${c.members}',
+              'instalment': fmt(c.installmentMinor),
+              'pot': fmt(c.potMinor),
+              'turn': '${c.myTurn}',
+              'date': formatDate(c.turnDate),
+              'paid': '${Calc.committeePaidCount(data, c.id)}',
+            },
+          ),
       ];
-      return AiAnswer(text: lines.join('\n'), dateRangeLabel: 'Committee');
+      return AiAnswer(text: lines.join('\n'), dateRangeLabel: tr('Committee'));
     }
 
     // Udhar Khata balance question, e.g. "Ahmed ko kitne dene hain?"
@@ -96,20 +128,29 @@ class LocalAiAssistantService implements AiAssistantService {
         if (q.contains(person.name.toLowerCase())) {
           final balance = Calc.khataBalance(data, person.id);
           final text = balance > 0
-              ? '${person.name} ko ${fmt(balance)} dene hain.'
+              ? trTemplate('You have to pay {name} {amount}.', {
+                  'name': person.name,
+                  'amount': fmt(balance),
+                })
               : balance < 0
-              ? '${person.name} se ${fmt(-balance)} lene hain.'
-              : '${person.name} ke saath hisaab barabar hai — '
-                    'kuch dena lena nahi.';
-          return AiAnswer(text: text, dateRangeLabel: 'Udhar Khata');
+              ? trTemplate('You have to receive {amount} from {name}.', {
+                  'name': person.name,
+                  'amount': fmt(-balance),
+                })
+              : trTemplate(
+                  'You are settled up with {name} — nothing to pay or receive.',
+                  {'name': person.name},
+                );
+          return AiAnswer(text: text, dateRangeLabel: tr('Udhar Khata'));
         }
       }
       final (dene, lene) = Calc.khataTotals(data);
       return AiAnswer(
-        text:
-            'Udhar Khata: kul ${fmt(dene)} dene hain aur '
-            '${fmt(lene)} lene hain.',
-        dateRangeLabel: 'Udhar Khata',
+        text: trTemplate(
+          'Udhar Khata: {pay} to pay in total and {receive} to receive.',
+          {'pay': fmt(dene), 'receive': fmt(lene)},
+        ),
+        dateRangeLabel: tr('Udhar Khata'),
       );
     }
 
@@ -117,14 +158,11 @@ class LocalAiAssistantService implements AiAssistantService {
         !q.contains('bill') &&
         !q.contains('goal') &&
         !q.contains('budget')) {
-      return const AiAnswer(
-        text:
-            'Abhi mere paas aapki koi recorded transaction nahi hai — '
-            'I do not have any recorded transactions yet, so I cannot '
-            'answer from your data. Pehli income ya kharcha add karein, '
-            'phir main aapke apne numbers se jawab dunga, wada! Main '
-            'kabhi figures invent nahi karta.',
-        dateRangeLabel: 'No data recorded yet',
+      return AiAnswer(
+        text: tr(
+          'I do not have any recorded transactions yet, so I cannot answer from your data. Add your first income or expense, then I will answer from your own numbers, promise! I never invent figures.',
+        ),
+        dateRangeLabel: tr('No data recorded yet'),
       );
     }
 
@@ -151,9 +189,14 @@ class LocalAiAssistantService implements AiAssistantService {
                 .toList()
               ..sort((a, b) => b.date.compareTo(a.date));
         return AiAnswer(
-          text:
-              'You spent ${fmt(spent)} on $category '
-              '${Calc.periodLabel(period).toLowerCase()} (net of refunds).',
+          text: trTemplate(
+            'You spent {amount} on {category} {period} (net of refunds).',
+            {
+              'amount': fmt(spent),
+              'category': tr(category),
+              'period': Calc.periodLabel(period).toLowerCase(),
+            },
+          ),
           dateRangeLabel:
               '${formatDate(start)} – ${formatDate(end.subtract(const Duration(days: 1)))}',
           evidence: matches
@@ -174,9 +217,9 @@ class LocalAiAssistantService implements AiAssistantService {
       final (start, end) = Calc.periodRange(ReportPeriod.monthly, now);
       final categories = Calc.categoryBreakdown(data, start, end);
       if (categories.isEmpty) {
-        return const AiAnswer(
-          text: 'No spending recorded this month yet.',
-          dateRangeLabel: 'This month',
+        return AiAnswer(
+          text: tr('No spending recorded this month yet.'),
+          dateRangeLabel: tr('This month'),
         );
       }
       final total = categories.fold<int>(0, (s, e) => s + e.$2);
@@ -185,13 +228,18 @@ class LocalAiAssistantService implements AiAssistantService {
           ? (topAmount / total * 100).toStringAsFixed(0)
           : '0';
       return AiAnswer(
-        text:
-            '$topCategory is where most of your money went this month: '
-            '${fmt(topAmount)}, about $share% of net spending.',
-        dateRangeLabel: 'This month',
+        text: trTemplate(
+          '{category} is where most of your money went this month: {amount}, about {share}% of net spending.',
+          {
+            'category': tr(topCategory),
+            'amount': fmt(topAmount),
+            'share': share,
+          },
+        ),
+        dateRangeLabel: tr('This month'),
         evidence: categories
             .take(5)
-            .map((e) => '${e.$1} · ${fmt(e.$2)}')
+            .map((e) => '${tr(e.$1)} · ${fmt(e.$2)}')
             .toList(),
       );
     }
@@ -209,18 +257,29 @@ class LocalAiAssistantService implements AiAssistantService {
       final spent = Calc.spentForPeriod(data, period, now);
       final net = income - spent;
       final rate = income > 0
-          ? ' Savings rate: ${(net / income * 100).toStringAsFixed(0)}% of income.'
+          ? trTemplate(' Savings rate: {pct}% of income.', {
+              'pct': (net / income * 100).toStringAsFixed(0),
+            })
           : '';
       return AiAnswer(
         text:
-            '${Calc.periodLabel(period)} you earned ${fmt(income)} and '
-            'spent ${fmt(spent)} (net of refunds), a difference of '
-            '${fmt(net)}.$rate',
+            trTemplate(
+              '{period} you earned {income} and spent {spent} (net of refunds), a difference of {net}.',
+              {
+                'period': Calc.periodLabel(period),
+                'income': fmt(income),
+                'spent': fmt(spent),
+                'net': fmt(net),
+              },
+            ) +
+            rate,
         dateRangeLabel: Calc.periodLabel(period),
         evidence: [
-          'Income · ${fmt(income)}',
-          'Spending (expenses − refunds) · ${fmt(spent)}',
-          'Difference · ${fmt(net)}',
+          trTemplate('Income · {amount}', {'amount': fmt(income)}),
+          trTemplate('Spending (expenses − refunds) · {amount}', {
+            'amount': fmt(spent),
+          }),
+          trTemplate('Difference · {amount}', {'amount': fmt(net)}),
         ],
       );
     }
@@ -228,23 +287,27 @@ class LocalAiAssistantService implements AiAssistantService {
     if (q.contains('bill') || q.contains('due') || q.contains('upcoming')) {
       final bills = Calc.upcomingBills(data, now);
       if (bills.isEmpty) {
-        return const AiAnswer(
-          text:
-              'No confirmed bills are due in the next 30 days. Add '
-              'recurring bills in Plan and I will track them here.',
-          dateRangeLabel: 'Next 30 days',
+        return AiAnswer(
+          text: tr(
+            'No confirmed bills are due in the next 30 days. Add recurring bills in Plan and I will track them here.',
+          ),
+          dateRangeLabel: tr('Next 30 days'),
         );
       }
       final total = bills.fold<int>(0, (s, b) => s + b.amountMinor);
       return AiAnswer(
-        text:
-            '${bills.length} confirmed bill(s) totalling ${fmt(total)} '
-            'are due in the next 30 days.',
-        dateRangeLabel: 'Next 30 days',
+        text: trTemplate(
+          '{count} confirmed bill(s) totalling {total} are due in the next 30 days.',
+          {'count': '${bills.length}', 'total': fmt(total)},
+        ),
+        dateRangeLabel: tr('Next 30 days'),
         evidence: bills
             .map(
-              (b) =>
-                  '${b.name} · ${fmt(b.amountMinor)} · due ${formatDate(b.dueDate)}',
+              (b) => trTemplate('{name} · {amount} · due {date}', {
+                'name': b.name,
+                'amount': fmt(b.amountMinor),
+                'date': formatDate(b.dueDate),
+              }),
             )
             .toList(),
       );
@@ -255,78 +318,102 @@ class LocalAiAssistantService implements AiAssistantService {
         q.contains('can i spend')) {
       final a = Calc.availableToSpend(data, now);
       return AiAnswer(
-        text:
-            'You can safely spend about ${fmt(a.availableMinor)} right '
-            'now, after confirmed bills, goal pace, and your buffer.',
-        dateRangeLabel: 'Today, bills due in next 30 days',
+        text: trTemplate(
+          'You can safely spend about {amount} right now, after confirmed bills, goal pace, and your buffer.',
+          {'amount': fmt(a.availableMinor)},
+        ),
+        dateRangeLabel: tr('Today, bills due in next 30 days'),
         evidence: [
-          'Total balance · ${fmt(a.balanceMinor)}',
-          'Upcoming confirmed bills (${a.billCount}) · −${fmt(a.upcomingBillsMinor)}',
-          'Savings goal pace · −${fmt(a.goalPaceMinor)}',
-          'Safety buffer · −${fmt(a.bufferMinor)}',
-          'Available to spend · ${fmt(a.availableMinor)}',
+          trTemplate('Total balance · {amount}', {
+            'amount': fmt(a.balanceMinor),
+          }),
+          trTemplate('Upcoming confirmed bills ({count}) · −{amount}', {
+            'count': '${a.billCount}',
+            'amount': fmt(a.upcomingBillsMinor),
+          }),
+          trTemplate('Savings goal pace · −{amount}', {
+            'amount': fmt(a.goalPaceMinor),
+          }),
+          trTemplate('Safety buffer · −{amount}', {
+            'amount': fmt(a.bufferMinor),
+          }),
+          trTemplate('Available to spend · {amount}', {
+            'amount': fmt(a.availableMinor),
+          }),
         ],
       );
     }
 
     if (q.contains('budget')) {
       if (data.budgets.isEmpty) {
-        return const AiAnswer(
-          text:
-              'You have no budgets yet. Create one in Plan and I will '
-              'report progress against it here.',
-          dateRangeLabel: 'This month',
+        return AiAnswer(
+          text: tr(
+            'You have no budgets yet. Create one in Plan and I will report progress against it here.',
+          ),
+          dateRangeLabel: tr('This month'),
         );
       }
       final lines = data.budgets.map((b) {
         final spent = Calc.budgetSpent(data, b, now);
         final effective = Calc.effectiveBudget(data, b, now);
-        return '${b.title} · ${fmt(spent)} of ${fmt(effective)}';
+        return trTemplate('{title} · {spent} of {limit}', {
+          'title': b.title,
+          'spent': fmt(spent),
+          'limit': fmt(effective),
+        });
       }).toList();
       final over = data.budgets
           .where((b) => Calc.budgetRemaining(data, b, now) < 0)
           .length;
       return AiAnswer(
         text: over == 0
-            ? 'All budgets are within their limits this month.'
-            : '$over budget(s) are over their limit this month.',
-        dateRangeLabel: 'This month',
+            ? tr('All budgets are within their limits this month.')
+            : trTemplate('{count} budget(s) are over their limit this month.', {
+                'count': '$over',
+              }),
+        dateRangeLabel: tr('This month'),
         evidence: lines,
       );
     }
 
     if (q.contains('goal') || q.contains('saving')) {
       if (data.goals.isEmpty) {
-        return const AiAnswer(
-          text:
-              'You have no savings goals yet. Add one in Plan with a '
-              'target amount and date and I will track the pace.',
-          dateRangeLabel: 'Today',
+        return AiAnswer(
+          text: tr(
+            'You have no savings goals yet. Add one in Plan with a target amount and date and I will track the pace.',
+          ),
+          dateRangeLabel: tr('Today'),
         );
       }
       final lines = data.goals.map((g) {
         final pace = Calc.goalMonthlyPace(g, now);
-        final paceText = pace == null ? '' : ' · pace ${fmt(pace)}/month';
-        return '${g.name} · ${fmt(g.currentMinor)} of '
-            '${fmt(g.targetMinor)}$paceText';
+        final paceText = pace == null
+            ? ''
+            : trTemplate(' · pace {amount}/month', {'amount': fmt(pace)});
+        return trTemplate('{name} · {saved} of {target}', {
+              'name': g.name,
+              'saved': fmt(g.currentMinor),
+              'target': fmt(g.targetMinor),
+            }) +
+            paceText;
       }).toList();
       return AiAnswer(
-        text: 'Here is where your savings goals stand.',
-        dateRangeLabel: 'Today',
+        text: tr('Here is where your savings goals stand.'),
+        dateRangeLabel: tr('Today'),
         evidence: lines,
       );
     }
 
     if (q.contains('balance') || q.contains('how much do i have')) {
       final balance = Calc.totalBalance(data);
-      final included = data.accounts.where((a) => a.includedInOverview).length;
       return AiAnswer(
-        text: 'Your total balance is ${fmt(balance)}.',
-        dateRangeLabel: 'Today',
+        text: trTemplate('Your total balance is {amount}.', {
+          'amount': fmt(balance),
+        }),
+        dateRangeLabel: tr('Today'),
         evidence: [
-          'Starting balance · ${fmt(data.settings.startingBalanceMinor)}',
-          'Included accounts · $included of ${data.accounts.length}',
-          'Pending transactions are excluded until posted.',
+          trTemplate('Cash balance · {amount}', {'amount': fmt(balance)}),
+          tr('Pending transactions are excluded until posted.'),
         ],
       );
     }
@@ -335,22 +422,24 @@ class LocalAiAssistantService implements AiAssistantService {
       final spent = Calc.spentForPeriod(data, ReportPeriod.weekly, now);
       final income = Calc.incomeForPeriod(data, ReportPeriod.weekly, now);
       return AiAnswer(
-        text:
-            'This week you earned ${fmt(income)} and spent '
-            '${fmt(spent)} (net of refunds).',
-        dateRangeLabel: 'This week (Mon–Sun)',
-        evidence: ['Income · ${fmt(income)}', 'Spending · ${fmt(spent)}'],
+        text: trTemplate(
+          'This week you earned {income} and spent {spent} (net of refunds).',
+          {'income': fmt(income), 'spent': fmt(spent)},
+        ),
+        dateRangeLabel: tr('This week (Mon–Sun)'),
+        evidence: [
+          trTemplate('Income · {amount}', {'amount': fmt(income)}),
+          trTemplate('Spending · {amount}', {'amount': fmt(spent)}),
+        ],
       );
     }
 
-    return const AiAnswer(
-      text:
-          'Main aapke recorded kharche, income, bills, budgets, goals '
-          'aur balance ke baare mein jawab de sakta hun, dost. '
-          'Kuch aisa poochh kar dekhein: "is mahine khana par kitna '
-          'kharcha hua?" — main figures kabhi guess nahi karta, sirf '
-          'aapke apne records use karta hun.',
-      dateRangeLabel: 'Your recorded data',
+    return AiAnswer(
+      text: tr(
+        'I can answer about your recorded spending, income, bills, budgets, goals and balance, friend. '
+        'Try asking something like: "how much did I spend on food this month?" — I never guess figures, I only use your own records.',
+      ),
+      dateRangeLabel: tr('Your recorded data'),
     );
   }
 }
@@ -436,11 +525,12 @@ String greetingReply(String input) {
   final q = input.toLowerCase();
   final hello = (q.contains('salam') || q.contains('assalam'))
       ? 'Wa alaikum assalam! 😊'
-      : 'Hello dost! 😊';
-  return '$hello Kaisay hain aap? Main aapke paiso ka hisaab '
-      'rakhne mein madad ke liye hazir hun. Kharcha ya income add '
-      'karna ho, koi goal/budget plan banana ho, ya apne records '
-      'ke baare mein poochhna ho — bas bol dein!';
+      : tr('Hello friend! 😊');
+  return trTemplate(
+    '{hello} How are you? I am here to help you keep track of your money. '
+    'Add an expense or income, make a goal/budget plan, or ask about your records — just say it!',
+    {'hello': hello},
+  );
 }
 
 const Set<String> _notPersonNames = {

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../shared/motion.dart';
+
 /// Design tokens — premium, calm fintech (see Ahmed's design brief).
 ///
 /// Light: background #F5F6F8, surface #FFFFFF, primary #17191C,
@@ -365,6 +367,29 @@ ThemeData buildAppTheme(Brightness brightness, {bool urdu = false}) {
       contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: accent),
+    // Phase 17: one calm page transition everywhere (fade + small
+    // rise, instant under reduced motion) instead of platform
+    // defaults that differ per OS.
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: AppPageTransitionsBuilder(),
+        TargetPlatform.iOS: AppPageTransitionsBuilder(),
+        TargetPlatform.macOS: AppPageTransitionsBuilder(),
+        TargetPlatform.windows: AppPageTransitionsBuilder(),
+        TargetPlatform.linux: AppPageTransitionsBuilder(),
+        TargetPlatform.fuchsia: AppPageTransitionsBuilder(),
+      },
+    ),
+    // Drawer: tonal surface, soft end radius; slide + scrim fade
+    // are the framework's, kept short by not overriding duration.
+    drawerTheme: DrawerThemeData(
+      backgroundColor: surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadiusDirectional.horizontal(
+          end: Radius.circular(AppRadius.xl),
+        ),
+      ),
+    ),
   );
 }
 

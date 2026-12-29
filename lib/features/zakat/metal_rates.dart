@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/money.dart' show formatDate;
+
 /// Phase 15: today's gold/silver rate, fetched by the app itself so
 /// the user never has to tell it (Ahmed: "user khud kabhi nahi
 /// bataye ga, AI khud bataye").
@@ -72,7 +74,7 @@ class MetalRates {
     return MetalRates(
       gold24PerGramPkr: gold,
       silverPerGramPkr: silver,
-      source: '${json['source'] ?? 'cached rate'}',
+      source: '${json['source'] ?? 'xaus.com'}',
       fetchedAt: fetchedAt,
       fromCache: cache,
     );
@@ -108,7 +110,7 @@ MetalRates? parseXausRates(String body, {DateTime? now}) {
     return MetalRates(
       gold24PerGramPkr: goldPerGram,
       silverPerGramPkr: silverPerGram,
-      source: 'xaus.com (international rate, PKR mein)',
+      source: 'xaus.com',
       fetchedAt: updated ?? now ?? DateTime.now(),
       fromCache: false,
     );
@@ -139,7 +141,7 @@ MetalRates? parseFallbackRates(
     return MetalRates(
       gold24PerGramPkr: goldPerGram,
       silverPerGramPkr: silverPerGram,
-      source: 'gold-api.com + exchangerate-api (international rate)',
+      source: 'gold-api.com + exchangerate-api',
       fetchedAt: now ?? DateTime.now(),
       fromCache: false,
     );
@@ -229,21 +231,5 @@ class MetalRateService {
   }
 }
 
-/// "28 Dec 2026" style date for rate labels.
-String rateDateLabel(DateTime date) {
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  return '${date.day} ${months[date.month - 1]} ${date.year}';
-}
+/// Localized date for rate labels (Phase 17).
+String rateDateLabel(DateTime date) => formatDate(date);

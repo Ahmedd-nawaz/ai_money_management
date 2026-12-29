@@ -422,7 +422,7 @@ void main() {
       _now,
     );
     expect(answer.text, contains('3,000'));
-    expect(answer.text, contains('dene hain'));
+    expect(answer.text, contains('You have to pay'));
     expect(isQuestionLike('Ahmed ko kitne dene hain?'), isTrue);
     expect(isQuestionLike('Ahmed se 5000 udhar liye hain'), isFalse);
   });
@@ -662,11 +662,11 @@ void main() {
 
     // Question: answered, nothing added.
     await send('Ahmed ko kitne dene hain?');
-    expect(find.textContaining('dene hain'), findsWidgets);
+    expect(find.textContaining('3,000 to pay'), findsWidgets);
 
     // Ambiguous: clarification, nothing added.
     await send('Ahmed ko paise de diye');
-    expect(find.textContaining('kuch add nahi kiya'), findsWidgets);
+    expect(find.textContaining('nothing added'), findsWidgets);
 
     // Undo on the last confirmation card removes that entry.
     await tester.tap(find.text('Undo').last);
@@ -721,7 +721,7 @@ void main() {
 
       await tester.tap(find.text('Ahmed').last);
       await tester.pumpAndSettle();
-      expect(find.text('Hisaab history'), findsOneWidget);
+      expect(find.text('Ledger history'), findsOneWidget);
       expect(find.textContaining('Borrowed'), findsWidgets);
       expect(find.textContaining('Repaid'), findsWidgets);
     },

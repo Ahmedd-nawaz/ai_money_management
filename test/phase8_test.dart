@@ -14,8 +14,6 @@ import 'package:ai_money_management/features/insights/ai_assistant_service.dart'
 import 'package:ai_money_management/shared/charts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _FakeAi implements AiService {
@@ -131,20 +129,16 @@ void main() {
 
   // ---- Config + context -------------------------------------------
 
-  test('gemini config rejects placeholders, accepts plausible key', () {
-    expect(AppConfig.isValidGeminiConfig('', 'gemini-3.5-flash-lite'), false);
+  test('phase17: no Gemini key in app config; proxy is signed-in only', () {
+    expect(AppConfig.backendAiEnabled, isTrue);
+    expect(GeminiAiService().isConfigured, isFalse);
     expect(
-      AppConfig.isValidGeminiConfig('YOUR-GEMINI-KEY', 'gemini-3.5-flash-lite'),
-      false,
+      GeminiAiService(
+        signedIn: true,
+        transport: (_) async => (status: 200, data: {'text': 'ok'}),
+      ).isConfigured,
+      isTrue,
     );
-    expect(
-      AppConfig.isValidGeminiConfig(
-        'AIzaSyA1234567890abcdefghijklmnopqrstu',
-        'gemini-3.5-flash-lite',
-      ),
-      true,
-    );
-    expect(AppConfig.isValidGeminiConfig('x' * 30, 'bad model!'), false);
   });
 
   test('ai context excludes notes/sensitive fields and is capped', () {
@@ -159,44 +153,31 @@ void main() {
 
   // ---- Gemini HTTP layer (fake HTTP) ------------------------------
 
-  test('gemini parse sends structured request, decodes preview', () async {
-    late http.Request captured;
-    final client = MockClient((request) async {
-      captured = request;
-      return http.Response(
-        jsonEncode({
-          'candidates': [
-            {
-              'content': {
-                'parts': [
-                  {
-                    'text': jsonEncode({
-                      'transactions': [
-                        {
-                          'type': 'expense',
-                          'amount': 2000,
-                          'name': 'Food with friends',
-                          'category': 'Food & Dining',
-                          'note': 'Doston ne treat mang li thi',
-                          'date': '2026-12-27',
-                          'confidence': 0.9,
-                        },
-                      ],
-                    }),
-                  },
-                ],
-              },
-              'finishReason': 'STOP',
-            },
-          ],
-        }),
-        200,
-      );
-    });
+  test('proxy parse sends structured payload, decodes preview', () async {
+    late Map<String, dynamic> captured;
     final service = GeminiAiService(
-      apiKey: 'test-key-1234567890abcdefghij',
-      model: 'gemini-3.5-flash-lite',
-      client: client,
+      signedIn: true,
+      transport: (payload) async {
+        captured = payload;
+        return (
+          status: 200,
+          data: {
+            'text': jsonEncode({
+              'transactions': [
+                {
+                  'type': 'expense',
+                  'amount': 2000,
+                  'name': 'Food with friends',
+                  'category': 'Food & Dining',
+                  'note': 'Doston ne treat mang li thi',
+                  'date': '2026-12-27',
+                  'confidence': 0.9,
+                },
+              ],
+            }),
+          },
+        );
+      },
     );
     final result = await service.parseQuickAdd(
       input: 'aaj mene 2000 ka khana kha liye doston ne treat mang li thi',
@@ -205,15 +186,15 @@ void main() {
     );
     expect(result.transactions.single.amountMinor, 200000);
     expect(result.transactions.single.category, 'Food & Dining');
-    // Key travels in the header, never the URL.
-    expect(captured.headers['x-goog-api-key'], isNotNull);
-    expect(captured.url.toString(), isNot(contains('test-key')));
-    final body = jsonDecode(captured.body) as Map<String, dynamic>;
-    final config = body['generationConfig'] as Map<String, dynamic>;
+    // Phase 17: payload carries no key/model — server decides.
+    expect(captured['operation'], 'quick_add');
+    expect(captured.containsKey('apiKey'), isFalse);
+    expect(jsonEncode(captured), isNot(contains('x-goog-api-key')));
+    final config = captured['generationConfig'] as Map<String, dynamic>;
     expect(config['responseMimeType'], 'application/json');
     expect(config['responseSchema'], isNotNull);
-    expect(captured.body, contains('Food & Dining'));
-    expect(captured.body, contains('treat'));
+    expect(jsonEncode(captured), contains('Food & Dining'));
+    expect(jsonEncode(captured), contains('treat'));
   });
 
   test('gemini error mapping names quota, key, model, safety', () {
@@ -227,7 +208,7 @@ void main() {
         '{"error":{"status":"INVALID_ARGUMENT",'
         '"message":"API key not valid. Please pass a valid API key."}}',
       ).kind,
-      AiErrorKind.invalidKey,
+      AiErrorKind.unknown,
     );
     expect(mapGeminiHttpError(403, '{}').kind, AiErrorKind.permissionDenied);
     expect(mapGeminiHttpError(404, '{}').kind, AiErrorKind.modelUnavailable);

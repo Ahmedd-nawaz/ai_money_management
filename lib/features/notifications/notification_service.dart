@@ -30,6 +30,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../../app/strings.dart';
 import '../../core/app_state.dart';
 import 'reminder_plan.dart';
 
@@ -72,22 +73,22 @@ class LocalNotificationService implements NotificationService {
   /// iOS shows the notification and tap opens the confirm dialog).
   static NotificationDetails _detailsFor(PlannedNotification item) {
     if (!item.payload.startsWith('commitment:')) return _details;
-    return const NotificationDetails(
+    return NotificationDetails(
       android: AndroidNotificationDetails(
         'reminders',
-        'Reminders',
-        channelDescription: 'Bill, udhar khata, budget and goal reminders',
+        tr('Reminders'),
+        channelDescription: tr('Bill, ledger, budget and goal reminders'),
         importance: Importance.high,
         priority: Priority.high,
         actions: [
           AndroidNotificationAction(
             'mark_paid',
-            'Mark paid ✅',
+            tr('Mark paid ✅'),
             showsUserInterface: true,
           ),
           AndroidNotificationAction(
             'remind_tomorrow',
-            'Kal yaad dilao',
+            tr('Remind me tomorrow'),
             showsUserInterface: true,
           ),
         ],
@@ -101,11 +102,11 @@ class LocalNotificationService implements NotificationService {
     );
   }
 
-  static const NotificationDetails _details = NotificationDetails(
+  static NotificationDetails get _details => NotificationDetails(
     android: AndroidNotificationDetails(
       'reminders',
-      'Reminders',
-      channelDescription: 'Bill, udhar khata, budget and goal reminders',
+      tr('Reminders'),
+      channelDescription: tr('Bill, ledger, budget and goal reminders'),
       importance: Importance.high,
       priority: Priority.high,
     ),

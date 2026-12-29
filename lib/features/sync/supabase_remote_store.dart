@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../app/strings.dart';
 import 'sync_engine.dart';
 
 /// Phase 12 columns (migration 12): accounts.preset,
@@ -278,10 +279,11 @@ class SupabaseRemoteStore implements RemoteStore {
 SyncException mapSyncError(Object error) {
   if (error is SyncException) return error;
   if (error is SocketException || error is TimeoutException) {
-    return const SyncException(
+    return SyncException(
       SyncErrorKind.offline,
-      'You appear to be offline. Changes are saved on this device '
-      'and will sync when you are back online.',
+      tr(
+        'You appear to be offline. Changes are saved on this device and will sync when you are back online.',
+      ),
     );
   }
   if (error is PostgrestException) {
@@ -289,43 +291,44 @@ SyncException mapSyncError(Object error) {
     if (code == '42501' || error.message.contains('row-level security')) {
       return SyncException(
         SyncErrorKind.permission,
-        'Sync was blocked by database permissions (row-level '
-        'security). Your data is safe on this device; this usually '
-        'means the database policies need checking.',
+        tr(
+          'Sync was blocked by database permissions (row-level security). Your data is safe on this device; this usually means the database policies need checking.',
+        ),
         code: code,
       );
     }
     if (code == '42P01' || code == 'PGRST205') {
       return SyncException(
         SyncErrorKind.schema,
-        'Sync tables were not found in the database. Apply '
-        'migrations 09+10 in the Supabase SQL Editor — see '
-        'docs/PHASE_9_SETUP.md. Your data is safe on this device.',
+        tr(
+          'Sync tables were not found in the database. Apply migrations 09+10 in the Supabase SQL Editor — see docs/PHASE_9_SETUP.md. Your data is safe on this device.',
+        ),
         code: code,
       );
     }
     if (code == '42703' || code == 'PGRST204') {
       return SyncException(
         SyncErrorKind.schema,
-        'A sync column is missing in the database. Apply '
-        'migrations 09+10+12 in the Supabase SQL Editor — see '
-        'docs/PHASE_9_SETUP.md. Your data is safe on this device.',
+        tr(
+          'A sync column is missing in the database. Apply migrations 09+10+12 in the Supabase SQL Editor — see docs/PHASE_9_SETUP.md. Your data is safe on this device.',
+        ),
         code: code,
       );
     }
     if (code == '23503') {
       return SyncException(
         SyncErrorKind.schema,
-        'Sync hit a data link problem (a record points at an account '
-        'or category the database does not have). Your data is safe '
-        'on this device.',
+        tr(
+          'Sync hit a data link problem (a record points at an account or category the database does not have). Your data is safe on this device.',
+        ),
         code: code,
       );
     }
     return SyncException(
       SyncErrorKind.unknown,
-      'Sync failed in the database. Your data is safe on this '
-      'device and will retry.',
+      tr(
+        'Sync failed in the database. Your data is safe on this device and will retry.',
+      ),
       code: code.isEmpty ? null : code,
     );
   }
@@ -334,15 +337,17 @@ SyncException mapSyncError(Object error) {
       text.contains('Connection refused') ||
       text.contains('Network is unreachable') ||
       text.contains('ClientException')) {
-    return const SyncException(
+    return SyncException(
       SyncErrorKind.offline,
-      'You appear to be offline. Changes are saved on this device '
-      'and will sync when you are back online.',
+      tr(
+        'You appear to be offline. Changes are saved on this device and will sync when you are back online.',
+      ),
     );
   }
-  return const SyncException(
+  return SyncException(
     SyncErrorKind.unknown,
-    'Sync failed unexpectedly. Your data is safe on this device '
-    'and will retry.',
+    tr(
+      'Sync failed unexpectedly. Your data is safe on this device and will retry.',
+    ),
   );
 }

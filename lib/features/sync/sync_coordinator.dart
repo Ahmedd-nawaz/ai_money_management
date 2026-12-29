@@ -11,6 +11,9 @@
 library;
 
 import 'dart:async';
+
+import '../../app/strings.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
@@ -363,11 +366,18 @@ class SyncCoordinator {
           state: paused.isEmpty ? SyncState.synced : SyncState.partial,
           message: paused.isEmpty
               ? null
-              : 'Accounts and transactions are synced. '
-                    '${[if (paused.contains('planning')) 'Budgets, goals and bills', if (paused.contains('khata')) 'Udhar Khata', if (paused.contains('phase13')) 'Committee, zakat and upcoming khata entries'].join(' and ')} '
-                    'will sync after the pending migrations are applied '
-                    'in Supabase (see the phase setup guides). Until then '
-                    'they are saved safely on this device.',
+              : trTemplate(
+                  'Your transactions are synced. {sections} will sync after the pending migrations are applied in Supabase (see the phase setup guides). Until then they are saved safely on this device.',
+                  {
+                    'sections': [
+                      if (paused.contains('planning'))
+                        tr('Budgets, goals and bills'),
+                      if (paused.contains('khata')) tr('Udhar Khata'),
+                      if (paused.contains('phase13'))
+                        tr('Committee, zakat and upcoming ledger entries'),
+                    ].join(tr(' and ')),
+                  },
+                ),
           lastSyncedAt: _meta.lastSyncedAt,
           pendingCount: _pendingCount,
         ),

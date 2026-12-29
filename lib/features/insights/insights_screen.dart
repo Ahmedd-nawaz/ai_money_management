@@ -140,10 +140,10 @@ class _ReportsSection extends ConsumerWidget {
               ),
               Text(
                 monthDelta > 0
-                    ? 'Spending is higher than the same point last month.'
+                    ? tr('Spending is higher than the same point last month.')
                     : monthDelta < 0
-                    ? 'Spending is lower than the same point last month.'
-                    : 'Spending matches the same point last month.',
+                    ? tr('Spending is lower than the same point last month.')
+                    : tr('Spending matches the same point last month.'),
                 style: context.text.bodySmall,
               ),
             ],
@@ -157,9 +157,9 @@ class _ReportsSection extends ConsumerWidget {
                   compact: true,
                   icon: Icons.show_chart_outlined,
                   title: tr('No balance history yet'),
-                  message:
-                      tr('The trend is reconstructed from your recorded ') +
-                      'transactions.',
+                  message: tr(
+                    'The trend is reconstructed from your recorded transactions.',
+                  ),
                 )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -219,9 +219,16 @@ class _ReportsSection extends ConsumerWidget {
                     for (final budget in data.budgets)
                       DetailRow(
                         label: budget.title,
-                        value:
-                            '${Money.format(Calc.budgetSpent(data, budget, now), currency)}'
-                            ' of ${Money.format(Calc.effectiveBudget(data, budget, now), currency)}',
+                        value: trTemplate('{spent} of {limit}', {
+                          'spent': Money.format(
+                            Calc.budgetSpent(data, budget, now),
+                            currency,
+                          ),
+                          'limit': Money.format(
+                            Calc.effectiveBudget(data, budget, now),
+                            currency,
+                          ),
+                        }),
                       ),
                   ],
                 ),

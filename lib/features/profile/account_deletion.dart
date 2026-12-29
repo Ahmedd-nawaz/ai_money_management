@@ -31,6 +31,7 @@ import '../auth/auth_providers.dart';
 /// khata_people/accounts/transactions, transactions before
 /// accounts, profiles last.
 const List<String> accountDeletionTableOrder = [
+  'ai_usage',
   'committee_payments',
   'khata_commitments',
   'committees',
@@ -102,9 +103,10 @@ class SupabaseAccountDeletionService implements AccountDeletionService {
       if (data is Map && data['deleted'] == true) {
         return const DeletionSuccess();
       }
-      return const DeletionFailure(
-        'The server did not confirm deletion, so nothing was '
-        'deleted. Please try again.',
+      return DeletionFailure(
+        tr(
+          'The server did not confirm deletion, so nothing was deleted. Please try again.',
+        ),
         code: 'unconfirmed',
       );
     } on FunctionException catch (e) {
@@ -113,9 +115,10 @@ class SupabaseAccountDeletionService implements AccountDeletionService {
         code: e.status == 404 ? 'function_not_deployed' : 'http_${e.status}',
       );
     } catch (_) {
-      return const DeletionFailure(
-        'Could not reach the server, so nothing was deleted. '
-        'Check your connection and try again.',
+      return DeletionFailure(
+        tr(
+          'Could not reach the server, so nothing was deleted. Check your connection and try again.',
+        ),
         code: 'network',
       );
     }
@@ -127,18 +130,21 @@ class SupabaseAccountDeletionService implements AccountDeletionService {
 String deletionErrorMessage(int status, dynamic details) {
   final serverMessage = details is Map ? details['error'] : null;
   return switch (status) {
-    404 =>
-      'Account deletion is not set up on the server yet: deploy '
-          'the delete-account Edge Function (docs/PHASE_10_SETUP.md), '
-          'then try again. Nothing was deleted.',
-    401 || 403 =>
-      'Your session has expired. Sign in again, then delete the '
-          'account. Nothing was deleted.',
+    404 => tr(
+      'Account deletion is not set up on the server yet: deploy the delete-account Edge Function (docs/PHASE_10_SETUP.md), then try again. Nothing was deleted.',
+    ),
+    401 || 403 => tr(
+      'Your session has expired. Sign in again, then delete the account. Nothing was deleted.',
+    ),
     _ =>
       serverMessage is String && serverMessage.isNotEmpty
-          ? '$serverMessage Nothing was deleted.'
-          : 'Account deletion failed on the server (error $status). '
-                'Nothing was deleted — please try again.',
+          ? trTemplate('{message} Nothing was deleted.', {
+              'message': serverMessage,
+            })
+          : trTemplate(
+              'Account deletion failed on the server (error {status}). Nothing was deleted — please try again.',
+              {'status': '$status'},
+            ),
   };
 }
 
@@ -180,9 +186,9 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
     if (user == null || !_confirmed || _deleting) return;
     if (service == null) {
       setState(
-        () => _error =
-            'Account deletion is not connected in this build '
-            '(no backend configuration). Nothing was deleted.',
+        () => _error = tr(
+          'Account deletion is not connected in this build (no backend configuration). Nothing was deleted.',
+        ),
       );
       return;
     }
@@ -246,14 +252,10 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  'This deletes your account (${user?.email ?? ''}) '
-                  'and ALL synced data from the server — accounts, '
-                  'transactions, budgets, goals, bills and Udhar '
-                  'Khata — and clears this account\'s data from this '
-                  'device. This cannot be undone.\n\n'
-                  'Tip: export your data first from Profile → '
-                  'Export my data. Guest data on this device is not '
-                  'touched.',
+                  trTemplate(
+                    'This deletes your account ({email}) and ALL synced data from the server — transactions, budgets, goals, bills and Udhar Khata — and clears this account\'s data from this device. This cannot be undone.\n\nTip: export your data first from Profile → Export my data. Guest data on this device is not touched.',
+                    {'email': user?.email ?? ''},
+                  ),
                   style: context.text.bodyMedium,
                 ),
                 const SizedBox(height: AppSpacing.lg),

@@ -14,7 +14,7 @@ import '../../core/money.dart';
 /// Time-of-day Roman Urdu greeting with the user's first name.
 String aliveGreeting(DateTime now, String? displayName) {
   final first = (displayName ?? '').trim().split(' ').first;
-  final name = first.isEmpty ? 'dost' : first;
+  final name = first.isEmpty ? tr('friend') : first;
   final hour = now.hour;
   final salam = switch (hour) {
     >= 5 && < 12 => 'Good morning',
@@ -22,7 +22,7 @@ String aliveGreeting(DateTime now, String? displayName) {
     >= 17 && < 21 => 'Good evening',
     _ => 'Assalamualaikum',
   };
-  return trTemplate('$salam, {name} 👋', {'name': name});
+  return trTemplate('{salam}, {name} 👋', {'salam': tr(salam), 'name': name});
 }
 
 /// Forgiving consistency: distinct days with an entry in the last
@@ -42,13 +42,13 @@ int activeDaysThisWeek(AppData data, DateTime now) {
 }
 
 String consistencyLine(int activeDays) => switch (activeDays) {
-  0 => tr('Make your first entry today and the hisaab comes alive'),
-  1 => tr('Updated hisaab 1 day this week — a good start'),
+  0 => tr('Make your first entry today and your records come alive'),
+  1 => tr('Updated your records 1 day this week — a good start'),
   >= 5 => trTemplate(
-    'Updated hisaab {days} days this week — great consistency 🔥',
+    'Updated your records {days} days this week — great consistency 🔥',
     {'days': '$activeDays'},
   ),
-  _ => trTemplate('Updated hisaab {days} days this week', {
+  _ => trTemplate('Updated your records {days} days this week', {
     'days': '$activeDays',
   }),
 };
@@ -67,22 +67,22 @@ String consistencyLine(int activeDays) => switch (activeDays) {
     final person = data.khataPeople
         .where((p) => p.id == c.personId)
         .firstOrNull;
-    final name = person?.name ?? 'Kisi';
+    final name = person?.name ?? tr('Someone');
     final dueDay = DateTime(c.dueAt.year, c.dueAt.month, c.dueAt.day);
     final today = DateTime(now.year, now.month, now.day);
     if (!dueDay.isAfter(today)) {
       return (
         title: c.direction == CommitmentDirection.pay
-            ? trTemplate('Today is the day to pay {name} {amount} dost 💸', {
+            ? trTemplate('Today is the day to pay {name} {amount}, friend 💸', {
                 'name': name,
                 'amount': fmt(c.amountMinor),
               })
             : trTemplate(
-                'Today is the day to receive {amount} from {name} dost',
+                'Today is the day to receive {amount} from {name}, friend',
                 {'name': name, 'amount': fmt(c.amountMinor)},
               ),
         detail: tr(
-          'Confirm in Menu (☰) → Udhar Khata and the hisaab updates itself.',
+          'Confirm in Menu (☰) → Udhar Khata and your records update themselves.',
         ),
       );
     }
@@ -119,7 +119,7 @@ String consistencyLine(int activeDays) => switch (activeDays) {
     if (next == null) continue;
     if (next == committee.myTurn) {
       return (
-        title: tr('Is mahine aapki committee ki bari hai 🎉'),
+        title: tr('This month is your committee turn 🎉'),
         detail: trTemplate('The {name} pot of {amount} is coming your way.', {
           'name': committee.name,
           'amount': fmt(committee.potMinor),
@@ -127,12 +127,12 @@ String consistencyLine(int activeDays) => switch (activeDays) {
       );
     }
     return (
-      title: trTemplate('{name} qist {amount}', {
+      title: trTemplate('{name} instalment {amount}', {
         'name': committee.name,
         'amount': fmt(committee.installmentMinor),
       }),
       detail: trTemplate(
-        'Month {month} qist is due — tell the AI "committee ki qist de di" and I will note it.',
+        'Month {month} instalment is due — tell the AI "committee ki qist de di" and I will note it.',
         {'month': '$next'},
       ),
     );
@@ -174,7 +174,7 @@ String consistencyLine(int activeDays) => switch (activeDays) {
 
   // 5. Gentle start.
   return (
-    title: tr('Aaj ka hisaab shuru karein dost'),
+    title: tr('Start today\'s records, friend'),
     detail: tr(
       'Tap the AI button and just say — "500 ka khana khaya" — I will add the entry myself.',
     ),

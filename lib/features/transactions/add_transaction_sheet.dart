@@ -118,7 +118,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
     controller.addTransaction(transaction);
     showUndoSnackBar(
       context,
-      message: '${_type.label} added',
+      message: trTemplate('{type} added', {'type': _type.label}),
       onUndo: () => controller.deleteTransaction(transaction.id),
     );
     Navigator.of(context).pop();
@@ -185,7 +185,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                     prefixText: '$currency ',
                   ),
                   validator: (value) => Money.parseToMinor(value ?? '') == null
-                      ? 'Enter an amount greater than zero'
+                      ? tr('Enter an amount greater than zero')
                       : null,
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -194,11 +194,11 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                   textCapitalization: TextCapitalization.sentences,
                   decoration: InputDecoration(
                     labelText: _type == TxType.income
-                        ? 'Source (e.g. Salary)'
-                        : 'Name / merchant',
+                        ? tr('Source (e.g. Salary)')
+                        : tr('Name / merchant'),
                   ),
                   validator: (value) => (value == null || value.trim().isEmpty)
-                      ? 'Give this transaction a name'
+                      ? tr('Give this transaction a name')
                       : null,
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -207,7 +207,9 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                     initialValue: _category,
                     decoration: InputDecoration(labelText: tr('Category')),
                     items: kCategories
-                        .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                        .map(
+                          (c) => DropdownMenuItem(value: c, child: Text(tr(c))),
+                        )
                         .toList(),
                     onChanged: (value) =>
                         setState(() => _category = value ?? 'Other'),
@@ -254,7 +256,11 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                 const SizedBox(height: AppSpacing.xl),
                 FilledButton(
                   onPressed: _save,
-                  child: Text('Add ${_type.label.toLowerCase()}'),
+                  child: Text(
+                    trTemplate('Add {type}', {
+                      'type': _type.label.toLowerCase(),
+                    }),
+                  ),
                 ),
               ],
             ),

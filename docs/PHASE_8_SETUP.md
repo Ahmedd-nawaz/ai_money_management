@@ -1,3 +1,5 @@
+> **Superseded in Phase 17:** the Gemini key no longer goes in the app at all. It lives only as a server secret in the `gemini-proxy` Edge Function — follow docs/PHASE_17_SETUP.md. The historical steps below are kept for context; do not add any Gemini dart-define.
+
 # Phase 8 — Real Gemini AI + Quick Add with AI (setup guide)
 
 Phase 8 makes the AI real for testing: Google **Gemini** answers
@@ -56,19 +58,19 @@ Free-tier notes (verified Dec 2026, they change — check AI Studio
   data only.
 - If Google moves the free tier to another model later, no code
   change is needed: run with
-  `--dart-define=GEMINI_MODEL=<new-model-name>`.
+  the server-side model secret (Phase 17).
 
 ## B. Run with the key
 
 ```powershell
-flutter run --dart-define=SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co --dart-define=SUPABASE_ANON_KEY=YOUR-ANON-OR-PUBLISHABLE-KEY --dart-define=GOOGLE_WEB_CLIENT_ID=YOUR-WEB-CLIENT-ID.apps.googleusercontent.com --dart-define=GEMINI_API_KEY=YOUR-GEMINI-KEY
+flutter run --dart-define=SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co --dart-define=SUPABASE_ANON_KEY=YOUR-ANON-OR-PUBLISHABLE-KEY --dart-define=GOOGLE_WEB_CLIENT_ID=YOUR-WEB-CLIENT-ID.apps.googleusercontent.com
 ```
 
 - Dashboard settings alone do not connect the app; the
   `--dart-define` values do. Changing them needs a **full
   restart**, not hot reload.
 - No quotes around values, no spaces around `=`.
-- Without `GEMINI_API_KEY` the app still works: AI screens say
+- Without the Gemini key the app still works: AI screens say
   Gemini is not connected and parsing/answers happen on-device,
   clearly labeled. Nothing is faked.
 
@@ -102,7 +104,7 @@ A key passed with `--dart-define` is inside the app binary and
 can be extracted by anyone who gets the APK. This is acceptable
 only for Ahmed's own testing build. **Before any public release**
 the key must move server-side: a Supabase Edge Function holds
-`GEMINI_API_KEY` as a secret, the app calls the function with the
+the Gemini key as a secret, the app calls the function with the
 user's Supabase session, and the function calls Gemini (with
 per-user rate limits). That is planned, not built in this phase.
 
@@ -132,7 +134,7 @@ per-user rate limits). That is planned, not built in this phase.
 ## G. Troubleshooting
 
 - **"Gemini AI is not connected yet"** — the run command is
-  missing `GEMINI_API_KEY`, or you hot-reloaded instead of fully
+  missing the Gemini key, or you hot-reloaded instead of fully
   restarting.
 - **"API key was rejected"** — key copied incompletely or from a
   different project. Re-copy from AI Studio; no quotes/spaces.
@@ -141,7 +143,7 @@ per-user rate limits). That is planned, not built in this phase.
   Check AI Studio and Cloud Console credentials.
 - **404 / model not available** — the model retired from the
   free tier. Pick a current free model in AI Studio and run with
-  `--dart-define=GEMINI_MODEL=<model>`.
+  the server-side model secret (Phase 17).
 - **429 / free-tier limit** — wait for the per-minute/per-day
   window, check AI Studio → Rate limits, or add manually.
 - **Voice does nothing** — check the microphone permission in

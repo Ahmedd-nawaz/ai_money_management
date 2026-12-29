@@ -39,11 +39,9 @@ class CommitteeSection extends ConsumerWidget {
               compact: true,
               icon: Icons.groups_outlined,
               title: tr('No committee yet'),
-              message:
-                  tr('Committee ki qistein, pot aur apni bari yahan ') +
-                  'track karein. AI chat mein "committee shuru ki hai '
-                      '10 banday hain har mahine 5000 meri bari 6th month '
-                      'hai" likhne se bhi ban jati hai.',
+              message: tr(
+                'Committee ki qistein, pot aur apni bari yahan track karein. AI chat mein "committee shuru ki hai 10 banday hain har mahine 5000 meri bari 6th month hai" likhne se bhi ban jati hai.',
+              ),
             ),
           )
         else
@@ -101,15 +99,33 @@ class _CommitteeRow extends StatelessWidget {
     return ListTile(
       title: Text(committee.name),
       subtitle: Text(
-        '${committee.members} banday · ${Money.format(committee.installmentMinor, currency)}/mahina · '
-        'pot ${Money.format(committee.potMinor, currency)}\n'
-        '$paid/${committee.members} qistein di · '
-        '${next == null ? 'saari qistein mukammal' : 'agli qist ${formatDate(nextDue!)}${overdue ? ' (overdue)' : ''}'} · '
-        '${Calc.committeePotReceived(data, committee.id)
-            ? 'pot mil chuka'
-            : turnIn < 0
-            ? 'bari month ${committee.myTurn} guzar gaya'
-            : 'bari month ${committee.myTurn} mein, $turnIn din baqi'}',
+        trTemplate(
+          '{members} members · {instalment}/month · pot {pot}\n{paid}/{members} instalments paid · {next} · {turn}',
+          {
+            'members': '${committee.members}',
+            'instalment': Money.format(committee.installmentMinor, currency),
+            'pot': Money.format(committee.potMinor, currency),
+            'paid': '$paid',
+            'next': next == null
+                ? tr('all instalments complete')
+                : trTemplate(
+                    overdue
+                        ? 'next instalment {date} (overdue)'
+                        : 'next instalment {date}',
+                    {'date': formatDate(nextDue!)},
+                  ),
+            'turn': Calc.committeePotReceived(data, committee.id)
+                ? tr('pot received')
+                : turnIn < 0
+                ? trTemplate('turn month {month} has passed', {
+                    'month': '${committee.myTurn}',
+                  })
+                : trTemplate('turn in month {month}, {days} days left', {
+                    'month': '${committee.myTurn}',
+                    'days': '$turnIn',
+                  }),
+          },
+        ),
         style: overdue ? TextStyle(color: context.negativeColor) : null,
       ),
       isThreeLine: true,
@@ -165,18 +181,18 @@ class CommitteeDetailScreen extends ConsumerWidget {
               if (value != 'delete') return;
               final confirm = await showConfirmDialog(
                 context,
-                title: 'Delete ${committee.name}?',
+                title: trTemplate('Delete {name}?', {'name': committee.name}),
                 message: tr(
                   'Committee, qistein aur linked transactions delete ho jayengi. 30 din tak Trash se wapas aa sakti hai.',
                 ),
-                confirmLabel: 'Delete',
+                confirmLabel: tr('Delete'),
                 destructive: true,
               );
               if (!confirm || !context.mounted) return;
               controller.deleteCommittee(committeeId);
               showUndoSnackBar(
                 context,
-                message: '${committee.name} deleted',
+                message: trTemplate('{name} deleted', {'name': committee.name}),
                 onUndo: () {
                   final trash = ref
                       .read(appDataProvider)
@@ -220,13 +236,17 @@ class CommitteeDetailScreen extends ConsumerWidget {
                 ),
                 DetailRow(
                   label: tr('Banday / muddat'),
-                  value:
-                      '${committee.members} banday · ${committee.durationMonths} mahine',
+                  value: trTemplate('{members} members · {months} months', {
+                    'members': '${committee.members}',
+                    'months': '${committee.durationMonths}',
+                  }),
                 ),
                 DetailRow(
                   label: tr('Meri bari'),
-                  value:
-                      'Month ${committee.myTurn} · ${formatDate(committee.turnDate)}',
+                  value: trTemplate('Month {month} · {date}', {
+                    'month': '${committee.myTurn}',
+                    'date': formatDate(committee.turnDate),
+                  }),
                 ),
                 DetailRow(
                   label: tr('Ab tak diya'),
@@ -257,14 +277,21 @@ class CommitteeDetailScreen extends ConsumerWidget {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
-                            'Pot ${Money.format(committee.potMinor, currency)} mil gaya note kar liya 🎉',
+                            trTemplate('Pot of {amount} received, noted 🎉', {
+                              'amount': Money.format(
+                                committee.potMinor,
+                                currency,
+                              ),
+                            }),
                           ),
                         ),
                       );
                     },
                     icon: const Icon(Icons.celebration_outlined),
                     label: Text(
-                      'Pot mil gaya (${Money.format(committee.potMinor, currency)})',
+                      trTemplate('Pot received ({amount})', {
+                        'amount': Money.format(committee.potMinor, currency),
+                      }),
                     ),
                   )
                 else
@@ -318,12 +345,23 @@ class CommitteeDetailScreen extends ConsumerWidget {
                               : context.secondaryText,
                         ),
                         title: Text(
-                          'Month $m${m == committee.myTurn ? ' · meri bari 🎉' : ''}',
+                          m == committee.myTurn
+                              ? trTemplate('Month {month} · my turn 🎉', {
+                                  'month': '$m',
+                                })
+                              : trTemplate('Month {month}', {'month': '$m'}),
                         ),
                         subtitle: Text(
                           payment != null
-                              ? 'Qist di ${formatDate(payment.paidAt)}'
-                              : '${formatDate(due)} ko deni hai${overdue ? ' · overdue' : ''}',
+                              ? trTemplate('Instalment paid {date}', {
+                                  'date': formatDate(payment.paidAt),
+                                })
+                              : trTemplate(
+                                  overdue
+                                      ? 'Due {date} · overdue'
+                                      : 'Due {date}',
+                                  {'date': formatDate(due)},
+                                ),
                           style: overdue
                               ? TextStyle(
                                   color: context.negativeColor,
@@ -566,10 +604,9 @@ class ZakatSection extends ConsumerWidget {
                   compact: true,
                   icon: Icons.volunteer_activism_outlined,
                   title: tr('Zakat ka hisaab karein'),
-                  message:
-                      tr('Nisab (sona 87.48g / chandi 612.36g) par 2.5%. ') +
-                      'Accounts aur khata se prefill ho jayega; sona/chandi '
-                          'ka rate khud likhna hoga.',
+                  message: tr(
+                    'Nisab (sona 87.48g / chandi 612.36g) par 2.5%. Cash aur khata se prefill ho jayega; aaj ka sona/chandi rate app khud le aata hai.',
+                  ),
                 )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -579,14 +616,16 @@ class ZakatSection extends ConsumerWidget {
                       value: Money.format(latest.netMinor, currency),
                     ),
                     DetailRow(
-                      label: 'Nisab (${latest.basis})',
+                      label: trTemplate('Nisab ({basis})', {
+                        'basis': tr(latest.basis),
+                      }),
                       value: Money.format(latest.nisabMinor, currency),
                     ),
                     DetailRow(
                       label: tr('Zakat banti hai'),
                       value: latest.zakatMinor > 0
                           ? Money.format(latest.zakatMinor, currency)
-                          : 'Nisab se kam — zakat nahi',
+                          : tr('Below nisab — no zakat'),
                       emphasize: true,
                     ),
                     if (latest.anniversary != null)
@@ -711,16 +750,19 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
       if (rates != null) {
         _goldRate.text = rates.gold24PerGramPkr.toStringAsFixed(0);
         _silverRate.text = rates.silverPerGramPkr.toStringAsFixed(0);
-        _rateLabel =
-            'Aaj ka rate le aaya ✨ ${rateDateLabel(rates.fetchedAt)} · '
-            '${rates.source}. Sona 24K '
-            '${rates.gold24PerTolaPkr.toStringAsFixed(0)}/tola, chandi '
-            '${rates.silverPerTolaPkr.toStringAsFixed(0)}/tola. '
-            'Sarafa rate mukhtalif ho to khud badal dein.';
+        _rateLabel = trTemplate(
+          "Fetched today's rate ✨ {date} · {source}. Gold 24K {gold}/tola, silver {silver}/tola. If the sarafa rate differs, change it yourself.",
+          {
+            'date': rateDateLabel(rates.fetchedAt),
+            'source': rates.source,
+            'gold': rates.gold24PerTolaPkr.toStringAsFixed(0),
+            'silver': rates.silverPerTolaPkr.toStringAsFixed(0),
+          },
+        );
       } else if (!silent) {
-        _rateLabel =
-            'Rate fetch nahi ho saka (internet check karein). '
-            'App rate invent nahi karta — sarafa rate khud likh dein.';
+        _rateLabel = tr(
+          'Could not fetch the rate (check your internet). The app never invents a rate — enter the sarafa rate yourself.',
+        );
       }
     });
   }
@@ -768,13 +810,9 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
                   Text(tr('Zakatable maal'), style: context.text.titleMedium),
                   const SizedBox(height: AppSpacing.sm),
                   Text(
-                    tr('Cash hisaab aur lene/dene khata se prefill hain — ') +
-                        'badal sakte hain. Aaj ka sona/chandi rate app khud '
-                            'le aata hai (international rate PKR mein, source + '
-                            'date neeche); Pakistan sarafa rate thora zyada ho '
-                            'sakta hai, wo ho to khud likh dein. AI chat mein '
-                            '"zakat kitni banti hai" likhne se AI khud rate le '
-                            'kar hisaab kar dega.',
+                    tr(
+                      'Cash hisaab aur lene/dene khata se prefill hain — badal sakte hain. Aaj ka sona/chandi rate app khud le aata hai (international rate PKR mein, source + date neeche); Pakistan sarafa rate thora zyada ho sakta hai, wo ho to khud likh dein. AI chat mein "zakat kitni banti hai" likhne se AI khud rate le kar hisaab kar dega.',
+                    ),
                     style: context.text.bodySmall,
                   ),
                   const SizedBox(height: AppSpacing.md),
@@ -790,8 +828,8 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
                         : const Icon(Icons.refresh_outlined),
                     label: Text(
                       _fetchingRate
-                          ? 'Rate le raha hun…'
-                          : 'Aaj ka rate le aao',
+                          ? tr('Fetching rate…')
+                          : tr("Fetch today's rate"),
                     ),
                   ),
                   if (_rateLabel != null) ...[
@@ -799,39 +837,73 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
                     Text(_rateLabel!, style: context.text.bodySmall),
                   ],
                   const SizedBox(height: AppSpacing.md),
-                  _field(_cash, 'Cash (ghar par) $currency'),
+                  _field(
+                    _cash,
+                    trTemplate('Cash (at home) {currency}', {
+                      'currency': currency,
+                    }),
+                  ),
                   _field(
                     _bank,
-                    'Bank/wallet mein para paisa (khud likhein) $currency',
+                    trTemplate(
+                      'Money in bank/wallet (enter yourself) {currency}',
+                      {'currency': currency},
+                    ),
                   ),
                   Row(
                     children: [
-                      Expanded(child: _field(_goldGrams, 'Sona (grams)')),
-                      const SizedBox(width: AppSpacing.md),
-                      Expanded(
-                        child: _field(_goldRate, 'Sona rate / gram $currency'),
-                      ),
-                    ],
-                  ),
-                  Row(
-                    children: [
-                      Expanded(child: _field(_silverGrams, 'Chandi (grams)')),
+                      Expanded(child: _field(_goldGrams, tr('Gold (grams)'))),
                       const SizedBox(width: AppSpacing.md),
                       Expanded(
                         child: _field(
-                          _silverRate,
-                          'Chandi rate / gram $currency',
+                          _goldRate,
+                          trTemplate('Gold rate / gram {currency}', {
+                            'currency': currency,
+                          }),
                         ),
                       ),
                     ],
                   ),
-                  _field(_inventory, 'Business inventory / stock $currency'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _field(_silverGrams, tr('Silver (grams)')),
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: _field(
+                          _silverRate,
+                          trTemplate('Silver rate / gram {currency}', {
+                            'currency': currency,
+                          }),
+                        ),
+                      ),
+                    ],
+                  ),
+                  _field(
+                    _inventory,
+                    trTemplate('Business inventory / stock {currency}', {
+                      'currency': currency,
+                    }),
+                  ),
                   _field(
                     _receivables,
-                    'Lene hain (udhar jo milne ki umeed hai) $currency',
+                    trTemplate('To receive (loans expected back) {currency}', {
+                      'currency': currency,
+                    }),
                   ),
-                  _field(_investments, 'Investments $currency'),
-                  _field(_debts, 'Qarz / dene hain (minus hoga) $currency'),
+                  _field(
+                    _investments,
+                    trTemplate('Investments {currency}', {
+                      'currency': currency,
+                    }),
+                  ),
+                  _field(
+                    _debts,
+                    trTemplate('Debt / to pay (subtracted) {currency}', {
+                      'currency': currency,
+                    }),
+                  ),
                   const SizedBox(height: AppSpacing.sm),
                   SegmentedButton<String>(
                     segments: [
@@ -854,7 +926,7 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
                     title: Text(tr('Zakat anniversary (reminder)')),
                     trailing: Text(
                       _anniversary == null
-                          ? 'Set karein'
+                          ? tr('Set')
                           : formatDate(_anniversary!),
                     ),
                     onTap: () async {
@@ -886,16 +958,23 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
                     value: Money.format(result.netMinor, currency),
                   ),
                   DetailRow(
-                    label:
-                        'Nisab (${_basis == 'gold' ? 'sona 87.48g' : 'chandi 612.36g'})',
+                    label: tr(
+                      _basis == 'gold'
+                          ? 'Nisab (gold 87.48g)'
+                          : 'Nisab (silver 612.36g)',
+                    ),
                     value: rateMissing
-                        ? 'Rate likhein'
+                        ? tr('Enter rate')
                         : Money.format(result.nisabMinor, currency),
                   ),
                   const Divider(height: AppSpacing.xl),
                   if (rateMissing)
                     Text(
-                      'Nisab ke liye ${_basis == 'gold' ? 'sonay' : 'chandi'} ka rate per gram likhein, phir hisaab hoga.',
+                      tr(
+                        _basis == 'gold'
+                            ? 'Enter the gold rate per gram for nisab, then the calculation will run.'
+                            : 'Enter the silver rate per gram for nisab, then the calculation will run.',
+                      ),
                       style: context.text.bodyMedium,
                     )
                   else if (result.eligible)
@@ -914,13 +993,8 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
                   const SizedBox(height: AppSpacing.sm),
                   Text(
                     tr(
-                          'Zakat tab farz hoti hai jab maal nisab par ya us se zyada ',
-                        ) +
-                        'aik mukammal chand saal (haul) rahe. Ghar, gaari aur zaati '
-                            'istemaal ki cheezein shamil nahi. Sona/chandi ke zevar par '
-                            'mazahib mein ikhtilaf hai (Hanafi mein zakat hai). Ye sirf '
-                            'calculator hai, fatwa nahi — tasdeeq ke liye kisi aalim se '
-                            'zaroor poochh lein.',
+                      'Zakat becomes obligatory when wealth stays at or above nisab for a full lunar year (haul). Home, car and personal-use items are not included. Schools differ on gold/silver jewellery (Hanafi: zakat applies). This is only a calculator, not a fatwa — please confirm with a scholar.',
+                    ),
                     style: context.text.bodySmall,
                   ),
                   const SizedBox(height: AppSpacing.md),
@@ -977,7 +1051,17 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
                       ListTile(
                         title: Text(formatDate(data.zakatRecords[i].createdAt)),
                         subtitle: Text(
-                          'Net ${Money.format(data.zakatRecords[i].netMinor, currency)} · nisab ${Money.format(data.zakatRecords[i].nisabMinor, currency)} (${data.zakatRecords[i].basis})',
+                          trTemplate('Net {net} · nisab {nisab} ({basis})', {
+                            'net': Money.format(
+                              data.zakatRecords[i].netMinor,
+                              currency,
+                            ),
+                            'nisab': Money.format(
+                              data.zakatRecords[i].nisabMinor,
+                              currency,
+                            ),
+                            'basis': tr(data.zakatRecords[i].basis),
+                          }),
                         ),
                         trailing: Text(
                           data.zakatRecords[i].zakatMinor > 0
@@ -985,7 +1069,7 @@ class _ZakatScreenState extends ConsumerState<ZakatScreen> {
                                   data.zakatRecords[i].zakatMinor,
                                   currency,
                                 )
-                              : 'Nisab se kam',
+                              : tr('Below nisab'),
                           style: context.text.bodyMedium?.copyWith(
                             fontWeight: FontWeight.w600,
                           ),

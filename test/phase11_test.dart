@@ -12,8 +12,6 @@ import 'package:ai_money_management/features/insights/ai_assistant_service.dart'
 import 'package:ai_money_management/shared/charts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -87,45 +85,34 @@ void main() {
     });
   });
 
-  test('gemini parse + ask include conversation history', () async {
+  test('proxy parse + ask include conversation history', () async {
     final bodies = <Map<String, dynamic>>[];
-    final client = MockClient((request) async {
-      bodies.add(jsonDecode(request.body) as Map<String, dynamic>);
-      final isParse = request.body.contains('responseSchema');
-      return http.Response(
-        jsonEncode({
-          'candidates': [
-            {
-              'content': {
-                'parts': [
-                  {
-                    'text': isParse
-                        ? jsonEncode({
-                            'transactions': [
-                              {
-                                'type': 'income',
-                                'amount': 1000,
-                                'name': 'Udhar - Rashid',
-                                'category': 'Udhar',
-                                'khataAction': 'borrowed',
-                                'personName': 'Rashid',
-                                'confidence': 0.9,
-                              },
-                            ],
-                          })
-                        : 'Rashid ko 1,000 dene hain.',
-                  },
-                ],
-              },
-            },
-          ],
-        }),
-        200,
-      );
-    });
     final service = GeminiAiService(
-      apiKey: 'test-key-123456789012345',
-      client: client,
+      signedIn: true,
+      transport: (payload) async {
+        bodies.add(payload);
+        final isParse = payload['operation'] == 'quick_add';
+        return (
+          status: 200,
+          data: {
+            'text': isParse
+                ? jsonEncode({
+                    'transactions': [
+                      {
+                        'type': 'income',
+                        'amount': 1000,
+                        'name': 'Udhar - Rashid',
+                        'category': 'Udhar',
+                        'khataAction': 'borrowed',
+                        'personName': 'Rashid',
+                        'confidence': 0.9,
+                      },
+                    ],
+                  })
+                : 'Rashid ko 1,000 dene hain.',
+          },
+        );
+      },
     );
     final data = AppData(
       accounts: [Account(id: newId(), name: 'Cash', type: AccountType.cash)],
@@ -207,7 +194,7 @@ void main() {
   ) async {
     final voice = _LateVoice();
     await pumpChat(tester, voice: voice);
-    await tester.tap(find.byTooltip('Speak'));
+    await tester.tap(find.byTooltip('Bolein'));
     await tester.pumpAndSettle();
     expect(find.text('rashid se hazar manga'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('ai_chat_send')));

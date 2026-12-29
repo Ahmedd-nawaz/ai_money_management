@@ -12,6 +12,7 @@ import '../../core/app_state.dart';
 import '../../core/calculations.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
+import '../../shared/motion.dart';
 import '../../shared/skeleton.dart';
 
 import '../insights/ai_assistant_service.dart';
@@ -323,9 +324,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
       _addMessage(
         _ChatMessage(
           isUser: false,
-          text:
-              'Voice input is unavailable or microphone permission '
-              'was denied. Type instead — typing always works.',
+          text: tr(
+            'Voice input is unavailable or microphone permission was denied. Type instead — typing always works.',
+          ),
         ),
       );
     }
@@ -412,12 +413,14 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
     final amount = Money.format(last['amountMinor'] as int? ?? 0, currency);
     final person = last['personName'];
     return person == null
-        ? 'Ye entry pehle hi add ho chuki hai ($amount) — dobara '
-              'add nahi ki. Nayi entry hai to tafseel ke saath '
-              'likhein.'
-        : 'Ye pehle hi add ho chuka hai: $person se $amount '
-              'udhar. Dobara add nahi kiya — nayi entry hai to '
-              'tafseel ke saath likhein.';
+        ? trTemplate(
+            'This entry was already added ({amount}) — I did not add it again. If it is a new entry, write it with details.',
+            {'amount': amount},
+          )
+        : trTemplate(
+            'This was already added: {amount} credit with {person}. I did not add it again — if it is a new entry, write it with details.',
+            {'amount': amount, 'person': '$person'},
+          );
   }
 
   Future<void> _handle(String text) async {
@@ -456,10 +459,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
         _ChatMessage(
           isUser: false,
           text: rates == null
-              ? 'Dost, abhi rate fetch nahi ho saka (internet check '
-                    'kar lein). Main rate invent nahi karta — thori '
-                    'der baad dobara pooch lein, ya apne sarafa ka '
-                    'aaj ka rate bata dein to zakat hisaab kar dun.'
+              ? tr(
+                  'Friend, the rate could not be fetched just now (please check your internet). I never invent a rate — ask again in a little while, or tell me today\'s rate from your sarafa and I will calculate zakat.',
+                )
               : metalRateAnswer(rates, data.settings.currencyCode),
         ),
       );
@@ -527,7 +529,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
         final hasAnything =
             result.transactions.isNotEmpty || result.planActions.isNotEmpty;
         sourceNote = hasAnything
-            ? ' (Gemini unavailable, parsed on-device)'
+            ? tr(' (AI unavailable, parsed on-device)')
             : '';
         if (!hasAnything) {
           if (localPlan != null) {
@@ -544,7 +546,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
         final local = _localParseMerged(text, merged, now);
         if (local.transactions.isNotEmpty || local.planActions.isNotEmpty) {
           result = local;
-          sourceNote = ' (parsed on-device)';
+          sourceNote = tr(' (parsed on-device)');
         }
       }
       // Ahmed-bug guard: Gemini said "expense", the user's own
@@ -564,13 +566,13 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
               .toList(),
           planActions: [localPlan],
         );
-        sourceNote = ' (parsed on-device)';
+        sourceNote = tr(' (parsed on-device)');
       }
     } else {
       result = _localParseMerged(text, merged, now);
       sourceNote = (result.transactions.isEmpty && result.planActions.isEmpty)
           ? ''
-          : ' (parsed on-device; Gemini not connected)';
+          : tr(' (parsed on-device; full AI needs sign-in)');
     }
 
     // Plan actions: complete ones auto-add; incomplete ones ask a
@@ -640,26 +642,34 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
     final String text;
     if (plan.amountMinor <= 0) {
       text = switch (plan.kind) {
-        PlanIntentKind.goal =>
-          'Bohat khoob plan hai! 🎯 ${plan.name} kitne ki leni hai? '
-              'Amount bata dein, aur kab tak ka target rakhein — '
-              'main plan bana dunga. Kuch add nahi kiya abhi.',
-        PlanIntentKind.budget =>
-          'Zaroor! ${plan.name} ka budget kitna rakhun mahine ka? '
-              'Amount bata dein, main set kar dunga.',
-        PlanIntentKind.bill =>
-          'Theek hai dost! ${plan.name} kitne ka aata hai? '
-              'Amount bata dein, main yaad rakh lunga.',
+        PlanIntentKind.goal => trTemplate(
+          'Great plan! 🎯 How much does {name} cost? Tell me the amount, and by when the target should be — I will make the plan. Nothing added yet.',
+          {'name': plan.name},
+        ),
+        PlanIntentKind.budget => trTemplate(
+          'Sure! What monthly budget should I keep for {name}? Tell me the amount and I will set it.',
+          {'name': plan.name},
+        ),
+        PlanIntentKind.bill => trTemplate(
+          'Okay friend! How much is {name}? Tell me the amount and I will remember it.',
+          {'name': plan.name},
+        ),
       };
     } else {
       // Goal with amount but no target date.
-      text =
-          'Bohat khoob! 🎯 ${plan.name} ka target '
-          '${Money.format(plan.amountMinor, currency)}'
-          '${plan.currentMinor > 0 ? ', ${Money.format(plan.currentMinor, currency)} already saved' : ''} '
-          'note kar liya. Kab tak lena hai? Date bata dein '
-          '(e.g. "31 dec 2027" ya "agle saal"), ya "bina date ke" '
-          'likh dein to waisay hi bana dunga.';
+      final savedNote = plan.currentMinor > 0
+          ? trTemplate(', {amount} already saved', {
+              'amount': Money.format(plan.currentMinor, currency),
+            })
+          : '';
+      text = trTemplate(
+        'Great! 🎯 Noted the {name} target {amount}{saved}. By when do you want it? Tell me a date (e.g. "31 dec 2027" or "next year"), or write "no date" and I will create it like that.',
+        {
+          'name': plan.name,
+          'amount': Money.format(plan.amountMinor, currency),
+          'saved': savedNote,
+        },
+      );
     }
     _addMessage(_ChatMessage(isUser: false, text: text));
   }
@@ -676,9 +686,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
       _addMessage(
         _ChatMessage(
           isUser: false,
-          text:
-              'Theek hai dost, plan cancel kar diya. Jab dil kare, '
-              'bas bol dein — main hazir hun! 😊',
+          text: tr(
+            'Okay friend, the plan is cancelled. Whenever you feel like it, just say so — I am here! 😊',
+          ),
         ),
       );
       return true;
@@ -756,7 +766,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
     final budgetIds = <String>[];
     final billIds = <String>[];
     final restores = <Map<String, dynamic>>[];
-    String headline = 'Ho gaya! 🎯';
+    String headline = tr('Done! 🎯');
 
     for (final plan in plans) {
       final data = ref.read(appDataProvider);
@@ -783,13 +793,29 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
           }
           controller.upsertGoal(goal);
           final pace = Calc.goalMonthlyPace(goal, now);
-          headline = 'Ho gaya! ${plan.name} goal bana diya 🎯';
+          headline = trTemplate('Done! {name} goal created 🎯', {
+            'name': plan.name,
+          });
+          final paceNote = plan.targetDate == null
+              ? ''
+              : trTemplate(' — by {date}', {
+                      'date': formatDate(plan.targetDate!),
+                    }) +
+                    (pace == null
+                        ? ''
+                        : trTemplate(', save about {amount} every month', {
+                            'amount': Money.format(pace, currency),
+                          }));
           summary.add(
-            '${plan.name} goal: ${Money.format(plan.amountMinor, currency)} '
-            'target, ${Money.format(goal.currentMinor, currency)} saved'
-            '${plan.targetDate == null ? '' : ' — ${formatDate(plan.targetDate!)} tak'
-                      '${pace == null ? '' : ' har mahine takreeban ${Money.format(pace, currency)} jama karne honge'}'}'
-            '. Aap kar sakte hain! 💪',
+            trTemplate(
+              '{name} goal: {target} target, {saved} saved{pace}. You can do it! 💪',
+              {
+                'name': plan.name,
+                'target': Money.format(plan.amountMinor, currency),
+                'saved': Money.format(goal.currentMinor, currency),
+                'pace': paceNote,
+              },
+            ),
           );
         case PlanIntentKind.budget:
           final existing = data.budgets
@@ -811,9 +837,13 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
               ? tr('Done! Budget set ✅')
               : tr('Done! Budget updated ✅');
           summary.add(
-            '${plan.category ?? 'Overall'} budget: '
-            '${Money.format(plan.amountMinor, currency)} har mahina. '
-            'Main nazar rakhunga, fikar na karein! 😊',
+            trTemplate(
+              '{category} budget: {amount} every month. I will keep an eye on it, do not worry! 😊',
+              {
+                'category': tr(plan.category ?? 'Overall'),
+                'amount': Money.format(plan.amountMinor, currency),
+              },
+            ),
           );
         case PlanIntentKind.bill:
           final today = DateTime(now.year, now.month, now.day);
@@ -842,11 +872,17 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
             billIds.add(bill.id);
           }
           controller.upsertBill(bill);
-          headline = 'Ho gaya! Bill yaad rakh liya 🧾';
+          headline = tr('Done! Bill remembered 🧾');
           summary.add(
-            '${plan.name}: ${Money.format(plan.amountMinor, currency)} '
-            '· ${plan.cadence.toLowerCase()} · agli due date '
-            '${formatDate(due)}. Waqt par yaad dila dunga!',
+            trTemplate(
+              '{name}: {amount} · {cadence} · next due date {date}. I will remind you on time!',
+              {
+                'name': plan.name,
+                'amount': Money.format(plan.amountMinor, currency),
+                'cadence': tr(plan.cadence).toLowerCase(),
+                'date': formatDate(due),
+              },
+            ),
           );
       }
     }
@@ -872,20 +908,22 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
   String _clarificationFor(PartialIntent merged, String? fromAi) {
     final person = merged.personName;
     if (person != null && merged.amountMinor == null) {
-      return '$person se kitne liye thay dost? Amount likh dein, '
-          'main yaad rakh raha hun — kuch add nahi kiya abhi. 😊';
+      return trTemplate(
+        'How much did you take from {person}, friend? Write the amount, I am remembering it — nothing added yet. 😊',
+        {'person': person},
+      );
     }
     if (merged.amountMinor != null && person == null) {
-      return 'Amount mil gaya, shukriya! Ye kis ke saath tha, ya kis '
-          'cheez par kharcha hua? Kuch add nahi kiya abhi.';
+      return tr(
+        'Got the amount, thank you! Who was this with, or what was it spent on? Nothing added yet.',
+      );
     }
     final clarification = fromAi?.trim() ?? '';
     return clarification.isNotEmpty
         ? clarification
-        : 'Samajh nahi aaya dost — amount ke saath likh dein, '
-              'e.g. "rashid se hazar manga", "aaj 2000 ka khana '
-              'khaya" ya "macbook ke liye plan bnao". Kuch add '
-              'nahi kiya, fikar na karein.';
+        : tr(
+            'I did not understand, friend — write it with an amount, e.g. "rashid se hazar manga", "aaj 2000 ka khana khaya" or "macbook ke liye plan bnao". Nothing added, do not worry.',
+          );
   }
 
   /// Local parse that completes remembered fragments: tries the
@@ -937,12 +975,11 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
   AiParseResult _localParse(String text, DateTime now) {
     final parsed = parseQuickAdd(text, now: now);
     if (parsed == null) {
-      return const AiParseResult(
-        transactions: [],
-        clarification:
-            'Amount clear nahi mila. Amount ke saath likhein, '
-            'e.g. "Ahmed se 5000 udhar liye hain" — kuch add '
-            'nahi kiya.',
+      return AiParseResult(
+        transactions: const [],
+        clarification: tr(
+          'I could not find a clear amount. Write it with an amount, e.g. "Ahmed se 5000 udhar liye hain" — nothing added.',
+        ),
       );
     }
     return AiParseResult(
@@ -984,8 +1021,15 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
           parsed.personName != null) {
         if (parsed.dueAt == null) {
           summary.add(
-            '${parsed.personName} ko kab ${parsed.khataAction == 'commitment_pay' ? 'dene' : 'lene'} hain dost? '
-            'Date bata dein (e.g. "30 dec") — abhi kuch add nahi kiya.',
+            parsed.khataAction == 'commitment_pay'
+                ? trTemplate(
+                    'When do you have to pay {name}, friend? Tell me the date (e.g. "30 dec") — nothing added yet.',
+                    {'name': parsed.personName!},
+                  )
+                : trTemplate(
+                    'When do you have to receive from {name}, friend? Tell me the date (e.g. "30 dec") — nothing added yet.',
+                    {'name': parsed.personName!},
+                  ),
           );
           continue;
         }
@@ -1004,7 +1048,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
         summary.add(
           parsed.khataAction == 'commitment_pay'
               ? trTemplate(
-                  'Noted dost, on {date} you have to pay {name} {amount}, I will remind you. Balance is still: {balance}.',
+                  'Noted, friend — on {date} you have to pay {name} {amount}, I will remind you. Balance is still: {balance}.',
                   {
                     'date': dateLabel,
                     'name': parsed.personName!,
@@ -1013,7 +1057,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
                   },
                 )
               : trTemplate(
-                  'Noted dost, on {date} you have to receive {amount} from {name}, I will remind you. Balance is still: {balance}.',
+                  'Noted, friend — on {date} you have to receive {amount} from {name}, I will remind you. Balance is still: {balance}.',
                   {
                     'date': dateLabel,
                     'name': parsed.personName!,
@@ -1045,12 +1089,19 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
           ref.read(appDataProvider),
           entry.personId,
         );
+        final dueNote = parsed.dueAt == null
+            ? ''
+            : trTemplate(' · due {date} — I will remind you on time!', {
+                'date': formatDate(parsed.dueAt!),
+              });
         summary.add(
-          '${kind.label.split(' (').first}: '
-          '${Money.format(parsed.amountMinor, currency)} · '
-          '${parsed.personName} · ab '
-          '${khataBalanceLabel(newBalance, currency)}'
-          '${parsed.dueAt == null ? '' : ' · due ${formatDate(parsed.dueAt!)} — waqt par yaad dila dunga!'}',
+          trTemplate('{kind}: {amount} · {name} · now {balance}{due}', {
+            'kind': tr(kind.label.split(' (').first),
+            'amount': Money.format(parsed.amountMinor, currency),
+            'name': parsed.personName!,
+            'balance': khataBalanceLabel(newBalance, currency),
+            'due': dueNote,
+          }),
         );
       } else {
         // Phase 15 cash-only: everything lands in Cash. A named
@@ -1080,9 +1131,12 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
         controller.addTransaction(transaction);
         txIds.add(transaction.id);
         summary.add(
-          '${type.label}: '
-          '${Money.format(parsed.amountMinor, currency)} · '
-          '${parsed.category} · ${parsed.name}',
+          trTemplate('{type}: {amount} · {category} · {name}', {
+            'type': tr(type.label),
+            'amount': Money.format(parsed.amountMinor, currency),
+            'category': tr(parsed.category),
+            'name': parsed.name,
+          }),
         );
       }
     }
@@ -1090,7 +1144,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
     _addMessage(
       _ChatMessage(
         isUser: false,
-        text: trTemplate('Done dost! Added ✅{note}', {'note': sourceNote}),
+        text: trTemplate('Done, friend! Added ✅{note}', {'note': sourceNote}),
         addedSummary: summary,
         transactionIds: txIds,
         khataEntryIds: entryIds,
@@ -1109,7 +1163,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
         _addMessage(
           _ChatMessage(
             isUser: false,
-            text: 'Dost, abhi koi committee record nahi hai. Pehle committee bana lein — menu (☰) se, ya likhein "committee shuru ki hai 10 banday hain har mahine 5000 meri bari 6th month hai". Kuch add nahi kiya.',
+            text: tr(
+              'Friend, there is no committee record yet. Create a committee first — from the menu (☰), or write "committee shuru ki hai 10 banday hain har mahine 5000 meri bari 6th month hai". Nothing added.',
+            ),
           ),
         );
         return;
@@ -1120,8 +1176,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
         _addMessage(
           _ChatMessage(
             isUser: false,
-            text:
-                '${committee.name} ki saari qistein di ja chuki hain, dost! 🎉',
+            text: trTemplate('All instalments of {name} are paid, friend! 🎉', {
+              'name': committee.name,
+            }),
           ),
         );
         return;
@@ -1138,9 +1195,20 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
       _addMessage(
         _ChatMessage(
           isUser: false,
-          text: tr('Done dost! Committee qist noted ✅'),
+          text: tr('Done, friend! Committee instalment noted ✅'),
           addedSummary: [
-            '${committee.name} month $next qist: ${Money.format(committee.installmentMinor, currency)} · $paid/${committee.members} qistein ho gayin. Pot ${Money.format(committee.potMinor, currency)} month ${committee.myTurn} mein milega.',
+            trTemplate(
+              '{name} month {month} instalment: {amount} · {paid}/{members} instalments done. You will get the pot {pot} in month {turn}.',
+              {
+                'name': committee.name,
+                'month': '$next',
+                'amount': Money.format(committee.installmentMinor, currency),
+                'paid': '$paid',
+                'members': '${committee.members}',
+                'pot': Money.format(committee.potMinor, currency),
+                'turn': '${committee.myTurn}',
+              },
+            ),
           ],
           committeePaymentIds: payment == null ? const [] : [payment.id],
           transactionIds: payment?.transactionId == null
@@ -1154,7 +1222,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
       _addMessage(
         _ChatMessage(
           isUser: false,
-          text: 'Committee bana deta hun dost! Kitne banday hain aur har mahine kitni qist hai? E.g. "committee shuru ki hai 10 banday hain har mahine 5000 meri bari 6th month hai". Abhi kuch add nahi kiya.',
+          text: tr(
+            'I will create the committee, friend! How many members are there and what is the monthly instalment? E.g. "committee shuru ki hai 10 banday hain har mahine 5000 meri bari 6th month hai". Nothing added yet.',
+          ),
         ),
       );
       return;
@@ -1173,9 +1243,18 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
     _addMessage(
       _ChatMessage(
         isUser: false,
-        text: tr('Done dost! Committee created 🎉'),
+        text: tr('Done, friend! Committee created 🎉'),
         addedSummary: [
-          '${committee.members} banday · har mahine ${Money.format(committee.installmentMinor, currency)} · pot ${Money.format(committee.potMinor, currency)} · aapki bari month ${committee.myTurn} (${formatDate(committee.turnDate)}). Har qist se pehle yaad dila dunga!',
+          trTemplate(
+            '{members} members · {instalment} every month · pot {pot} · your turn month {turn} ({date}). I will remind you before every instalment!',
+            {
+              'members': '${committee.members}',
+              'instalment': Money.format(committee.installmentMinor, currency),
+              'pot': Money.format(committee.potMinor, currency),
+              'turn': '${committee.myTurn}',
+              'date': formatDate(committee.turnDate),
+            },
+          ),
         ],
         committeeIds: [committee.id],
       ),
@@ -1193,9 +1272,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
       _addMessage(
         _ChatMessage(
           isUser: false,
-          text:
-              'Rate aap ko batane ki zaroorat nahi dost, '
-              'aaj ka rate main khud le kar aata hun… ✨',
+          text: tr(
+            'You do not need to tell me the rate, friend, I will fetch today\'s rate myself… ✨',
+          ),
         ),
       );
       final rates = await MetalRateService().todayRates();
@@ -1204,9 +1283,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
         next = applyFetchedRates(next, rates);
         reply = '';
       } else {
-        reply =
-            'Dost, abhi internet se rate nahi mil saka aur main '
-            'rate invent nahi karta. $reply';
+        reply = trTemplate(
+          'Friend, the rate could not be fetched from the internet just now and I never invent a rate. {reply}',
+          {'reply': reply},
+        );
       }
     }
     if (next.step != ZakatChatStep.done) {
@@ -1229,8 +1309,12 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
         isUser: false,
         text: computed.reply,
         addedSummary: [
-          'Zakat hisaab save ho gaya: '
-              '${Money.format(computed.result.zakatMinor, data.settings.currencyCode)} zakat',
+          trTemplate('Zakat calculation saved: {amount} zakat', {
+            'amount': Money.format(
+              computed.result.zakatMinor,
+              data.settings.currencyCode,
+            ),
+          }),
         ],
         zakatRecordIds: [computed.record.id],
       ),
@@ -1244,9 +1328,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
       _addMessage(
         _ChatMessage(
           isUser: false,
-          text:
-              '${answer.text}\n(${answer.dateRangeLabel} · '
-              'on-device, Gemini not connected)',
+          text: trTemplate(
+            '{text}\n({label} · on-device answer; sign in for full AI)',
+            {'text': answer.text, 'label': answer.dateRangeLabel},
+          ),
         ),
       );
       return;
@@ -1267,7 +1352,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
       _addMessage(
         _ChatMessage(
           isUser: false,
-          text: '${e.message}\n\nOn-device jawab: ${local.text}',
+          text: trTemplate('{error}\n\nOn-device answer: {text}', {
+            'error': e.message,
+            'text': local.text,
+          }),
         ),
       );
     }
@@ -1349,8 +1437,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            tr('Plan tab mein ja kar goal/budget/bill edit ') +
-                'kar lein, dost!',
+            tr(
+              'Menu (☰) → Plan mein ja kar goal/budget/bill edit kar lein, dost!',
+            ),
           ),
         ),
       );
@@ -1384,8 +1473,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
             Text(tr('AI assistant')),
             Text(
               ai.isConfigured
-                  ? 'Gemini · not a financial adviser'
-                  : 'On-device · not a financial adviser',
+                  ? tr('AI · not a financial adviser')
+                  : tr('On-device · not a financial adviser'),
               style: context.text.bodySmall,
             ),
           ],
@@ -1418,13 +1507,38 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
             ),
             color: context.scheme.surfaceContainerHighest,
             child: Text(
-              tr('Ye AI financial adviser nahi hai, sirf aapki madad ') +
-                  tr(
-                    'ke liye hai. Message bhejte hi entry add ho jati hai — card par Undo/Edit hai.',
-                  ),
+              tr(
+                'This AI is not a financial adviser, it only helps you. Sending a message adds the entry at once — Undo/Edit is on the card.',
+              ),
               style: context.text.bodySmall,
             ),
           ),
+          // Phase 17: guest mode — on-device parser still works,
+          // full AI needs sign-in (server proxy verifies JWT).
+          if (!ai.isConfigured)
+            Container(
+              key: const ValueKey('ai_guest_banner'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.sm,
+              ),
+              color: context.accent.withValues(alpha: 0.10),
+              child: Row(
+                children: [
+                  Icon(Icons.lock_outline, size: 18, color: context.accent),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      tr(
+                        'You are in guest mode, friend — entries still add on-device. Sign in from Profile for full AI.',
+                      ),
+                      style: context.text.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: !_loaded
                 ? ListView(
@@ -1497,7 +1611,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
                     icon: Icon(
                       _listening ? Icons.stop_circle_outlined : Icons.mic_none,
                     ),
-                    tooltip: _listening ? 'Stop' : 'Speak',
+                    tooltip: _listening ? tr('Stop') : tr('Speak'),
                   ),
                   Expanded(
                     child: TextField(
@@ -1577,8 +1691,9 @@ class _EmptyChat extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.md),
             Text(
-              tr('Bol kar ya likh kar entry add karein, ya apne ') +
-                  'records ke baare mein poochhein.',
+              tr(
+                'Bol kar ya likh kar entry add karein, ya apne records ke baare mein poochhein.',
+              ),
               style: context.text.bodyMedium,
               textAlign: TextAlign.center,
             ),
@@ -1589,9 +1704,9 @@ class _EmptyChat extends StatelessWidget {
               runSpacing: AppSpacing.sm,
               alignment: WrapAlignment.center,
               children: [
-                for (final example in const [
-                  'Ahmed se 5000 udhar liye hain aaj',
-                  'MacBook ke liye plan bnao',
+                for (final example in [
+                  tr('I borrowed 5000 from Ahmed today'),
+                  tr('Make a plan for a MacBook'),
                 ])
                   ActionChip(
                     label: Text(example),
@@ -1690,33 +1805,22 @@ class _Bubble extends StatelessWidget {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Phase 15 alive: the check pops in once —
-                      // meaningful completion, not decoration.
-                      TweenAnimationBuilder<double>(
-                        tween: Tween(
-                          begin: MediaQuery.disableAnimationsOf(context)
-                              ? 1
-                              : 0.4,
-                          end: 1,
-                        ),
-                        duration: const Duration(milliseconds: 300),
-                        curve: Curves.easeOutBack,
-                        builder: (context, scale, child) =>
-                            Transform.scale(scale: scale, child: child),
-                        child: Icon(
-                          message.undone
-                              ? Icons.undo_outlined
-                              : Icons.check_circle,
+                      // Phase 17: drawn success check (reduced
+                      // motion shows it complete at once).
+                      if (message.undone)
+                        Icon(
+                          Icons.undo_outlined,
                           size: 16,
-                          color: message.undone
-                              ? context.secondaryText
-                              : context.positiveColor,
-                        ),
-                      ),
+                          color: context.secondaryText,
+                        )
+                      else
+                        const SuccessCheck(size: 16),
                       const SizedBox(width: AppSpacing.xs),
                       Expanded(
                         child: Text(
-                          message.undone ? '$line (undone)' : line,
+                          message.undone
+                              ? trTemplate('{line} (undone)', {'line': line})
+                              : line,
                           style: context.text.bodySmall?.copyWith(
                             decoration: message.undone
                                 ? TextDecoration.lineThrough

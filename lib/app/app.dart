@@ -9,6 +9,7 @@ import '../core/app_state.dart';
 import '../core/models.dart';
 import '../features/ai/ai_chat_screen.dart';
 import '../shared/skeleton.dart';
+import '../shared/motion.dart';
 import '../shared/widgets.dart';
 import '../features/activity/activity_screen.dart';
 import '../features/auth/auth_providers.dart';
@@ -420,51 +421,53 @@ class _AiFabState extends State<_AiFab> {
     final label = phrases[_i % phrases.length];
     return Semantics(
       button: true,
-      label: '$label — AI assistant chat',
-      child: Material(
-        key: const ValueKey('ai_chat_fab'),
-        color: context.scheme.surface,
-        shape: StadiumBorder(side: BorderSide(color: context.borderColor)),
-        elevation: 2,
-        shadowColor: Colors.black.withValues(alpha: 0.18),
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: widget.onPressed,
-          child: Container(
-            height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.auto_awesome_outlined,
-                  size: 20,
-                  color: context.accent,
-                ),
-                const SizedBox(width: 6),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 350),
-                  transitionBuilder: (child, anim) => FadeTransition(
-                    opacity: anim,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 0.35),
-                        end: Offset.zero,
-                      ).animate(anim),
-                      child: child,
+      label: trTemplate('{label} — AI assistant chat', {'label': label}),
+      child: PressScale(
+        child: Material(
+          key: const ValueKey('ai_chat_fab'),
+          color: context.scheme.surface,
+          shape: StadiumBorder(side: BorderSide(color: context.borderColor)),
+          elevation: 2,
+          shadowColor: Colors.black.withValues(alpha: 0.18),
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            onTap: widget.onPressed,
+            child: Container(
+              height: 48,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.auto_awesome_outlined,
+                    size: 20,
+                    color: context.accent,
+                  ),
+                  const SizedBox(width: 6),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 350),
+                    transitionBuilder: (child, anim) => FadeTransition(
+                      opacity: anim,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0, 0.35),
+                          end: Offset.zero,
+                        ).animate(anim),
+                        child: child,
+                      ),
+                    ),
+                    child: Text(
+                      label,
+                      key: ValueKey(label),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: context.scheme.onSurface,
+                      ),
                     ),
                   ),
-                  child: Text(
-                    label,
-                    key: ValueKey(label),
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: context.scheme.onSurface,
-                    ),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -696,7 +699,7 @@ void _showAddMenu(BuildContext context) {
               contentPadding: EdgeInsets.zero,
               leading: Icon(icon),
               title: Text(
-                context.strings.tr('Add ${type.label.toLowerCase()}'),
+                trTemplate('Add {type}', {'type': type.label.toLowerCase()}),
               ),
               onTap: () {
                 Navigator.of(sheetContext).pop();

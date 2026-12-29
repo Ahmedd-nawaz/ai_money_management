@@ -19,6 +19,7 @@ import 'features/profile/account_deletion.dart';
 import 'features/sync/supabase_remote_store.dart';
 import 'features/sync/sync_coordinator.dart';
 import 'features/sync/sync_engine.dart';
+import 'shared/widgets.dart' show AppLogo;
 
 /// Phase 10 fix (Ahmed): no more black screen on open. The native
 /// splash (app background + centered icon, light and dark) hands
@@ -45,6 +46,10 @@ class _BootstrapState extends State<_Bootstrap> {
     final minSplash = Future<void>.delayed(const Duration(milliseconds: 900));
     final prefs = await SharedPreferences.getInstance();
     final initialData = await LocalStore.load(prefs);
+    // Phase 17 splash: apply the saved language immediately so the
+    // loading screen tagline is already in the user's language.
+    currentAppLanguage = initialData.settings.language;
+    if (mounted) setState(() {});
     // Phase 10: AI button label flips on every cold start
     // ("Ask AI" <-> "Add expense using AI").
     final aiButtonLabel = AiButtonLabel.nextForLaunch(prefs);
@@ -112,43 +117,49 @@ class AppLoadingScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Phase 17 (Ahmed: loader + app name under logo not showing):
+    // logo, then the app name directly under it, then the tagline,
+    // then a clearly visible spinning loader under the name. The
+    // native Android 12 splash before this is icon-only by OS
+    // design; this Flutter screen is the first frame we control.
     return Scaffold(
       body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 88,
-              height: 88,
-              decoration: BoxDecoration(
-                color: const Color(0xFF175E4D),
-                borderRadius: BorderRadius.circular(24),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const AppLogo(size: 96),
+              const SizedBox(height: AppSpacing.lg),
+              Text(
+                AppConfig.appName,
+                style: context.text.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+                textAlign: TextAlign.center,
               ),
-              child: const Icon(
-                Icons.account_balance_wallet_outlined,
-                size: 44,
-                color: Color(0xFF8BCEB8),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                tr('Ledger · Committee · Zakat'),
+                style: context.text.bodyMedium?.copyWith(
+                  color: context.secondaryText,
+                ),
+                textAlign: TextAlign.center,
               ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              AppConfig.appName,
-              style: context.text.titleLarge,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              tr('Khata · Committee · Zakat'),
-              style: context.text.bodySmall,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: AppSpacing.xl),
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(strokeWidth: 2.5),
-            ),
-          ],
+              const SizedBox(height: AppSpacing.xl),
+              Semantics(
+                label: tr('Loading'),
+                child: SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 3,
+                    color: context.accent,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

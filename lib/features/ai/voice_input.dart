@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import '../../app/strings.dart';
+import '../auth/auth_providers.dart';
 import 'gemini_service.dart';
 
 /// Voice input boundary so the Quick Add screen can be widget-tested
@@ -74,16 +76,23 @@ class SpeechVoiceInputService implements VoiceInputService {
 
   String _friendlyError(SpeechRecognitionError error) {
     if (error.errorMsg.contains('permission')) {
-      return 'Microphone permission was denied. You can type '
-          'instead, or allow the microphone in system settings.';
+      return tr(
+        'Microphone permission was denied. You can type instead, or allow the microphone in system settings.',
+      );
     }
-    return 'Voice input stopped (${error.errorMsg}). '
-        'You can type instead.';
+    return trTemplate('Voice input stopped ({error}). You can type instead.', {
+      'error': error.errorMsg,
+    });
   }
 }
 
 /// Providers (overridable in tests with fakes).
-final aiServiceProvider = Provider<AiService>((ref) => GeminiAiService());
+/// Phase 17: full AI is signed-in only (server proxy verifies the
+/// JWT). Guests get the on-device parser + sign-in prompt.
+final aiServiceProvider = Provider<AiService>((ref) {
+  final user = ref.watch(authUserProvider).value;
+  return GeminiAiService(signedIn: user != null);
+});
 
 final voiceInputProvider = Provider<VoiceInputService>(
   (ref) => SpeechVoiceInputService(),

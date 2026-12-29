@@ -6,6 +6,8 @@
 /// alone. Core financial data stays accessible on every plan.
 library;
 
+import '../../app/strings.dart';
+
 sealed class SubscriptionResult {
   const SubscriptionResult();
 }
@@ -15,10 +17,10 @@ class SubscriptionNotConnected extends SubscriptionResult {
 
   final String action;
 
-  String get message =>
-      '$action is not connected yet. Premium billing arrives with the '
-      'RevenueCat phase. Until then every core feature stays available '
-      'and your data is never locked behind a plan.';
+  String get message => trTemplate(
+    '{action} is not connected yet. Premium billing arrives with the RevenueCat phase. Until then every core feature stays available and your data is never locked behind a plan.',
+    {'action': tr(action)},
+  );
 }
 
 class SubscriptionActive extends SubscriptionResult {

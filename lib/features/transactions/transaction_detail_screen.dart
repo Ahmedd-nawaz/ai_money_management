@@ -93,12 +93,10 @@ class _TransactionDetailScreenState
               final confirmed = await showConfirmDialog(
                 context,
                 title: tr('Delete this transaction?'),
-                message:
-                    tr(
-                      'Balances and reports will be recalculated without it. ',
-                    ) +
-                    'You can undo right after deleting.',
-                confirmLabel: 'Delete',
+                message: tr(
+                  'Balances and reports will be recalculated without it. You can undo right after deleting.',
+                ),
+                confirmLabel: tr('Delete'),
                 destructive: true,
               );
               if (!confirmed || !context.mounted) return;
@@ -162,7 +160,7 @@ class _TransactionDetailScreenState
                     ),
                     validator: (value) =>
                         (value == null || value.trim().isEmpty)
-                        ? 'Name cannot be empty'
+                        ? tr('Name cannot be empty')
                         : null,
                   ),
                   const SizedBox(height: AppSpacing.md),
@@ -177,7 +175,7 @@ class _TransactionDetailScreenState
                     ),
                     validator: (value) =>
                         Money.parseToMinor(value ?? '') == null
-                        ? 'Enter an amount greater than zero'
+                        ? tr('Enter an amount greater than zero')
                         : null,
                   ),
                   const SizedBox(height: AppSpacing.md),
@@ -192,7 +190,9 @@ class _TransactionDetailScreenState
                       ),
                     ),
                     items: kCategories
-                        .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                        .map(
+                          (c) => DropdownMenuItem(value: c, child: Text(tr(c))),
+                        )
                         .toList(),
                     onChanged: (value) {
                       if (value == null) return;

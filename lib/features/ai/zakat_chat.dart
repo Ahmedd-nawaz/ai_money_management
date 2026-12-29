@@ -1,3 +1,4 @@
+import '../../app/strings.dart';
 import '../../core/calculations.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
@@ -183,22 +184,24 @@ String zakatOpeningQuestion(AppData data) {
   final money = zakatAppMoney(data);
   final currency = data.settings.currencyCode;
   String fmt(int minor) => Money.format(minor, currency);
-  return 'Zaroor dost, zakat ka hisaab karte hain 🤲\n'
-      'App se mujhe ye mil gaya hai: cash hisaab ${fmt(money.cashMinor)}, '
-      'khata mein lene hain '
-      '${fmt(money.receivablesMinor)}, dene hain '
-      '${fmt(money.debtsMinor)} (qarz minus hoga).\n'
-      'Aaj ka sona/chandi rate main khud le aaunga, aap ko rate batane ki zaroorat nahi. Pehle ye bata dein: aap ke paas sona kitna hai? '
-      'Gram ya tola mein likh dein, maslan "2 tola 22 karat" ya '
-      '"10 gram". Sona nahi hai to "nahi hai" likh dein.';
+  return trTemplate(
+    'Of course friend, let us calculate zakat 🤲\n'
+    'From the app I found: cash {cash}, to receive in the ledger {receivables}, to pay {debts} (debt will be subtracted).\n'
+    "I will fetch today's gold/silver rate myself, you never need to tell me the rate. First tell me: how much gold do you have? "
+    'Write in grams or tola, for example "2 tola 22 karat" or '
+    '"10 gram". If you have no gold, write "none".',
+    {
+      'cash': fmt(money.cashMinor),
+      'receivables': fmt(money.receivablesMinor),
+      'debts': fmt(money.debtsMinor),
+    },
+  );
 }
 
-String zakatRateHelp() =>
-    'Rate main khud fetch karne ki koshish karunga (international '
-    'rate PKR mein, source aur date ke saath bataunga). Pakistan '
-    'ka sarafa rate (APGJSA roz announce karti hai) thora zyada ho '
-    'sakta hai — agar aap ke paas aaj ka sarafa rate hai to wo '
-    'likh dein, wahi use hoga. 1 tola = 11.6638 gram.';
+String zakatRateHelp() => tr(
+  'I will try to fetch the rate myself (international rate in PKR, with source and date). '
+  "Pakistan's sarafa rate (announced daily by APGJSA) can be a little higher — if you have today's sarafa rate, write it and I will use that. 1 tola = 11.6638 grams.",
+);
 
 /// Phase 15: complete the flow with fetched rates (per-tola minor
 /// units), recording source + date for the reply.
@@ -214,18 +217,28 @@ ZakatChatState applyFetchedRates(ZakatChatState state, MetalRates rates) =>
 /// Direct "aaj sona ka rate kitna hai" answer from fetched rates.
 String metalRateAnswer(MetalRates rates, String currency) {
   String fmt(double rupees) => Money.format((rupees * 100).round(), currency);
-  return 'Aaj ka rate le aaya dost ✨ (${rateDateLabel(rates.fetchedAt)}, '
-      'source: ${rates.source}${rates.fromCache && !rates.isToday ? ', ye cached hai — internet par fresh nahi mila' : ''})\n'
-      '• Sona 24K: ${fmt(rates.gold24PerTolaPkr)} per tola '
-      '(${fmt(rates.gold24PerGramPkr)} per gram)\n'
-      '• Sona 22K: ${fmt(rates.gold22PerTolaPkr)} per tola '
-      '(${fmt(rates.gold22PerGramPkr)} per gram)\n'
-      '• Chandi: ${fmt(rates.silverPerTolaPkr)} per tola '
-      '(${fmt(rates.silverPerGramPkr)} per gram)\n'
-      'Note: ye international rate PKR mein hai; Pakistan sarafa '
-      '(APGJSA) rate thora sa zyada hota hai. Zakat ke liye '
-      '"zakat kitni banti hai" likh dein, main isi rate se hisaab '
-      'kar dunga — sarafa rate ho to wo bhi de sakte hain.';
+  final cached = rates.fromCache && !rates.isToday;
+  return trTemplate(
+    "I fetched today's rate friend ✨ ({date}, source: {source}{cached})\n"
+    '• Gold 24K: {gold24Tola} per tola ({gold24Gram} per gram)\n'
+    '• Gold 22K: {gold22Tola} per tola ({gold22Gram} per gram)\n'
+    '• Silver: {silverTola} per tola ({silverGram} per gram)\n'
+    'Note: this is the international rate in PKR; the Pakistan sarafa (APGJSA) rate is a little higher. '
+    'For zakat write "how much zakat is due" and I will calculate with this rate — if you have the sarafa rate you can give that too.',
+    {
+      'date': rateDateLabel(rates.fetchedAt),
+      'source': rates.source,
+      'cached': cached
+          ? tr(', this is cached — no fresh rate found online')
+          : '',
+      'gold24Tola': fmt(rates.gold24PerTolaPkr),
+      'gold24Gram': fmt(rates.gold24PerGramPkr),
+      'gold22Tola': fmt(rates.gold22PerTolaPkr),
+      'gold22Gram': fmt(rates.gold22PerGramPkr),
+      'silverTola': fmt(rates.silverPerTolaPkr),
+      'silverGram': fmt(rates.silverPerGramPkr),
+    },
+  );
 }
 
 bool isMetalRateQuestion(String text) {
@@ -259,8 +272,9 @@ bool isMetalRateQuestion(String text) {
   if (RegExp(r'\b(cancel|band karo|rehne do|stop)\b').hasMatch(lower)) {
     return (
       state.copyWith(step: ZakatChatStep.done),
-      'Theek hai dost, zakat hisaab yahin rok diya. Jab chahein '
-          '"zakat kitni banti hai" likh kar dobara shuru kar lein.',
+      tr(
+        'Okay friend, I stopped the zakat calculation here. Whenever you like, write "how much zakat is due" to start again.',
+      ),
     );
   }
   switch (state.step) {
@@ -269,9 +283,9 @@ bool isMetalRateQuestion(String text) {
       if (grams == null) {
         return (
           state,
-          'Samajh nahi aaya dost — sona kitna hai, gram ya tola '
-              'mein likh dein, maslan "2 tola" ya "10 gram". '
-              'Nahi hai to "nahi hai" likh dein.',
+          tr(
+            'I did not understand friend — how much gold is there? Write in grams or tola, for example "2 tola" or "10 gram". If none, write "none".',
+          ),
         );
       }
       final karat = parseKarat(text) ?? 24;
@@ -283,43 +297,49 @@ bool isMetalRateQuestion(String text) {
       return (
         next,
         grams == 0
-            ? 'Theek hai, sona nahi hai. Aur chandi kitni hai? '
-                  'Gram ya tola mein bata dein, nahi hai to '
-                  '"nahi hai" likh dein.'
-            : 'Note kar liya: sona ${grams.toStringAsFixed(2)} gram '
-                  '($karat karat). Aur chandi kitni hai? Gram ya '
-                  'tola mein bata dein, nahi hai to "nahi hai".',
+            ? tr(
+                'Okay, no gold. And how much silver is there? Tell me in grams or tola, or write "none".',
+              )
+            : trTemplate(
+                'Noted: gold {grams} grams ({karat} karat). And how much silver is there? Tell me in grams or tola, or write "none".',
+                {'grams': grams.toStringAsFixed(2), 'karat': '$karat'},
+              ),
       );
     case ZakatChatStep.silver:
       final grams = parseWeightGrams(text);
       if (grams == null) {
         return (
           state,
-          'Chandi kitni hai dost? Gram ya tola mein likh dein, '
-              'maslan "5 tola". Nahi hai to "nahi hai".',
+          tr(
+            'How much silver is there friend? Write in grams or tola, for example "5 tola". If none, write "none".',
+          ),
         );
       }
       final withSilver = state.copyWith(silverGrams: grams);
       if ((withSilver.goldGrams ?? 0) > 0) {
         return (
           withSilver.copyWith(step: ZakatChatStep.goldRate),
-          'Ab aaj ka sona rate bata dein — 24 karat per tola '
-              'kitna hai? ${zakatRateHelp()}',
+          trTemplate(
+            "Now tell me today's gold rate — how much is 24 karat per tola? {help}",
+            {'help': zakatRateHelp()},
+          ),
         );
       }
       return (
         withSilver.copyWith(step: ZakatChatStep.silverRate),
-        'Ab aaj ka chandi rate bata dein — per tola kitna hai? '
-            '${zakatRateHelp()}',
+        trTemplate(
+          "Now tell me today's silver rate — how much per tola? {help}",
+          {'help': zakatRateHelp()},
+        ),
       );
     case ZakatChatStep.goldRate:
       final rate = parseRatePerTolaMinor(text);
       if (rate == null || rate < 1000000) {
         return (
           state,
-          'Ye rate samajh nahi aaya dost. 24 karat sona per tola '
-              'rupees mein likh dein, maslan "382536" ya '
-              '"3 lakh 82 hazar".',
+          tr(
+            'I did not understand that rate friend. Write 24 karat gold per tola in rupees, for example "382536" or "3 lakh 82 hazar".',
+          ),
         );
       }
       final next = state.copyWith(goldRatePerTolaMinor: rate);
@@ -328,8 +348,9 @@ bool isMetalRateQuestion(String text) {
         // silver owned.
         return (
           next.copyWith(step: ZakatChatStep.silverRate),
-          'Shukriya. Ab chandi ka aaj ka rate per tola bata dein '
-              '(nisab chandi par rakha hai), maslan "4652".',
+          tr(
+            "Thank you. Now tell me today's silver rate per tola (nisab is on silver), for example \"4652\".",
+          ),
         );
       }
       return (next.copyWith(step: ZakatChatStep.done), '');
@@ -338,8 +359,9 @@ bool isMetalRateQuestion(String text) {
       if (rate == null || rate < 10000) {
         return (
           state,
-          'Chandi rate samajh nahi aaya dost. Per tola rupees '
-              'mein likh dein, maslan "4652".',
+          tr(
+            'I did not understand the silver rate friend. Write per tola in rupees, for example "4652".',
+          ),
         );
       }
       return (
@@ -392,26 +414,61 @@ bool isMetalRateQuestion(String text) {
   );
   final rateNote = [
     if (state.goldRatePerTolaMinor != null)
-      'sona rate ${fmt(state.goldRatePerTolaMinor!)}/tola',
+      trTemplate('gold rate {rate}/tola', {
+        'rate': fmt(state.goldRatePerTolaMinor!),
+      }),
     if (state.silverRatePerTolaMinor != null)
-      'chandi rate ${fmt(state.silverRatePerTolaMinor!)}/tola',
+      trTemplate('silver rate {rate}/tola', {
+        'rate': fmt(state.silverRatePerTolaMinor!),
+      }),
   ].join(', ');
-  final reply =
-      'Hisaab ho gaya dost 🤲\n'
-      '• Cash hisaab: ${fmt(money.cashMinor + money.bankMinor)}\n'
-      '• Sona: ${fmt(result.goldValueMinor)}'
-      '${(state.goldGrams ?? 0) > 0 ? ' (${state.goldGrams!.toStringAsFixed(2)}g, ${state.goldKarat} karat)' : ''}\n'
-      '• Chandi: ${fmt(result.silverValueMinor)}\n'
-      '• Lene hain: ${fmt(money.receivablesMinor)} · '
-      'Dene hain (minus): ${fmt(money.debtsMinor)}\n'
-      '• Zakatable maal: ${fmt(result.netMinor)}\n'
-      '• Nisab (chandi 612.36g): ${fmt(result.nisabMinor)}\n'
-      '${result.eligible ? '• Zakat (2.5%): ${fmt(result.zakatMinor)}' : '• Nisab se kam hai, is hisaab par zakat nahi banti.'}\n'
-      '${state.rateSource != null ? 'Rate main ne khud liya tha ($rateNote, ${state.rateDateLabel ?? formatDate(now)}, source: ${state.rateSource}). Sarafa rate mukhtalif ho to bata dein, dobara hisaab kar dunga.' : 'Rate aap ne diya tha ($rateNote, ${formatDate(now)}).'} '
-      'Ye hisaab save kar diya hai — menu (☰) → Zakat calculator '
-      'mein history mil jayegi.\n'
-      'Note: ye calculator hai, fatwa nahi. Zakat tab wajib hoti '
-      'hai jab maal nisab par poora lunar saal (haul) rahe; '
-      'apne maslak ke aalim se confirm kar lein.';
+  final goldDetail = (state.goldGrams ?? 0) > 0
+      ? trTemplate(' ({grams}g, {karat} karat)', {
+          'grams': state.goldGrams!.toStringAsFixed(2),
+          'karat': '${state.goldKarat}',
+        })
+      : '';
+  final rateLine = state.rateSource != null
+      ? trTemplate(
+          'I fetched the rate myself ({rates}, {date}, source: {source}). If the sarafa rate differs, tell me and I will recalculate.',
+          {
+            'rates': rateNote,
+            'date': state.rateDateLabel ?? formatDate(now),
+            'source': state.rateSource!,
+          },
+        )
+      : trTemplate('You gave the rate ({rates}, {date}).', {
+          'rates': rateNote,
+          'date': formatDate(now),
+        });
+  final reply = trTemplate(
+    'Calculation done friend 🤲\n'
+    '• Cash: {cash}\n'
+    '• Gold: {gold}{goldDetail}\n'
+    '• Silver: {silver}\n'
+    '• To receive: {receivables} · To pay (subtracted): {debts}\n'
+    '• Zakatable wealth: {net}\n'
+    '• Nisab (silver 612.36g): {nisab}\n'
+    '{zakatLine}\n'
+    '{rateLine} '
+    'I saved this calculation — history is in menu (☰) → Zakat calculator.\n'
+    'Note: this is a calculator, not a fatwa. Zakat is obligatory when wealth stays at nisab for a full lunar year (haul); please confirm with a scholar of your school.',
+    {
+      'cash': fmt(money.cashMinor + money.bankMinor),
+      'gold': fmt(result.goldValueMinor),
+      'goldDetail': goldDetail,
+      'silver': fmt(result.silverValueMinor),
+      'receivables': fmt(money.receivablesMinor),
+      'debts': fmt(money.debtsMinor),
+      'net': fmt(result.netMinor),
+      'nisab': fmt(result.nisabMinor),
+      'zakatLine': result.eligible
+          ? trTemplate('• Zakat (2.5%): {amount}', {
+              'amount': fmt(result.zakatMinor),
+            })
+          : tr('• Below nisab, no zakat is due on this calculation.'),
+      'rateLine': rateLine,
+    },
+  );
   return (result: result, record: record, reply: reply);
 }

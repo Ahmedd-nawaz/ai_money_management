@@ -72,11 +72,20 @@ String? khataDueLabel({
   final dene = balanceMinor > 0;
   final date = formatDate(dueAt).replaceAll(RegExp(r' \d{4}$'), '');
   return switch (khataDueUrgency(dueAt, now)) {
-    KhataDueUrgency.overdue =>
-      'Overdue — $date ko ${dene ? 'dene thay' : 'lene thay'}',
-    KhataDueUrgency.today => 'Aaj ${dene ? 'dene hain' : 'lene hain'}',
-    KhataDueUrgency.tomorrow => 'Kal ${dene ? 'dene hain' : 'lene hain'}',
-    KhataDueUrgency.upcoming => '$date ko ${dene ? 'dene hain' : 'lene hain'}',
+    KhataDueUrgency.overdue => trTemplate(
+      dene
+          ? 'Overdue — was due to pay on {date}'
+          : 'Overdue — was due to receive on {date}',
+      {'date': date},
+    ),
+    KhataDueUrgency.today => tr(dene ? 'To pay today' : 'To receive today'),
+    KhataDueUrgency.tomorrow => tr(
+      dene ? 'To pay tomorrow' : 'To receive tomorrow',
+    ),
+    KhataDueUrgency.upcoming => trTemplate(
+      dene ? 'To pay on {date}' : 'To receive on {date}',
+      {'date': date},
+    ),
   };
 }
 
@@ -110,10 +119,9 @@ class KhataSection extends ConsumerWidget {
               compact: true,
               icon: Icons.menu_book_outlined,
               title: tr('No udhar yet'),
-              message:
-                  tr('Kisi se paise liye ya kisi ko diye — yahan hisaab ') +
-                  'rakhein. AI chat mein "Ahmed se 5000 udhar liye" '
-                      'likhne se bhi entry ban jati hai.',
+              message: tr(
+                'Kisi se paise liye ya kisi ko diye — yahan hisaab rakhein. AI chat mein "Ahmed se 5000 udhar liye" likhne se bhi entry ban jati hai.',
+              ),
             ),
           )
         else
@@ -159,10 +167,36 @@ class KhataSection extends ConsumerWidget {
                       AppSpacing.xs,
                     ),
                     child: Text(
-                      'Upcoming: ${(data.khataCommitments.where((c) => c.isPending).toList()..sort((a, b) => a.dueAt.compareTo(b.dueAt))).take(3).map((c) {
-                        final name = data.khataPeople.where((p) => p.id == c.personId).firstOrNull?.name ?? '';
-                        return '${formatDate(c.dueAt)} ko $name ${c.direction == CommitmentDirection.pay ? 'ko' : 'se'} ${Money.format(c.amountMinor, currency)} ${c.direction == CommitmentDirection.pay ? 'dene' : 'lene'} hain';
-                      }).join(' · ')}',
+                      trTemplate('Upcoming: {items}', {
+                        'items':
+                            (data.khataCommitments
+                                    .where((c) => c.isPending)
+                                    .toList()
+                                  ..sort((a, b) => a.dueAt.compareTo(b.dueAt)))
+                                .take(3)
+                                .map((c) {
+                                  final name =
+                                      data.khataPeople
+                                          .where((p) => p.id == c.personId)
+                                          .firstOrNull
+                                          ?.name ??
+                                      '';
+                                  return trTemplate(
+                                    c.direction == CommitmentDirection.pay
+                                        ? 'Pay {name} {amount} on {date}'
+                                        : 'Receive {amount} from {name} on {date}',
+                                    {
+                                      'name': name,
+                                      'amount': Money.format(
+                                        c.amountMinor,
+                                        currency,
+                                      ),
+                                      'date': formatDate(c.dueAt),
+                                    },
+                                  );
+                                })
+                                .join(' · '),
+                      }),
                       style: context.text.bodySmall,
                     ),
                   ),
@@ -253,9 +287,11 @@ class _PersonRow extends StatelessWidget {
           children: [
             TextSpan(
               text: last == null
-                  ? 'No entries yet'
-                  : 'Last: ${formatDate(last.dateTime)} · '
-                        '${_timeLabel(last.dateTime)}',
+                  ? tr('No entries yet')
+                  : trTemplate('Last: {date} · {time}', {
+                      'date': formatDate(last.dateTime),
+                      'time': _timeLabel(last.dateTime),
+                    }),
             ),
             if (dueLabel != null && dueAt != null)
               TextSpan(
@@ -331,11 +367,11 @@ class KhataPersonScreen extends ConsumerWidget {
               final deletedEntries = Calc.khataEntriesFor(data, personId);
               final confirm = await showConfirmDialog(
                 context,
-                title: 'Delete ${person.name}?',
-                message:
-                    tr('Saari khata entries aur unki linked transactions ') +
-                    'delete ho jayengi. Undo se wapas aa sakti hain.',
-                confirmLabel: 'Delete',
+                title: trTemplate('Delete {name}?', {'name': person.name}),
+                message: tr(
+                  'Saari khata entries aur unki linked transactions delete ho jayengi. Undo se wapas aa sakti hain.',
+                ),
+                confirmLabel: tr('Delete'),
                 destructive: true,
               );
               if (!confirm || !context.mounted) return;
@@ -347,7 +383,9 @@ class KhataPersonScreen extends ConsumerWidget {
               controller.deleteKhataPerson(personId);
               showUndoSnackBar(
                 context,
-                message: '${person.name} deleted from Udhar Khata',
+                message: trTemplate('{name} deleted from Udhar Khata', {
+                  'name': person.name,
+                }),
                 onUndo: () {
                   controller.upsertKhataPerson(person);
                   for (final entry in deletedEntries) {
@@ -382,10 +420,14 @@ class KhataPersonScreen extends ConsumerWidget {
               children: [
                 Text(
                   balance == 0
-                      ? 'Hisaab barabar hai'
+                      ? tr('Settled up')
                       : balance > 0
-                      ? '${person.name} ko dene hain'
-                      : '${person.name} se lene hain',
+                      ? trTemplate('You have to pay {name}', {
+                          'name': person.name,
+                        })
+                      : trTemplate('You have to receive from {name}', {
+                          'name': person.name,
+                        }),
                   style: context.text.bodySmall,
                 ),
                 const SizedBox(height: AppSpacing.xs),
@@ -455,13 +497,20 @@ class KhataPersonScreen extends ConsumerWidget {
                         ),
                       ),
                       title: Text(
-                        '${formatDate(c.dueAt)} ko ${Money.format(c.amountMinor, currency)} '
-                        '${c.direction == CommitmentDirection.pay ? 'dene hain' : 'lene hain'}',
+                        trTemplate(
+                          c.direction == CommitmentDirection.pay
+                              ? 'Pay {amount} on {date}'
+                              : 'Receive {amount} on {date}',
+                          {
+                            'amount': Money.format(c.amountMinor, currency),
+                            'date': formatDate(c.dueAt),
+                          },
+                        ),
                       ),
                       subtitle: Text(
                         khataDueUrgency(c.dueAt, now) == KhataDueUrgency.overdue
-                            ? 'Overdue — abhi balance mein shamil nahi'
-                            : 'Abhi balance mein shamil nahi, reminder set hai',
+                            ? tr('Overdue — not in the balance yet')
+                            : tr('Not in the balance yet, reminder is set'),
                       ),
                       trailing: PopupMenuButton<String>(
                         onSelected: (value) {
@@ -506,8 +555,8 @@ class KhataPersonScreen extends ConsumerWidget {
                             value: 'paid',
                             child: Text(
                               c.direction == CommitmentDirection.pay
-                                  ? 'Mark paid (de diye)'
-                                  : 'Mark received (mil gaye)',
+                                  ? tr('Mark paid')
+                                  : tr('Mark received'),
                             ),
                           ),
                           PopupMenuItem(
@@ -603,7 +652,7 @@ class _EntryRow extends ConsumerWidget {
             ),
             if (showDue)
               TextSpan(
-                text: ' · Due ${formatDate(dueAt)}',
+                text: trTemplate(' · Due {date}', {'date': formatDate(dueAt)}),
                 style: TextStyle(
                   color: khataDueColor(context, khataDueUrgency(dueAt, now)),
                   fontWeight: FontWeight.w600,
@@ -671,7 +720,7 @@ void showKhataEntrySheet(
       ScaffoldMessenger.of(sheetContext).showSnackBar(
         SnackBar(
           content: Text(
-            tr('Person name and an amount greater than ') + 'zero are needed.',
+            tr('Person name and an amount greater than zero are needed.'),
           ),
         ),
       );
@@ -728,7 +777,9 @@ void showKhataEntrySheet(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SheetHeader(
-                  title: existing == null ? 'Add khata entry' : 'Edit entry',
+                  title: existing == null
+                      ? tr('Add ledger entry')
+                      : tr('Edit entry'),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 TextField(
@@ -800,7 +851,7 @@ void showKhataEntrySheet(
                   title: Text(tr('Wapsi ki date (due date, optional)')),
                   subtitle: Text(
                     dueAt == null
-                        ? 'Reminder k liye date set karein'
+                        ? tr('Set a date for the reminder')
                         : formatDate(dueAt!),
                   ),
                   trailing: dueAt == null
@@ -837,7 +888,9 @@ void showKhataEntrySheet(
                 const SizedBox(height: AppSpacing.lg),
                 FilledButton(
                   onPressed: () => saveEntry(sheetContext),
-                  child: Text(existing == null ? 'Add entry' : 'Save entry'),
+                  child: Text(
+                    existing == null ? tr('Add entry') : tr('Save entry'),
+                  ),
                 ),
                 if (existing != null) ...[
                   const SizedBox(height: AppSpacing.sm),

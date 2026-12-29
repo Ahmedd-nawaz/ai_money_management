@@ -61,19 +61,24 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                   title: Text(
                     authUser == null
-                        ? 'Guest mode'
+                        ? tr('Guest mode')
                         : (authUser.displayName ?? authUser.email),
                   ),
                   subtitle: Text(
                     authUser == null
                         ? (authConnected
-                              ? 'Guest data stays on this device. Log '
-                                    'in to sync it to your account.'
-                              : 'Data is stored on this device. '
-                                    'Cloud sync is not connected in '
-                                    'this build.')
-                        : '${authUser.email} · '
-                              '${authUser.emailConfirmed ? 'Email verified' : 'Email not verified yet'}',
+                              ? tr(
+                                  'Guest data stays on this device. Log in to sync it to your account.',
+                                )
+                              : tr(
+                                  'Data is stored on this device. Cloud sync is not connected in this build.',
+                                ))
+                        : trTemplate('{email} · {status}', {
+                            'email': authUser.email,
+                            'status': authUser.emailConfirmed
+                                ? tr('Email verified')
+                                : tr('Email not verified yet'),
+                          }),
                   ),
                 ),
                 const Divider(height: 1, indent: 68, endIndent: AppSpacing.lg),
@@ -175,10 +180,10 @@ class ProfileScreen extends ConsumerWidget {
                   title: Text(tr('Connected sign-in methods')),
                   subtitle: Text(
                     authUser == null
-                        ? 'Google and email'
+                        ? tr('Google and email')
                         : authUser.hasGoogle
-                        ? 'Google connected'
-                        : 'Email connected · link Google',
+                        ? tr('Google connected')
+                        : tr('Email connected · link Google'),
                   ),
                   trailing: const ForwardChevron(),
                   onTap: () => Navigator.of(context).push(
@@ -269,7 +274,9 @@ class ProfileScreen extends ConsumerWidget {
                   initialValue: currency,
                   decoration: InputDecoration(labelText: tr('Currency')),
                   items: kCurrencies
-                      .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                      .map(
+                        (c) => DropdownMenuItem(value: c, child: Text(tr(c))),
+                      )
                       .toList(),
                   onChanged: (value) {
                     if (value == null) return;
@@ -366,10 +373,9 @@ class ProfileScreen extends ConsumerWidget {
                     AppSpacing.md,
                   ),
                   child: Text(
-                    tr('Reminders is phone par aayenge — bill due hone se ') +
-                        'pehle aur udhar wapas karne ki date par. Pehli dafa '
-                            'phone permission mangega; mana kar dein to kuch '
-                            'nahi aayega, app phir bhi chalegi.',
+                    tr(
+                      'Reminders is phone par aayenge — bill due hone se pehle aur udhar wapas karne ki date par. Pehli dafa phone permission mangega; mana kar dein to kuch nahi aayega, app phir bhi chalegi.',
+                    ),
                     style: context.text.bodySmall,
                   ),
                 ),
@@ -388,8 +394,9 @@ class ProfileScreen extends ConsumerWidget {
                   leading: const Icon(Icons.download_outlined),
                   title: Text(tr('Export my data')),
                   subtitle: Text(
-                    tr('Full JSON backup or transactions CSV, ') +
-                        'shared as a file',
+                    tr(
+                      'Full JSON backup or transactions CSV, shared as a file',
+                    ),
                   ),
                   trailing: const ForwardChevron(),
                   onTap: () => _showExportSheet(context, ref, data),
@@ -400,8 +407,13 @@ class ProfileScreen extends ConsumerWidget {
                   title: Text(tr('Trash (30 days)')),
                   subtitle: Text(
                     data.trash.isEmpty
-                        ? 'Deleted cheezein 30 din tak yahan se wapas aa sakti hain'
-                        : '${data.trash.length} deleted item(s) — restore kar sakte hain',
+                        ? tr(
+                            'Deleted items can come back from here for 30 days',
+                          )
+                        : trTemplate(
+                            '{count} deleted item(s) — you can restore them',
+                            {'count': '${data.trash.length}'},
+                          ),
                   ),
                   trailing: const ForwardChevron(),
                   onTap: () => Navigator.of(context).push(
@@ -434,37 +446,34 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                   title: Text(
                     authUser == null
-                        ? 'Delete all my data'
-                        : 'Delete data on this device',
+                        ? tr('Delete all my data')
+                        : tr('Delete data on this device'),
                     style: TextStyle(color: context.negativeColor),
                   ),
                   subtitle: Text(
                     authUser == null
-                        ? 'Permanently removes guest data from '
-                              'this device'
-                        : 'Clears this device only — cloud data '
-                              'stays and downloads again on sync',
+                        ? tr('Permanently removes guest data from this device')
+                        : tr(
+                            'Clears this device only — cloud data stays and downloads again on sync',
+                          ),
                   ),
                   onTap: () async {
                     final signedIn = authUser != null;
                     final confirmed = await showConfirmDialog(
                       context,
                       title: signedIn
-                          ? 'Clear data on this device?'
-                          : 'Delete all data on this device?',
+                          ? tr('Clear data on this device?')
+                          : tr('Delete all data on this device?'),
                       message: signedIn
-                          ? 'The copy on this device will be cleared '
-                                'and downloaded again from your '
-                                'account. Nothing is deleted from '
-                                'the cloud.'
-                          : 'Transactions, budgets, goals, bills, '
-                                'khata and accounts stored locally '
-                                'will be permanently removed. Guest '
-                                'data has no cloud copy, so this '
-                                'cannot be undone.',
+                          ? tr(
+                              'The copy on this device will be cleared and downloaded again from your account. Nothing is deleted from the cloud.',
+                            )
+                          : tr(
+                              'Transactions, budgets, goals, bills and ledger entries stored locally will be permanently removed. Guest data has no cloud copy, so this cannot be undone.',
+                            ),
                       confirmLabel: signedIn
-                          ? 'Clear and re-download'
-                          : 'Delete everything',
+                          ? tr('Clear and re-download')
+                          : tr('Delete everything'),
                       destructive: true,
                     );
                     if (!confirmed || !context.mounted) return;
@@ -476,8 +485,9 @@ class ProfileScreen extends ConsumerWidget {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
-                            tr('Device copy cleared — cloud data ') +
-                                'downloaded again',
+                            tr(
+                              'Device copy cleared — cloud data downloaded again',
+                            ),
                           ),
                         ),
                       );
@@ -505,8 +515,9 @@ class ProfileScreen extends ConsumerWidget {
                       style: TextStyle(color: context.negativeColor),
                     ),
                     subtitle: Text(
-                      tr('Permanently deletes your account and all ') +
-                          'synced data from the server',
+                      tr(
+                        'Permanently deletes your account and all synced data from the server',
+                      ),
                     ),
                     trailing: const ForwardChevron(),
                     onTap: () => Navigator.of(context).push(
@@ -543,7 +554,11 @@ class ProfileScreen extends ConsumerWidget {
             .read(dataExportServiceProvider)
             .exportAndShare(kind, data, accountEmail: email);
         messenger.showSnackBar(
-          SnackBar(content: Text('Export ready: $fileName')),
+          SnackBar(
+            content: Text(
+              trTemplate('Export ready: {file}', {'file': fileName}),
+            ),
+          ),
         );
       } catch (_) {
         // Share sheet unavailable/failed: clipboard fallback so the
@@ -558,8 +573,9 @@ class ProfileScreen extends ConsumerWidget {
         messenger.showSnackBar(
           SnackBar(
             content: Text(
-              tr('File sharing failed, so the export was copied ') +
-                  'to your clipboard instead.',
+              tr(
+                'File sharing failed, so the export was copied to your clipboard instead.',
+              ),
             ),
           ),
         );
@@ -584,8 +600,9 @@ class ProfileScreen extends ConsumerWidget {
             Text(tr('Export my data'), style: context.text.titleLarge),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              tr('Your records only — no passwords or keys. The file ') +
-                  'contains your financial data, so share it carefully.',
+              tr(
+                'Your records only — no passwords or keys. The file contains your financial data, so share it carefully.',
+              ),
               style: context.text.bodySmall,
             ),
             const SizedBox(height: AppSpacing.md),
@@ -594,8 +611,9 @@ class ProfileScreen extends ConsumerWidget {
               leading: const Icon(Icons.data_object_outlined),
               title: Text(tr('Full backup (JSON)')),
               subtitle: Text(
-                tr('Accounts, transactions, budgets, goals, bills, ') +
-                    'Udhar Khata and preferences',
+                tr(
+                  'Accounts, transactions, budgets, goals, bills, Udhar Khata and preferences',
+                ),
               ),
               onTap: () => runExport(ExportKind.json),
             ),
@@ -689,11 +707,12 @@ class ConnectedMethodsScreen extends ConsumerWidget {
     final auth = ref.read(authServiceProvider);
     Future<void> notConnected(String provider) => showNotConnectedDialog(
       context,
-      title: '$provider not connected yet',
-      message:
-          tr('This sign-in method arrives in a later phase. Google ') +
-          'and email already link to one account without '
-              'duplicate profiles.',
+      title: trTemplate('{provider} not connected yet', {
+        'provider': tr(provider),
+      }),
+      message: tr(
+        'This sign-in method arrives in a later phase. Google and email already link to one account without duplicate profiles.',
+      ),
     );
 
     return Scaffold(
@@ -718,12 +737,14 @@ class ConnectedMethodsScreen extends ConsumerWidget {
                   title: Text(tr('Google')),
                   subtitle: Text(
                     authUser?.hasGoogle == true
-                        ? 'Connected · ${authUser!.email}'
+                        ? trTemplate('Connected · {email}', {
+                            'email': authUser!.email,
+                          })
                         : authUser != null
-                        ? 'Link Google to this account'
+                        ? tr('Link Google to this account')
                         : auth.isConnected
-                        ? 'Available — log in with Google'
-                        : 'Not connected',
+                        ? tr('Available — log in with Google')
+                        : tr('Not connected'),
                   ),
                   trailing: authUser?.hasGoogle == true
                       ? ((authUser!.providers.length > 1)
@@ -782,11 +803,13 @@ class ConnectedMethodsScreen extends ConsumerWidget {
                   subtitle: Text(
                     authUser == null
                         ? (auth.isConnected
-                              ? 'Available — log in or create account'
-                              : 'Not connected')
+                              ? tr('Available — log in or create account')
+                              : tr('Not connected'))
                         : authUser.isGoogleOnly
-                        ? 'Not set up — you sign in with Google'
-                        : 'Connected · ${authUser.email}',
+                        ? tr('Not set up — you sign in with Google')
+                        : trTemplate('Connected · {email}', {
+                            'email': authUser.email,
+                          }),
                   ),
                   trailing: authUser != null
                       ? (authUser.isGoogleOnly
@@ -841,9 +864,9 @@ class ConnectedMethodsScreen extends ConsumerWidget {
                 await showNotConnectedDialog(
                   context,
                   title: tr('No account to delete'),
-                  message:
-                      tr('You are in guest mode. Guest data can be ') +
-                      'deleted from Profile → Delete all my data.',
+                  message: tr(
+                    'You are in guest mode. Guest data can be deleted from Profile → Delete all my data.',
+                  ),
                 );
                 return;
               }
@@ -890,49 +913,22 @@ class PrivacyScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 section(
-                  'What is stored, and where',
-                  'Guest mode: everything stays on this device. '
-                      'Signed in: your accounts, transactions, '
-                      'categories, budgets, goals, bills, Udhar '
-                      'Khata and preferences sync to your own '
-                      'Supabase account, protected by row-level '
-                      'security so only your account can read them. '
-                      'There is no bank connection. Passwords are '
-                      'handled only by Supabase Auth and are never '
-                      'stored or logged by the app.',
+                  tr('What is stored, and where'),
+                  tr(
+                    'Guest mode: everything stays on this device. Signed in: your transactions, categories, budgets, goals, bills, Udhar Khata and preferences sync to your own Supabase account, protected by row-level security so only your account can read them. There is no bank connection. Passwords are handled only by Supabase Auth and are never stored or logged by the app.',
+                  ),
                 ),
                 section(
-                  'AI and Gemini',
-                  'The AI assistant is not a financial adviser; '
-                      'it only helps you understand your own '
-                      'records. When Gemini is connected, a compact '
-                      'summary of your balances, totals, budgets, '
-                      'goals, bills, Udhar Khata balances and recent '
-                      'transactions is sent to Google to answer or '
-                      'to parse a quick-add message — never your '
-                      'email, date of birth, passwords, or '
-                      'transaction notes. On Google\'s free tier, '
-                      'content may be used to improve their '
-                      'products; without a Gemini key, answers are '
-                      'calculated on-device. Sending a chat message '
-                      'adds the entry immediately, with Undo/Edit '
-                      'on the confirmation card. Voice input uses '
-                      'the microphone only when you tap Speak.',
+                  tr('AI and Gemini'),
+                  tr(
+                    'The AI assistant is not a financial adviser; it only helps you understand your own records. Signed in, AI chat goes through our server (a Supabase Edge Function): the Gemini key lives only on the server, never in the app. A compact summary of your balances, totals, budgets, goals, bills, Udhar Khata balances and recent transactions is sent via the server to Google to answer or to parse a message — never your email, date of birth, passwords, or transaction notes. There is a daily AI limit per account. In guest mode, answers and parsing are calculated on-device. On Google\'s free tier, content may be used to improve their products. Sending a chat message adds the entry immediately, with Undo/Edit on the confirmation card. Voice input uses the microphone only when you tap Speak.',
+                  ),
                 ),
                 section(
-                  'Your controls',
-                  'Export: Profile → Export my data downloads a '
-                      'full JSON backup or a transactions CSV as a '
-                      'file you can keep or share.\n\n'
-                      'Delete on this device: Profile → Delete '
-                      'data on this device wipes the local copy '
-                      'only; signed-in cloud data stays and will '
-                      'sync back.\n\n'
-                      'Delete account: Profile → Delete account '
-                      'permanently deletes your account and all '
-                      'synced data from the server and clears this '
-                      'account from the device. It cannot be '
-                      'undone, so export first if you want a copy.',
+                  tr('Your controls'),
+                  tr(
+                    'Export: Profile → Export my data downloads a full JSON backup or a transactions CSV as a file you can keep or share.\n\nDelete on this device: Profile → Delete data on this device wipes the local copy only; signed-in cloud data stays and will sync back.\n\nDelete account: Profile → Delete account permanently deletes your account and all synced data from the server and clears this account from the device. It cannot be undone, so export first if you want a copy.',
+                  ),
                 ),
               ],
             ),
@@ -965,20 +961,9 @@ class HelpScreen extends StatelessWidget {
                 Text(tr('Getting started'), style: context.text.titleMedium),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  tr('1. On Home, add income and expenses with the + ') +
-                      'button.\n'
-                          '2. Tap the AI button above + to add by voice or '
-                          'typing ("Ahmed se 5000 udhar liye") or to ask '
-                          'where your money went.\n'
-                          '3. Set budgets, goals, bills and Udhar Khata '
-                          'in Plan.\n'
-                          '4. Export a backup or delete your account from '
-                          'Profile → Data and privacy.\n\n'
-                          'Transfers between your own accounts never count as '
-                          'spending, refunds reduce spending, and pending '
-                          'transactions are excluded until posted.\n\n'
-                          'Support contact details will be added before public '
-                          'release.',
+                  tr(
+                    '1. On Home, add income and expenses with the + button.\n2. Tap the AI pill on Home to add by voice or typing ("Ahmed se 5000 udhar liye") or to ask where your money went.\n3. Set budgets, goals and bills in Plan, and Udhar Khata, from the menu (☰).\n4. Export a backup or delete your account from Profile → Data and privacy.\n\nRefunds reduce spending, and pending transactions are excluded until posted.\n\nSupport contact details will be added before public release.',
+                  ),
                   style: context.text.bodyMedium,
                 ),
               ],
@@ -1002,48 +987,56 @@ class _SyncStatusTile extends ConsumerWidget {
     final (icon, title, subtitle) = switch (status.state) {
       SyncState.guest => (
         Icons.cloud_off_outlined,
-        'On this device only',
+        tr('On this device only'),
         signedIn
-            ? 'Preparing sync…'
-            : 'Log in to back up accounts and transactions '
-                  'to your account.',
+            ? tr('Preparing sync…')
+            : tr('Log in to back up your transactions to your account.'),
       ),
       SyncState.notConnected => (
         Icons.cloud_off_outlined,
-        'Cloud sync not connected',
-        'This build has no backend configuration.',
+        tr('Cloud sync not connected'),
+        tr('This build has no backend configuration.'),
       ),
       SyncState.syncing => (
         Icons.sync_outlined,
-        'Syncing…',
-        'Accounts, transactions and preferences.',
+        tr('Syncing…'),
+        tr('Transactions and preferences.'),
       ),
       SyncState.synced => (
         Icons.cloud_done_outlined,
-        'Synced',
+        tr('Synced'),
         status.lastSyncedAt == null
-            ? 'Accounts, transactions and preferences are backed up.'
-            : 'Last synced ${_timeLabel(status.lastSyncedAt!)}'
-                  '${status.pendingCount > 0 ? ' · ${status.pendingCount} pending' : ''}',
+            ? tr('Transactions and preferences are backed up.')
+            : trTemplate(
+                status.pendingCount > 0
+                    ? 'Last synced {time} · {count} pending'
+                    : 'Last synced {time}',
+                {
+                  'time': _timeLabel(status.lastSyncedAt!),
+                  'count': '${status.pendingCount}',
+                },
+              ),
       ),
       SyncState.partial => (
         Icons.cloud_done_outlined,
-        'Synced — one step left',
+        tr('Synced — one step left'),
         status.message ??
-            'Apply migrations 09+10 in Supabase to sync budgets, '
-                'goals, bills and Udhar Khata.',
+            tr(
+              'Apply migrations 09+10 in Supabase to sync budgets, goals, bills and Udhar Khata.',
+            ),
       ),
       SyncState.offline => (
         Icons.cloud_off_outlined,
-        'Offline — will sync later',
+        tr('Offline — will sync later'),
         status.message ??
-            'Changes are saved on this device and will sync '
-                'when you are back online.',
+            tr(
+              'Changes are saved on this device and will sync when you are back online.',
+            ),
       ),
       SyncState.error => (
         Icons.cloud_off_outlined,
-        'Sync needs attention',
-        status.message ?? 'Your data is safe on this device.',
+        tr('Sync needs attention'),
+        status.message ?? tr('Your data is safe on this device.'),
       ),
     };
     return ListTile(
@@ -1069,7 +1062,9 @@ class _SyncStatusTile extends ConsumerWidget {
     final mm = time.minute.toString().padLeft(2, '0');
     final sameDay =
         time.year == now.year && time.month == now.month && time.day == now.day;
-    return sameDay ? 'today $hh:$mm' : '${time.day}/${time.month} $hh:$mm';
+    return sameDay
+        ? trTemplate('today {time}', {'time': '$hh:$mm'})
+        : '${time.day}/${time.month} $hh:$mm';
   }
 }
 
@@ -1090,8 +1085,9 @@ class TrashScreen extends ConsumerWidget {
               child: Padding(
                 padding: EdgeInsets.all(AppSpacing.xl),
                 child: Text(
-                  tr('Trash khaali hai. Delete ki hui cheezein 30 din tak ') +
-                      'yahan rehti hain, phir khud saaf ho jati hain.',
+                  tr(
+                    'Trash khaali hai. Delete ki hui cheezein 30 din tak yahan rehti hain, phir khud saaf ho jati hain.',
+                  ),
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -1122,7 +1118,10 @@ class TrashScreen extends ConsumerWidget {
                                 : items[i].title,
                           ),
                           subtitle: Text(
-                            '${items[i].kind} · deleted ${formatDate(items[i].deletedAt)}',
+                            trTemplate('{kind} · deleted {date}', {
+                              'kind': tr(items[i].kind),
+                              'date': formatDate(items[i].deletedAt),
+                            }),
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,

@@ -9,6 +9,36 @@ import '../app/theme.dart';
 import '../core/models.dart';
 import '../core/money.dart';
 
+/// Brand mark: deep-green rounded square + mint wallet glyph
+/// (same as launcher/splash icon). One widget so splash, welcome
+/// and auth headers can never drift apart.
+class AppLogo extends StatelessWidget {
+  const AppLogo({super.key, this.size = 72});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      image: true,
+      label: 'AI Money Management',
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: const Color(0xFF175E4D),
+          borderRadius: BorderRadius.circular(size * 0.27),
+        ),
+        child: Icon(
+          Icons.account_balance_wallet_outlined,
+          size: size * 0.5,
+          color: const Color(0xFF8BCEB8),
+        ),
+      ),
+    );
+  }
+}
+
 /// Shows a snackbar with an Undo action.
 ///
 /// The messenger is captured BEFORE the caller pops its sheet/route,
@@ -51,6 +81,60 @@ double sheetOuterBottomInset(BuildContext context) => math.max(
   MediaQuery.viewPaddingOf(context).bottom,
 );
 
+enum DialogChoiceKind { primary, secondary, destructive }
+
+/// Phase 17: one full-width stacked dialog choice. Long localized
+/// labels (Urdu/Roman/English, large text) get the whole dialog
+/// width and a 52dp target instead of sharing an actions row.
+/// Destructive is outlined in the negative color with a delete
+/// icon — distinct by shape + icon + text, never color alone.
+class DialogChoiceButton extends StatelessWidget {
+  const DialogChoiceButton({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.kind,
+    required this.onPressed,
+  });
+
+  final String label;
+  final IconData icon;
+  final DialogChoiceKind kind;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = switch (kind) {
+      DialogChoiceKind.primary => FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(52),
+      ),
+      DialogChoiceKind.secondary => OutlinedButton.styleFrom(
+        minimumSize: const Size.fromHeight(52),
+      ),
+      DialogChoiceKind.destructive => OutlinedButton.styleFrom(
+        minimumSize: const Size.fromHeight(52),
+        foregroundColor: context.negativeColor,
+        side: BorderSide(color: context.negativeColor),
+      ),
+    };
+    final child = Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(icon, size: 20),
+        const SizedBox(width: AppSpacing.sm),
+        Flexible(child: Text(label, textAlign: TextAlign.center)),
+      ],
+    );
+    return Semantics(
+      button: true,
+      label: label,
+      child: kind == DialogChoiceKind.primary
+          ? FilledButton(style: style, onPressed: onPressed, child: child)
+          : OutlinedButton(style: style, onPressed: onPressed, child: child),
+    );
+  }
+}
+
 /// Guards a data-entry bottom sheet against accidental dismissal
 /// (Ahmed, 2026-12-27: a stray slide-down wiped the whole budget /
 /// goal / bill form). Pair with `isDismissible: false` +
@@ -87,32 +171,56 @@ class FormSheetGuard extends StatelessWidget {
           Navigator.of(context).pop();
           return;
         }
+        // Phase 17 (Ahmed): the old AlertDialog squeezed three
+        // long localized labels into one actions row — they
+        // wrapped/overflowed and were hard to tap, and the second
+        // sentence was hardcoded Roman Urdu in every language.
+        // Now: clear stacked full-width choices, 52dp+, primary
+        // first, destructive last and visually distinct.
         final choice = await showDialog<String>(
           context: context,
           builder: (dialogContext) => AlertDialog(
-            title: Text(tr('Entry save karein?')),
-            content: Text(
-              tr('Aap ne kuch likha hai jo abhi save nahi hua. ') +
-                  'Entry save kar dun, ya delete kar dun?',
+            // Large text / narrow screens: content scrolls instead
+            // of overflowing (Phase 17 widget test at 320dp, 2x).
+            scrollable: true,
+            title: Text(tr('Save this entry?')),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  tr(
+                    'You have typed something that has not been saved yet. Save it, keep editing, or delete it?',
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                if (onSave != null) ...[
+                  DialogChoiceButton(
+                    key: const ValueKey('dirty_save'),
+                    label: tr('Save entry'),
+                    icon: Icons.check,
+                    kind: DialogChoiceKind.primary,
+                    onPressed: () => Navigator.of(dialogContext).pop('save'),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
+                DialogChoiceButton(
+                  key: const ValueKey('dirty_keep'),
+                  label: tr('Keep editing'),
+                  icon: Icons.edit_outlined,
+                  kind: DialogChoiceKind.secondary,
+                  onPressed: () => Navigator.of(dialogContext).pop('keep'),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                DialogChoiceButton(
+                  key: const ValueKey('dirty_delete'),
+                  label: tr('Delete it'),
+                  icon: Icons.delete_outline,
+                  kind: DialogChoiceKind.destructive,
+                  onPressed: () => Navigator.of(dialogContext).pop('discard'),
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop('keep'),
-                child: Text(tr('Keep editing')),
-              ),
-              TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.negative,
-                ),
-                onPressed: () => Navigator.of(dialogContext).pop('discard'),
-                child: Text(tr('Delete kar dein')),
-              ),
-              if (onSave != null)
-                FilledButton(
-                  onPressed: () => Navigator.of(dialogContext).pop('save'),
-                  child: Text(tr('Save entry')),
-                ),
-            ],
           ),
         );
         if (!context.mounted) return;
@@ -493,23 +601,29 @@ Future<bool> showConfirmDialog(
     context: context,
     builder: (context) => AlertDialog(
       title: Text(title),
-      content: Text(message),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: Text(tr('Cancel')),
-        ),
-        FilledButton(
-          style: destructive
-              ? FilledButton.styleFrom(
-                  backgroundColor: AppColors.negative,
-                  foregroundColor: Colors.white,
-                )
-              : null,
-          onPressed: () => Navigator.of(context).pop(true),
-          child: Text(confirmLabel),
-        ),
-      ],
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(message),
+          const SizedBox(height: AppSpacing.lg),
+          DialogChoiceButton(
+            label: confirmLabel,
+            icon: destructive ? Icons.delete_outline : Icons.check,
+            kind: destructive
+                ? DialogChoiceKind.destructive
+                : DialogChoiceKind.primary,
+            onPressed: () => Navigator.of(context).pop(true),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          DialogChoiceButton(
+            label: tr('Cancel'),
+            icon: Icons.close,
+            kind: DialogChoiceKind.secondary,
+            onPressed: () => Navigator.of(context).pop(false),
+          ),
+        ],
+      ),
     ),
   );
   return result ?? false;

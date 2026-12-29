@@ -13,6 +13,8 @@
 /// logged, or persisted by the app in any phase.
 library;
 
+import '../../app/strings.dart';
+
 /// The signed-in user, as much as the UI needs to know.
 class AuthUserInfo {
   const AuthUserInfo({
@@ -84,9 +86,10 @@ class AuthNotConnected extends AuthResult {
   /// Human-readable provider name, e.g. 'Google sign-in'.
   final String provider;
 
-  String get message =>
-      '$provider is not connected yet. You can use the app in '
-      'guest/manual mode — your data stays on this device.';
+  String get message => trTemplate(
+    '{provider} is not connected yet. You can use the app in guest mode — your data stays on this device.',
+    {'provider': tr(provider)},
+  );
 }
 
 class AuthSuccess extends AuthResult {
@@ -105,9 +108,10 @@ class AuthConfirmationPending extends AuthResult {
 
   final String email;
 
-  String get message =>
-      'Check $email for a verification link, then come back and log '
-      'in. If you already have an account, log in instead.';
+  String get message => trTemplate(
+    'Check {email} for a verification link, then come back and log in. If you already have an account, log in instead.',
+    {'email': email},
+  );
 }
 
 /// A neutral informational outcome (e.g. reset email requested). The

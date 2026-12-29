@@ -8,6 +8,7 @@ import '../menu/app_menu.dart';
 import '../../core/app_state.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
+import '../../shared/motion.dart';
 import '../../shared/widgets.dart';
 import '../transactions/add_transaction_sheet.dart';
 import '../transactions/transaction_detail_screen.dart';
@@ -143,15 +144,16 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                     child: EmptyState(
                       icon: Icons.receipt_long_outlined,
                       title: data.transactions.isEmpty
-                          ? 'No transactions yet'
-                          : 'Nothing matches',
+                          ? tr('No transactions yet')
+                          : tr('Nothing matches'),
                       message: data.transactions.isEmpty
-                          ? 'Add your first income or expense and it '
-                                'will appear here.'
-                          : 'Try a different search or filter.',
+                          ? tr(
+                              'Add your first income or expense and it will appear here.',
+                            )
+                          : tr('Try a different search or filter.'),
                       actionLabel: data.transactions.isEmpty
-                          ? 'Add transaction'
-                          : 'Clear search & filter',
+                          ? tr('Add transaction')
+                          : tr('Clear search & filter'),
                       onAction: data.transactions.isEmpty
                           ? () => showAddTransactionSheet(context)
                           : () {
@@ -172,99 +174,102 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                     itemCount: days.length,
                     itemBuilder: (context, index) {
                       final day = days[index];
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              AppSpacing.lg,
-                              AppSpacing.lg,
-                              AppSpacing.lg,
-                              AppSpacing.sm,
-                            ),
-                            child: Text(
-                              formatDayLabel(day, now),
-                              // Primary text: this label sits on the app
-                              // background, where the secondary token
-                              // is only 3.97:1 in the light palette.
-                              style: context.text.labelMedium?.copyWith(
-                                color: context.scheme.onSurface,
+                      return StaggeredFadeIn(
+                        index: index,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                AppSpacing.lg,
+                                AppSpacing.lg,
+                                AppSpacing.lg,
+                                AppSpacing.sm,
+                              ),
+                              child: Text(
+                                formatDayLabel(day, now),
+                                // Primary text: this label sits on the app
+                                // background, where the secondary token
+                                // is only 3.97:1 in the light palette.
+                                style: context.text.labelMedium?.copyWith(
+                                  color: context.scheme.onSurface,
+                                ),
                               ),
                             ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.lg,
-                            ),
-                            child: SectionCard(
+                            Padding(
                               padding: const EdgeInsets.symmetric(
-                                vertical: AppSpacing.xs,
+                                horizontal: AppSpacing.lg,
                               ),
-                              child: Column(
-                                children: [
-                                  for (
-                                    var i = 0;
-                                    i < groups[day]!.length;
-                                    i++
-                                  ) ...[
-                                    if (i > 0)
-                                      const Divider(
-                                        height: 1,
-                                        indent: 68,
-                                        endIndent: AppSpacing.lg,
-                                      ),
-                                    Dismissible(
-                                      key: ValueKey(groups[day]![i].id),
-                                      direction: DismissDirection.endToStart,
-                                      background: Container(
-                                        alignment: Alignment.centerRight,
-                                        padding: const EdgeInsets.only(
-                                          right: AppSpacing.lg,
+                              child: SectionCard(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: AppSpacing.xs,
+                                ),
+                                child: Column(
+                                  children: [
+                                    for (
+                                      var i = 0;
+                                      i < groups[day]!.length;
+                                      i++
+                                    ) ...[
+                                      if (i > 0)
+                                        const Divider(
+                                          height: 1,
+                                          indent: 68,
+                                          endIndent: AppSpacing.lg,
                                         ),
-                                        color: context.negativeColor.withValues(
-                                          alpha: 0.12,
-                                        ),
-                                        child: Icon(
-                                          Icons.delete_outline,
-                                          color: context.negativeColor,
-                                        ),
-                                      ),
-                                      onDismissed: (_) {
-                                        final deleted = groups[day]![i];
-                                        final controller = ref.read(
-                                          appDataProvider.notifier,
-                                        );
-                                        controller.deleteTransaction(
-                                          deleted.id,
-                                        );
-                                        showUndoSnackBar(
-                                          context,
-                                          message: tr('Transaction deleted'),
-                                          onUndo: () => controller
-                                              .addTransaction(deleted),
-                                        );
-                                      },
-                                      child: TransactionTile(
-                                        transaction: groups[day]![i],
-                                        currencyCode: currency,
-                                        onTap: () => Navigator.of(context).push(
-                                          MaterialPageRoute(
-                                            builder: (_) =>
-                                                TransactionDetailScreen(
-                                                  transactionId:
-                                                      groups[day]![i].id,
-                                                ),
+                                      Dismissible(
+                                        key: ValueKey(groups[day]![i].id),
+                                        direction: DismissDirection.endToStart,
+                                        background: Container(
+                                          alignment: Alignment.centerRight,
+                                          padding: const EdgeInsets.only(
+                                            right: AppSpacing.lg,
+                                          ),
+                                          color: context.negativeColor
+                                              .withValues(alpha: 0.12),
+                                          child: Icon(
+                                            Icons.delete_outline,
+                                            color: context.negativeColor,
                                           ),
                                         ),
+                                        onDismissed: (_) {
+                                          final deleted = groups[day]![i];
+                                          final controller = ref.read(
+                                            appDataProvider.notifier,
+                                          );
+                                          controller.deleteTransaction(
+                                            deleted.id,
+                                          );
+                                          showUndoSnackBar(
+                                            context,
+                                            message: tr('Transaction deleted'),
+                                            onUndo: () => controller
+                                                .addTransaction(deleted),
+                                          );
+                                        },
+                                        child: TransactionTile(
+                                          transaction: groups[day]![i],
+                                          currencyCode: currency,
+                                          onTap: () =>
+                                              Navigator.of(context).push(
+                                                MaterialPageRoute(
+                                                  builder: (_) =>
+                                                      TransactionDetailScreen(
+                                                        transactionId:
+                                                            groups[day]![i].id,
+                                                      ),
+                                                ),
+                                              ),
+                                        ),
                                       ),
-                                    ),
+                                    ],
                                   ],
-                                ],
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-                        ],
+                            const SizedBox(height: AppSpacing.sm),
+                          ],
+                        ),
                       );
                     },
                   ),

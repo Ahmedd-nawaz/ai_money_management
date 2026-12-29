@@ -235,7 +235,7 @@ create policy "khata_entries: delete own" on public.khata_entries
 
 ```powershell
 flutter pub get
-flutter run --dart-define=SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co --dart-define=SUPABASE_ANON_KEY=YOUR-ANON-OR-PUBLISHABLE-KEY --dart-define=GOOGLE_WEB_CLIENT_ID=YOUR-WEB-CLIENT-ID.apps.googleusercontent.com --dart-define=GEMINI_API_KEY=YOUR-GEMINI-KEY
+flutter run --dart-define=SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co --dart-define=SUPABASE_ANON_KEY=YOUR-ANON-OR-PUBLISHABLE-KEY --dart-define=GOOGLE_WEB_CLIENT_ID=YOUR-WEB-CLIENT-ID.apps.googleusercontent.com
 ```
 
 Keys stay local only — never in chat, GitHub, or code. Full
@@ -265,7 +265,7 @@ restart after changing defines.
 - Still "one step left": the SQL did not run on this project, or
   ran on a different project. Re-run section A on the project
   whose URL is in your run command, then Sync now.
-- AI answers on-device: GEMINI_API_KEY missing from the run
+- AI answers on-device: the Gemini key missing from the run
   command (full restart needed). Direction/khata still works
   on-device.
 - Nothing here costs money: Supabase free tier + Gemini free

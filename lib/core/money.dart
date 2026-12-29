@@ -1,5 +1,7 @@
 import 'package:intl/intl.dart';
 
+import '../app/strings.dart';
+
 /// Formatting and parsing helpers for integer minor-unit money.
 abstract final class Money {
   // NumberFormat construction is comparatively expensive and format()
@@ -66,15 +68,84 @@ abstract final class Money {
   }
 }
 
-final DateFormat _dateFormat = DateFormat('d MMM yyyy');
-final DateFormat _dayLabelFormat = DateFormat('EEEE, d MMM');
+// Phase 17 language audit: dates follow the selected language.
+// Western digits always (Pakistani fintech convention); month and
+// weekday names localize. Manual tables avoid intl locale-data
+// initialization failures for ur_PK.
+const List<String> _monthsEn = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+const List<String> _monthsUr = [
+  'جنوری',
+  'فروری',
+  'مارچ',
+  'اپریل',
+  'مئی',
+  'جون',
+  'جولائی',
+  'اگست',
+  'ستمبر',
+  'اکتوبر',
+  'نومبر',
+  'دسمبر',
+];
+const List<String> _weekdaysEn = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+const List<String> _weekdaysRoman = [
+  'Peer',
+  'Mangal',
+  'Budh',
+  'Jumerat',
+  'Juma',
+  'Hafta',
+  'Itwaar',
+];
+const List<String> _weekdaysUr = [
+  'پیر',
+  'منگل',
+  'بدھ',
+  'جمعرات',
+  'جمعہ',
+  'ہفتہ',
+  'اتوار',
+];
 
-String formatDate(DateTime date) => _dateFormat.format(date);
+String monthName(int month) =>
+    (currentAppLanguage == 'ur' ? _monthsUr : _monthsEn)[month - 1];
+
+String weekdayName(int weekday) => switch (currentAppLanguage) {
+  'ur' => _weekdaysUr[weekday - 1],
+  'roman' => _weekdaysRoman[weekday - 1],
+  _ => _weekdaysEn[weekday - 1],
+};
+
+String formatDate(DateTime date) =>
+    '${date.day} ${monthName(date.month)} ${date.year}';
 
 String formatDayLabel(DateTime date, DateTime now) {
   final day = DateTime(date.year, date.month, date.day);
   final today = DateTime(now.year, now.month, now.day);
-  if (day == today) return 'Today';
-  if (day == today.subtract(const Duration(days: 1))) return 'Yesterday';
-  return _dayLabelFormat.format(date);
+  if (day == today) return tr('Today');
+  if (day == today.subtract(const Duration(days: 1))) {
+    return tr('Yesterday');
+  }
+  return '${weekdayName(date.weekday)}, ${date.day} ${monthName(date.month)}';
 }

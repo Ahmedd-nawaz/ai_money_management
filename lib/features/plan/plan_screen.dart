@@ -77,9 +77,9 @@ class PlanScreen extends ConsumerWidget {
                 compact: true,
                 icon: Icons.pie_chart_outline,
                 title: tr('No budgets yet'),
-                message:
-                    tr('Set an overall or category budget and progress is ') +
-                    'calculated from your recorded spending.',
+                message: tr(
+                  'Set an overall or category budget and progress is calculated from your recorded spending.',
+                ),
               ),
             )
           else
@@ -118,9 +118,9 @@ class PlanScreen extends ConsumerWidget {
                 compact: true,
                 icon: Icons.flag_outlined,
                 title: tr('No savings goals yet'),
-                message:
-                    tr('Add a goal with a target amount and date to see the ') +
-                    'monthly pace needed.',
+                message: tr(
+                  'Add a goal with a target amount and date to see the monthly pace needed.',
+                ),
               ),
             )
           else
@@ -158,9 +158,9 @@ class PlanScreen extends ConsumerWidget {
                 compact: true,
                 icon: Icons.event_repeat_outlined,
                 title: tr('No bills tracked yet'),
-                message:
-                    tr('Add recurring bills or expected income so Home and ') +
-                    'the cash-flow estimate can plan around them.',
+                message: tr(
+                  'Add recurring bills or expected income so Home and the cash-flow estimate can plan around them.',
+                ),
               ),
             )
           else
@@ -242,9 +242,9 @@ class PlanScreen extends ConsumerWidget {
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
-                          tr('This estimate goes below zero. The confirmed ') +
-                              'bills above are what drive it — consider '
-                                  'adjusting timing or amounts.',
+                          tr(
+                            'This estimate goes below zero. The confirmed bills above are what drive it — consider adjusting timing or amounts.',
+                          ),
                           style: context.text.bodySmall,
                         ),
                       ),
@@ -253,9 +253,9 @@ class PlanScreen extends ConsumerWidget {
                 ],
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  tr('Estimate only, based on confirmed bills, expected ') +
-                      'income, and goal pace you recorded. It is not a '
-                          'guaranteed balance.',
+                  tr(
+                    'Estimate only, based on confirmed bills, expected income, and goal pace you recorded. It is not a guaranteed balance.',
+                  ),
                   style: context.text.bodySmall,
                 ),
               ],
@@ -329,7 +329,9 @@ class PlanScreen extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SheetHeader(
-                    title: existing == null ? 'Add budget' : 'Edit budget',
+                    title: existing == null
+                        ? tr('Add budget')
+                        : tr('Edit budget'),
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   DropdownButtonFormField<String?>(
@@ -341,7 +343,7 @@ class PlanScreen extends ConsumerWidget {
                         child: Text(tr('Overall spending')),
                       ),
                       ...kCategories.map(
-                        (c) => DropdownMenuItem(value: c, child: Text(c)),
+                        (c) => DropdownMenuItem(value: c, child: Text(tr(c))),
                       ),
                     ],
                     onChanged: (value) => setSheetState(() => category = value),
@@ -465,7 +467,9 @@ class PlanScreen extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SheetHeader(
-                    title: existing == null ? 'Add savings goal' : 'Edit goal',
+                    title: existing == null
+                        ? tr('Add savings goal')
+                        : tr('Edit goal'),
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   TextField(
@@ -499,7 +503,9 @@ class PlanScreen extends ConsumerWidget {
                     leading: const Icon(Icons.calendar_today_outlined),
                     title: Text(tr('Target date')),
                     trailing: Text(
-                      targetDate == null ? 'Not set' : formatDate(targetDate!),
+                      targetDate == null
+                          ? tr('Not set')
+                          : formatDate(targetDate!),
                     ),
                     onTap: () async {
                       final picked = await showDatePicker(
@@ -660,7 +666,9 @@ class PlanScreen extends ConsumerWidget {
                     initialValue: cadence,
                     decoration: InputDecoration(labelText: tr('Cadence')),
                     items: const ['Weekly', 'Monthly', 'Quarterly', 'Yearly']
-                        .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                        .map(
+                          (c) => DropdownMenuItem(value: c, child: Text(tr(c))),
+                        )
                         .toList(),
                     onChanged: (value) =>
                         setSheetState(() => cadence = value ?? 'Monthly'),
@@ -753,9 +761,15 @@ class _BudgetRow extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            '${Money.format(spent, currency)} of '
-            '${Money.format(effective, currency)} this month'
-            '${budget.rollover ? ' · rollover on' : ''}',
+            trTemplate(
+              budget.rollover
+                  ? '{spent} of {limit} this month · rollover on'
+                  : '{spent} of {limit} this month',
+              {
+                'spent': Money.format(spent, currency),
+                'limit': Money.format(effective, currency),
+              },
+            ),
             style: context.text.bodySmall,
           ),
         ],
@@ -809,11 +823,19 @@ class _GoalRow extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            '${Money.format(goal.currentMinor, currency)} of '
-            '${Money.format(goal.targetMinor, currency)}'
-            '${goal.targetDate == null ? '' : ' · by ${formatDate(goal.targetDate!)}'}'
-            '${pace == null ? '' : ' · pace ${Money.format(pace, currency)}/month'}'
-            '${goal.status == GoalStatus.paused ? ' · paused' : ''}',
+            [
+              trTemplate('{saved} of {target}', {
+                'saved': Money.format(goal.currentMinor, currency),
+                'target': Money.format(goal.targetMinor, currency),
+              }),
+              if (goal.targetDate != null)
+                trTemplate('by {date}', {'date': formatDate(goal.targetDate!)}),
+              if (pace != null)
+                trTemplate('pace {amount}/month', {
+                  'amount': Money.format(pace, currency),
+                }),
+              if (goal.status == GoalStatus.paused) tr('paused'),
+            ].join(' · '),
             style: context.text.bodySmall,
           ),
         ],
@@ -840,9 +862,9 @@ class _BillRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final stateLabel = switch (bill.state) {
-      BillState.confirmed => 'Confirmed',
-      BillState.detected => 'Detected — please confirm',
-      BillState.paid => 'Paid',
+      BillState.confirmed => tr('Confirmed'),
+      BillState.detected => tr('Detected — please confirm'),
+      BillState.paid => tr('Paid'),
     };
     return ListTile(
       leading: CircleAvatar(
@@ -858,7 +880,11 @@ class _BillRow extends StatelessWidget {
       ),
       title: Text(bill.name, style: context.text.bodyLarge),
       subtitle: Text(
-        '${bill.cadence} · due ${formatDate(bill.dueDate)} · $stateLabel',
+        trTemplate('{cadence} · due {date} · {state}', {
+          'cadence': tr(bill.cadence),
+          'date': formatDate(bill.dueDate),
+          'state': stateLabel,
+        }),
         style: context.text.bodySmall,
       ),
       trailing: Row(

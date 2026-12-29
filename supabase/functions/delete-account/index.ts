@@ -58,6 +58,7 @@ function secretKey(): string | undefined {
 // whose FK is ON DELETE SET NULL (they would otherwise survive
 // anonymized). A missing table (migration not applied) is skipped.
 const OWNED_TABLES: Array<[string, string]> = [
+  ["ai_usage", "user_id"], // Phase 17 AI daily counter
   ["committee_payments", "user_id"],
   ["khata_commitments", "user_id"],
   ["committees", "user_id"],

@@ -374,21 +374,18 @@ void main() {
       await tester.tap(find.text('Asim').last);
       await tester.pumpAndSettle();
       expect(find.textContaining('Upcoming'), findsWidgets);
-      await tester.scrollUntilVisible(
-        find.textContaining('dene hain').last,
-        200,
-      );
+      await tester.scrollUntilVisible(find.textContaining('to pay').last, 200);
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byIcon(Icons.more_vert).at(0));
       await tester.pumpAndSettle();
       await tester.tap(find.byType(PopupMenuButton<String>).at(0));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Mark paid (de diye)'));
+      await tester.tap(find.text('Mark paid'));
       await tester.pumpAndSettle();
       var data = container.read(appDataProvider);
       expect(data.khataCommitments.single.status, CommitmentStatus.paid);
       expect(Calc.khataBalance(data, data.khataPeople.single.id), 150000);
-      expect(find.textContaining('Upcoming (dene'), findsNothing);
+      expect(find.textContaining('Upcoming (to pay'), findsNothing);
       // Sync: paid status must push (coordinator queues recordIds).
       await container.read(syncCoordinatorProvider).syncNow();
       await tester.pumpAndSettle();
@@ -672,6 +669,9 @@ void main() {
     });
 
     test('full guided flow computes + saves record values', () {
+      // Roman Urdu mode: replies are Roman Urdu (Phase 17 zero leakage).
+      currentAppLanguage = 'roman';
+      addTearDown(() => currentAppLanguage = 'en');
       final data = seedDue();
       var state = const ZakatChatState();
       var reply = zakatOpeningQuestion(data);
@@ -716,14 +716,14 @@ void main() {
       }
 
       await send('zakat kitni banti hai');
-      expect(find.textContaining('sona kitna hai'), findsWidgets);
+      expect(find.textContaining('how much gold'), findsWidgets);
       await send('nahi hai');
       await send('nahi hai');
-      expect(find.textContaining('chandi rate'), findsWidgets);
+      expect(find.textContaining('silver rate'), findsWidgets);
       await send('4652');
       final data = container.read(appDataProvider);
       expect(data.zakatRecords, hasLength(1));
-      expect(find.textContaining('Hisaab ho gaya'), findsWidgets);
+      expect(find.textContaining('Calculation done'), findsWidgets);
       await tester.tap(find.text('Undo').last);
       await tester.pumpAndSettle();
       expect(container.read(appDataProvider).zakatRecords, isEmpty);

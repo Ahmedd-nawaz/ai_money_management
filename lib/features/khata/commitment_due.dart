@@ -49,34 +49,49 @@ Future<CommitmentDueAction> showCommitmentDueDialog(
                 'amount': amount,
               }),
       ),
-      content: Text(
-        pay
-            ? trTemplate(
-                'This was due to pay on {date}. Say yes and the khata entry is made and balance updates. If not yet, I will remind tomorrow.',
-                {'date': formatDate(commitment.dueAt)},
-              )
-            : trTemplate(
-                'This was due to receive on {date}. Say yes and the khata entry is made and balance updates. If not yet, I will remind tomorrow.',
-                {'date': formatDate(commitment.dueAt)},
-              ),
+      // Phase 17: stacked choices (same fix as the dirty-form
+      // dialog) — three labels never share one row again.
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            pay
+                ? trTemplate(
+                    'This was due to pay on {date}. Say yes and the khata entry is made and balance updates. If not yet, I will remind tomorrow.',
+                    {'date': formatDate(commitment.dueAt)},
+                  )
+                : trTemplate(
+                    'This was due to receive on {date}. Say yes and the khata entry is made and balance updates. If not yet, I will remind tomorrow.',
+                    {'date': formatDate(commitment.dueAt)},
+                  ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          DialogChoiceButton(
+            label: tr(pay ? 'Yes, paid' : 'Yes, received'),
+            icon: Icons.check,
+            kind: DialogChoiceKind.primary,
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(CommitmentDueAction.paid),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          DialogChoiceButton(
+            label: tr('Abhi nahi'),
+            icon: Icons.schedule_outlined,
+            kind: DialogChoiceKind.secondary,
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(CommitmentDueAction.snoozed),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          DialogChoiceButton(
+            label: tr('Cancel commitment'),
+            icon: Icons.close,
+            kind: DialogChoiceKind.destructive,
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(CommitmentDueAction.cancelled),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () =>
-              Navigator.of(dialogContext).pop(CommitmentDueAction.cancelled),
-          child: Text(tr('Cancel commitment')),
-        ),
-        TextButton(
-          onPressed: () =>
-              Navigator.of(dialogContext).pop(CommitmentDueAction.snoozed),
-          child: Text(tr('Abhi nahi')),
-        ),
-        FilledButton(
-          onPressed: () =>
-              Navigator.of(dialogContext).pop(CommitmentDueAction.paid),
-          child: Text(tr(pay ? 'Yes, paid' : 'Yes, received')),
-        ),
-      ],
     ),
   );
   switch (action) {

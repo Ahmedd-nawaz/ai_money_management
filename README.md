@@ -1,6 +1,22 @@
 # AI Money Management
 
 A premium, calm, local-first AI money management app built with Flutter.
+Phase 17 (docs/PHASE_17_SETUP.md): Gemini finish line — the key
+moved behind the `gemini-proxy` Supabase Edge Function (server
+secret only, JWT-verified, signed-in only; guests keep the
+on-device parser + sign-in prompt), per-user daily AI limit
+(migration 17 `ai_usage`, 50/day), and the Gemini dart-define is
+gone from the app entirely. Dirty-form dialog redesigned as
+stacked 52dp choices; zero language leakage pass (English /
+Roman Urdu / Urdu everywhere incl. guided zakat, errors,
+notifications, AI confirmations) with leakage tests; login/
+signup centered logo + Welcome back + localized taglines;
+splash loading screen shows logo, app name, then spinner
+(Android 12 native splash stays icon-only by OS design);
+tasteful motion (page transitions, list stagger, press scale,
+AI pill, chart draw-in, success check, drawer) with reduced
+motion respected. Run WITHOUT any Gemini dart-define.
+
 Phase 16 (docs/PHASE_16_SETUP.md): major language — everything
 follows English/Roman Urdu/اردو incl. AI replies + notifications;
 cash box and starting-balance setting removed (value folded into
@@ -68,8 +84,7 @@ AI button floating above the + FAB on Home; send a message and
 the entry auto-adds with an Undo/Edit confirmation card — no
 preview/approval; udhar direction understanding in Roman Urdu;
 grounded answers; clear not-a-financial-adviser disclaimer; real
-Gemini for testing via --dart-define=GEMINI_API_KEY, labeled
-on-device fallback) plus Udhar Khata, a per-person
+Gemini via server proxy since Phase 17, labeled on-device fallback) plus Udhar Khata, a per-person
 borrow/lend/repay ledger with date+time history and remaining
 balances (principal moves account balances but is excluded from
 income/spending reports). Sync degrades gracefully: if migrations
@@ -293,3 +308,18 @@ Cloudflare domain/DNS, and RevenueCat subscriptions with
 server-verified entitlements — implemented in sequence behind the
 existing `AuthService`, `SubscriptionService`, and
 `AiAssistantService` interfaces. See `docs/PHASE_0_NOTES.md`.
+
+
+## Remaining paid launch items (honest status)
+
+Everything above runs on free tiers. Public launch still needs
+money Ahmed has deferred, in roughly this order:
+
+1. Domain + Resend/custom SMTP for branded auth email (free
+   Supabase email works for testing, with rate limits).
+2. Google Play Console developer fee + RevenueCat for Premium
+   billing (subscription screen exists; billing is not connected).
+3. iOS: Apple Developer Program fee + App Store deployment
+   (Android-only until then; iOS launch screen already branded).
+4. Supabase/Gemini free-tier limits are fine for testing; a
+   public user base may need paid tiers later.

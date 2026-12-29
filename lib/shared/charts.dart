@@ -49,7 +49,9 @@ class IncomeExpenseBars extends StatelessWidget {
     // the current progress, never replay from zero on scroll.
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Semantics(
-      label: 'Income versus spending chart with ${buckets.length} periods',
+      label: trTemplate('Income versus spending chart with {count} periods', {
+        'count': '${buckets.length}',
+      }),
       child: RepaintBoundary(
         child: SizedBox(
           height: height,

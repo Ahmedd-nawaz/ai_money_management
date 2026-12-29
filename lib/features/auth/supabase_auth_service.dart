@@ -23,6 +23,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../app/config/app_config.dart';
+import '../../app/strings.dart';
 import 'auth_service.dart';
 import '../profile/account_deletion.dart';
 import 'auth_validation.dart';
@@ -112,10 +113,10 @@ class SupabaseAuthService implements AuthService {
       );
       final idToken = account.authentication.idToken;
       if (idToken == null || idToken.isEmpty) {
-        return const AuthFailure(
-          'Google sign-in did not return a token. If you are '
-          'testing a developer build, check the Google client IDs '
-          'and SHA-1 fingerprint (docs/PHASE_4_SETUP.md).',
+        return AuthFailure(
+          tr(
+            'Google sign-in did not return a token. If you are testing a developer build, check the Google client IDs and SHA-1 fingerprint (docs/PHASE_4_SETUP.md).',
+          ),
         );
       }
       // Access token is optional for Supabase; request it so the
@@ -153,8 +154,8 @@ class SupabaseAuthService implements AuthService {
       );
       final user = _toInfo(response.user);
       if (user == null) {
-        return const AuthFailure(
-          'Google sign-in did not complete. Please try again.',
+        return AuthFailure(
+          tr('Google sign-in did not complete. Please try again.'),
         );
       }
       unawaited(_ensureProfile(user));
@@ -168,7 +169,7 @@ class SupabaseAuthService implements AuthService {
   @override
   Future<AuthResult> linkGoogle() async {
     if (_auth.currentUser == null) {
-      return const AuthFailure('Sign in first, then link Google.');
+      return AuthFailure(tr('Sign in first, then link Google.'));
     }
     final tokens = await _googleTokens('linkGoogle');
     if (tokens is AuthResult) return tokens;
@@ -184,8 +185,8 @@ class SupabaseAuthService implements AuthService {
       );
       final user = _toInfo(response.user);
       if (user == null) {
-        return const AuthFailure(
-          'Linking Google did not complete. Please try again.',
+        return AuthFailure(
+          tr('Linking Google did not complete. Please try again.'),
         );
       }
       unawaited(_ensureProfile(user));
@@ -205,17 +206,18 @@ class SupabaseAuthService implements AuthService {
       if (identity.provider == 'google') google = identity;
     }
     if (google == null) {
-      return const AuthInfo('Google is not connected to this account.');
+      return AuthInfo(tr('Google is not connected to this account.'));
     }
     if (identities.length < 2) {
-      return const AuthFailure(
-        'Google is your only sign-in method, so it cannot be '
-        'removed. Add email and password first.',
+      return AuthFailure(
+        tr(
+          'Google is your only sign-in method, so it cannot be removed. Add email and password first.',
+        ),
       );
     }
     try {
       await _auth.unlinkIdentity(google);
-      return const AuthInfo('Google has been disconnected from this account.');
+      return AuthInfo(tr('Google has been disconnected from this account.'));
     } catch (e) {
       logAuthErrorDebug('unlinkGoogle', e);
       return mapAuthError(e);
@@ -251,7 +253,7 @@ class SupabaseAuthService implements AuthService {
     if (error != null) return AuthFailure(error);
     final user = _auth.currentUser;
     if (user == null) {
-      return const AuthFailure('Sign in first, then try again.');
+      return AuthFailure(tr('Sign in first, then try again.'));
     }
     try {
       // Metadata first: it is what the gate reads on next launch,
@@ -265,7 +267,7 @@ class SupabaseAuthService implements AuthService {
     }
     final info = _toInfo(_auth.currentUser);
     if (info != null) unawaited(_ensureProfile(info));
-    return const AuthInfo('Thank you — your account is ready.');
+    return AuthInfo(tr('Thank you — your account is ready.'));
   }
 
   @override
@@ -285,7 +287,7 @@ class SupabaseAuthService implements AuthService {
       );
       final user = _toInfo(response.user);
       if (user == null) {
-        return const AuthFailure('Sign-in did not complete. Please try again.');
+        return AuthFailure(tr('Sign-in did not complete. Please try again.'));
       }
       unawaited(_ensureProfile(user));
       return AuthSuccess(user);
@@ -345,9 +347,10 @@ class SupabaseAuthService implements AuthService {
         email: email,
         emailRedirectTo: AppConfig.authRedirectUrl,
       );
-      return const AuthInfo(
-        'If that email needs verification, a new link is on its way. '
-        'Check your inbox and spam folder.',
+      return AuthInfo(
+        tr(
+          'If that email needs verification, a new link is on its way. Check your inbox and spam folder.',
+        ),
       );
     } catch (e) {
       logAuthErrorDebug('resendVerificationEmail', e);
@@ -368,9 +371,10 @@ class SupabaseAuthService implements AuthService {
       // or not the account exists (no enumeration). Rate limiting by
       // Supabase still applies server-side.
     }
-    return const AuthInfo(
-      'If an account exists for that email, a password reset link is '
-      'on its way. Check your inbox and spam folder.',
+    return AuthInfo(
+      tr(
+        'If an account exists for that email, a password reset link is on its way. Check your inbox and spam folder.',
+      ),
     );
   }
 
@@ -378,20 +382,23 @@ class SupabaseAuthService implements AuthService {
   Future<AuthResult> verifyCurrentPassword(String password) async {
     final email = _auth.currentUser?.email;
     if (email == null || email.isEmpty) {
-      return const AuthFailure('Sign in again before changing your password.');
+      return AuthFailure(tr('Sign in again before changing your password.'));
     }
     try {
       // Re-authenticate with the current password. Same user, so
       // the session/owner does not change; a wrong password throws
       // invalid-credentials and nothing is modified.
       await _auth.signInWithPassword(email: email, password: password);
-      return const AuthInfo('Current password verified.');
+      return AuthInfo(tr('Current password verified.'));
     } catch (e) {
       logAuthErrorDebug('verifyCurrentPassword', e);
       final mapped = mapAuthError(e);
-      if (mapped.message.contains('do not match')) {
-        return const AuthFailure(
-          'Your current password is incorrect. Nothing was changed.',
+      // Phase 17: check the provider code, not the localized
+      // message text (which changes with the app language).
+      if (e is AuthException &&
+          (e.code == 'invalid_credentials' || e.code == 'invalid_grant')) {
+        return AuthFailure(
+          tr('Your current password is incorrect. Nothing was changed.'),
         );
       }
       return mapped;
@@ -402,9 +409,10 @@ class SupabaseAuthService implements AuthService {
   Future<AuthResult> updatePassword(String newPassword) async {
     try {
       await _auth.updateUser(UserAttributes(password: newPassword));
-      return const AuthInfo(
-        'Your password has been updated. Other sessions may need to '
-        'sign in again.',
+      return AuthInfo(
+        tr(
+          'Your password has been updated. Other sessions may need to sign in again.',
+        ),
       );
     } catch (e) {
       logAuthErrorDebug('updatePassword', e);
@@ -420,8 +428,10 @@ class SupabaseAuthService implements AuthService {
         emailRedirectTo: AppConfig.authRedirectUrl,
       );
       return AuthInfo(
-        'Confirm the change from the email sent to $newEmail. Your '
-        'current email stays active until you confirm.',
+        trTemplate(
+          'Confirm the change from the email sent to {email}. Your current email stays active until you confirm.',
+          {'email': newEmail},
+        ),
       );
     } catch (e) {
       logAuthErrorDebug('changeEmail', e);
@@ -443,8 +453,8 @@ class SupabaseAuthService implements AuthService {
           // Supabase sign-out already succeeded; ignore.
         }
       }
-      return const AuthInfo(
-        'You have signed out. Your local data stays on this device.',
+      return AuthInfo(
+        tr('You have signed out. Your local data stays on this device.'),
       );
     } catch (e) {
       logAuthErrorDebug('signOut', e);
@@ -460,8 +470,8 @@ class SupabaseAuthService implements AuthService {
   @override
   Future<AuthResult> deleteAccount() async {
     if (_auth.currentUser == null) {
-      return const AuthFailure(
-        'You are not signed in, so there is no account to delete.',
+      return AuthFailure(
+        tr('You are not signed in, so there is no account to delete.'),
       );
     }
     final result = await SupabaseAccountDeletionService.fromClient(_client)
@@ -481,7 +491,7 @@ class SupabaseAuthService implements AuthService {
             await GoogleSignIn.instance.signOut();
           } catch (_) {}
         }
-        return const AuthInfo('Your account has been deleted.');
+        return AuthInfo(tr('Your account has been deleted.'));
     }
   }
 
@@ -559,45 +569,50 @@ AuthFailure mapAuthError(Object error, {bool includeDebugCode = kDebugMode}) {
 
 AuthFailure _mapAuthError(Object error) {
   if (error is AuthRetryableFetchException) {
-    return const AuthFailure(
-      'No connection. Check your internet and try again — your local '
-      'data is unaffected.',
+    return AuthFailure(
+      tr(
+        'No connection. Check your internet and try again — your local data is unaffected.',
+      ),
     );
   }
   if (error is AuthSessionMissingException) {
-    return const AuthFailure('Your session has expired. Please sign in again.');
+    return AuthFailure(tr('Your session has expired. Please sign in again.'));
   }
   if (error is SocketException || error is TimeoutException) {
-    return const AuthFailure(
-      'No connection. Check your internet and try again — your local '
-      'data is unaffected.',
+    return AuthFailure(
+      tr(
+        'No connection. Check your internet and try again — your local data is unaffected.',
+      ),
     );
   }
   if (error is AuthException) {
     switch (error.code) {
       case 'invalid_credentials':
       case 'invalid_grant':
-        return const AuthFailure(
-          'That email and password do not match. Check both and try '
-          'again, or reset your password.',
+        return AuthFailure(
+          tr(
+            'That email and password do not match. Check both and try again, or reset your password.',
+          ),
         );
       case 'email_not_confirmed':
-        return const AuthFailure(
-          'Please verify your email first — use the link we sent you, '
-          'or resend it below.',
+        return AuthFailure(
+          tr(
+            'Please verify your email first — use the link we sent you, or resend it below.',
+          ),
           emailNotConfirmed: true,
         );
       case 'weak_password':
-        return const AuthFailure(
-          'That password is too weak. Use at least 8 characters with '
-          'a mix of letters and numbers.',
+        return AuthFailure(
+          tr(
+            'That password is too weak. Use at least 8 characters with a mix of letters and numbers.',
+          ),
         );
       case 'same_password':
-        return const AuthFailure(
-          'Your new password must be different from your current one.',
+        return AuthFailure(
+          tr('Your new password must be different from your current one.'),
         );
       case 'email_address_invalid':
-        return const AuthFailure('Enter a valid email address.');
+        return AuthFailure(tr('Enter a valid email address.'));
       case 'validation_failed':
         // validation_failed covers several shapes; only the
         // redirect wording is configuration, the rest is input.
@@ -605,121 +620,129 @@ AuthFailure _mapAuthError(Object error) {
         // normally ignored silently and falls back to the Site URL,
         // so this branch is defensive.)
         if (error.message.toLowerCase().contains('redirect')) {
-          return const AuthFailure(
-            'The sign-in link is not configured correctly. If you '
-            'are testing a developer build, check the Redirect URLs '
-            'in the Supabase dashboard.',
+          return AuthFailure(
+            tr(
+              'The sign-in link is not configured correctly. If you are testing a developer build, check the Redirect URLs in the Supabase dashboard.',
+            ),
           );
         }
         if (error.message.toLowerCase().contains('email')) {
-          return const AuthFailure('Enter a valid email address.');
+          return AuthFailure(tr('Enter a valid email address.'));
         }
-        return const AuthFailure(
-          'Check the details you entered and try again.',
-        );
+        return AuthFailure(tr('Check the details you entered and try again.'));
       case 'email_address_not_authorized':
         // Built-in Supabase email only sends to organization team
         // members until custom SMTP is configured.
-        return const AuthFailure(
-          'We cannot send email to that address yet. While the app '
-          'is in testing, sign up with an email that belongs to '
-          'the project team, or set up custom email sending first.',
+        return AuthFailure(
+          tr(
+            'We cannot send email to that address yet. While the app is in testing, sign up with an email that belongs to the project team, or set up custom email sending first.',
+          ),
         );
       case 'signup_disabled':
-        return const AuthFailure(
-          'New accounts are not open right now. Please try again '
-          'later.',
+        return AuthFailure(
+          tr('New accounts are not open right now. Please try again later.'),
         );
       case 'email_provider_disabled':
-        return const AuthFailure(
-          'Email sign-up is not available right now. Please try '
-          'again later.',
+        return AuthFailure(
+          tr(
+            'Email sign-up is not available right now. Please try again later.',
+          ),
         );
       case 'phone_provider_disabled':
-        return const AuthFailure(
-          'Phone sign-in is not available right now. Please try '
-          'again later.',
+        return AuthFailure(
+          tr(
+            'Phone sign-in is not available right now. Please try again later.',
+          ),
         );
       case 'captcha_failed':
-        return const AuthFailure(
-          'The security check could not be completed. Please try '
-          'again in a moment.',
+        return AuthFailure(
+          tr(
+            'The security check could not be completed. Please try again in a moment.',
+          ),
         );
       case 'user_banned':
-        return const AuthFailure(
-          'This account cannot sign in right now. If you think '
-          'this is a mistake, please contact support.',
+        return AuthFailure(
+          tr(
+            'This account cannot sign in right now. If you think this is a mistake, please contact support.',
+          ),
         );
       case 'provider_email_needs_verification':
-        return const AuthFailure(
-          'Please verify your email first — use the link we sent '
-          'you, or resend it below.',
+        return AuthFailure(
+          tr(
+            'Please verify your email first — use the link we sent you, or resend it below.',
+          ),
           emailNotConfirmed: true,
         );
       case 'manual_linking_disabled':
-        return const AuthFailure(
-          'Linking sign-in methods is not enabled yet. If you are '
-          'testing a developer build, enable manual linking in '
-          'the Supabase dashboard (docs/PHASE_4_SETUP.md).',
+        return AuthFailure(
+          tr(
+            'Linking sign-in methods is not enabled yet. If you are testing a developer build, enable manual linking in the Supabase dashboard (docs/PHASE_4_SETUP.md).',
+          ),
         );
       case 'identity_already_exists':
-        return const AuthFailure(
-          'If you already have an account, log in instead — or '
-          'reset your password if you have forgotten it.',
+        return AuthFailure(
+          tr(
+            'If you already have an account, log in instead — or reset your password if you have forgotten it.',
+          ),
         );
       case 'single_identity_not_deletable':
       case 'email_conflict_identity_not_deletable':
-        return const AuthFailure(
-          'That sign-in method cannot be removed from this account.',
+        return AuthFailure(
+          tr('That sign-in method cannot be removed from this account.'),
         );
       case 'otp_expired':
       case 'invite_not_found':
       case 'flow_state_expired':
       case 'flow_state_not_found':
-        return const AuthFailure(
-          'That link has expired or was already used. Request a '
-          'new one and try again.',
+        return AuthFailure(
+          tr(
+            'That link has expired or was already used. Request a new one and try again.',
+          ),
         );
       case 'user_not_found':
         // Same copy as invalid credentials — no enumeration.
-        return const AuthFailure(
-          'That email and password do not match. Check both and '
-          'try again, or reset your password.',
+        return AuthFailure(
+          tr(
+            'That email and password do not match. Check both and try again, or reset your password.',
+          ),
         );
       case 'phone_exists':
-        return const AuthFailure(
-          'If you already have an account, log in instead.',
+        return AuthFailure(
+          tr('If you already have an account, log in instead.'),
         );
       case 'unexpected_failure':
-        return const AuthFailure(
-          'The sign-in service is having trouble. Please try again '
-          'in a few minutes.',
+        return AuthFailure(
+          tr(
+            'The sign-in service is having trouble. Please try again in a few minutes.',
+          ),
         );
       case 'over_email_send_rate_limit':
       case 'over_request_rate_limit':
       case 'over_sms_send_rate_limit':
-        return const AuthFailure(
-          'Too many attempts for now. Wait a few minutes and try again.',
+        return AuthFailure(
+          tr('Too many attempts for now. Wait a few minutes and try again.'),
         );
       case 'reauthentication_needed':
       case 'reauthentication_not_valid':
-        return const AuthFailure(
-          'For your security, sign out and sign in again, then retry '
-          'this change.',
+        return AuthFailure(
+          tr(
+            'For your security, sign out and sign in again, then retry this change.',
+          ),
         );
       case 'session_expired':
       case 'session_not_found':
       case 'refresh_token_not_found':
       case 'refresh_token_already_used':
-        return const AuthFailure(
-          'Your session has expired. Please sign in again.',
+        return AuthFailure(
+          tr('Your session has expired. Please sign in again.'),
         );
       case 'user_already_exists':
       case 'email_exists':
         // Neutral wording — do not confirm the account exists.
-        return const AuthFailure(
-          'If you already have an account, log in instead — or reset '
-          'your password if you have forgotten it.',
+        return AuthFailure(
+          tr(
+            'If you already have an account, log in instead — or reset your password if you have forgotten it.',
+          ),
         );
       default:
         break;
@@ -732,26 +755,27 @@ AuthFailure _mapAuthError(Object error) {
         lowerMessage.contains('invalid api key') ||
         lowerMessage.contains('no api key') ||
         lowerMessage.contains('legacy api keys are disabled')) {
-      return const AuthFailure(
-        'Sign-in is not configured correctly. If you are testing '
-        'a developer build, check that SUPABASE_URL and the '
-        'anon/publishable key come from the same Supabase project.',
+      return AuthFailure(
+        tr(
+          'Sign-in is not configured correctly. If you are testing a developer build, check that SUPABASE_URL and the anon/publishable key come from the same Supabase project.',
+        ),
       );
     }
     if (status == 429) {
-      return const AuthFailure(
-        'Too many attempts for now. Wait a few minutes and try again.',
+      return AuthFailure(
+        tr('Too many attempts for now. Wait a few minutes and try again.'),
       );
     }
     if (status != null && status >= 500) {
-      return const AuthFailure(
-        'The sign-in service is having trouble. Please try again in '
-        'a few minutes.',
+      return AuthFailure(
+        tr(
+          'The sign-in service is having trouble. Please try again in a few minutes.',
+        ),
       );
     }
   }
-  return const AuthFailure(
-    'Something went wrong. Please check your connection and try again.',
+  return AuthFailure(
+    tr('Something went wrong. Please check your connection and try again.'),
   );
 }
 
@@ -766,15 +790,14 @@ AuthResult mapGoogleSignInError(GoogleSignInException error) {
       return const AuthCancelled();
     case GoogleSignInExceptionCode.clientConfigurationError:
     case GoogleSignInExceptionCode.providerConfigurationError:
-      return const AuthFailure(
-        'Google sign-in is not configured correctly. If you are '
-        'testing a developer build, check the Google client IDs, '
-        'package name, and SHA-1 fingerprint '
-        '(docs/PHASE_4_SETUP.md).',
+      return AuthFailure(
+        tr(
+          'Google sign-in is not configured correctly. If you are testing a developer build, check the Google client IDs, package name, and SHA-1 fingerprint (docs/PHASE_4_SETUP.md).',
+        ),
       );
     case GoogleSignInExceptionCode.uiUnavailable:
-      return const AuthFailure(
-        'Google sign-in is not available on this device right now.',
+      return AuthFailure(
+        tr('Google sign-in is not available on this device right now.'),
       );
     case GoogleSignInExceptionCode.userMismatch:
     case GoogleSignInExceptionCode.unknownError:
@@ -782,15 +805,14 @@ AuthResult mapGoogleSignInError(GoogleSignInException error) {
       if (description.contains('10') ||
           description.contains('developer_error') ||
           description.contains('configuration')) {
-        return const AuthFailure(
-          'Google sign-in is not configured correctly. If you are '
-          'testing a developer build, check the Google client IDs, '
-          'package name, and SHA-1 fingerprint '
-          '(docs/PHASE_4_SETUP.md).',
+        return AuthFailure(
+          tr(
+            'Google sign-in is not configured correctly. If you are testing a developer build, check the Google client IDs, package name, and SHA-1 fingerprint (docs/PHASE_4_SETUP.md).',
+          ),
         );
       }
-      return const AuthFailure(
-        'Google sign-in did not complete. Please try again.',
+      return AuthFailure(
+        tr('Google sign-in did not complete. Please try again.'),
       );
   }
 }

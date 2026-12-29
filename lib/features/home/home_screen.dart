@@ -16,6 +16,7 @@ import '../../core/calculations.dart';
 import '../../core/models.dart';
 import '../../core/money.dart';
 import '../../shared/charts.dart';
+import '../../shared/motion.dart';
 import '../../shared/widgets.dart';
 import '../transactions/add_transaction_sheet.dart';
 import '../transactions/transaction_detail_screen.dart';
@@ -88,57 +89,60 @@ class HomeScreen extends ConsumerWidget {
           // Phase 15 alive: greeting by time/name, one living
           // insight ranked by real urgency, forgiving weekly
           // consistency (no fragile streak, no shame).
-          Builder(
-            builder: (context) {
-              final name = ref.watch(authUserProvider).value?.displayName;
-              final insight = aliveInsight(data, now);
-              final activeDays = activeDaysThisWeek(data, now);
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    aliveGreeting(now, name),
-                    style: context.text.titleMedium,
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    consistencyLine(activeDays),
-                    style: context.text.bodySmall,
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  SectionCard(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.auto_awesome_outlined,
-                          color: context.accent,
-                          size: 20,
-                        ),
-                        const SizedBox(width: AppSpacing.md),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                insight.title,
-                                style: context.text.titleSmall,
-                              ),
-                              const SizedBox(height: AppSpacing.xs),
-                              Text(
-                                insight.detail,
-                                style: context.text.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+          StaggeredFadeIn(
+            index: 0,
+            child: Builder(
+              builder: (context) {
+                final name = ref.watch(authUserProvider).value?.displayName;
+                final insight = aliveInsight(data, now);
+                final activeDays = activeDaysThisWeek(data, now);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      aliveGreeting(now, name),
+                      style: context.text.titleMedium,
                     ),
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                ],
-              );
-            },
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      consistencyLine(activeDays),
+                      style: context.text.bodySmall,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    SectionCard(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.auto_awesome_outlined,
+                            color: context.accent,
+                            size: 20,
+                          ),
+                          const SizedBox(width: AppSpacing.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  insight.title,
+                                  style: context.text.titleSmall,
+                                ),
+                                const SizedBox(height: AppSpacing.xs),
+                                Text(
+                                  insight.detail,
+                                  style: context.text.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                  ],
+                );
+              },
+            ),
           ),
           // Due khata confirmations (Phase 14).
           const DueCommitmentsBanner(),
@@ -293,8 +297,10 @@ class HomeScreen extends ConsumerWidget {
                           style: context.text.titleLarge,
                         ),
                         Text(
-                          '${bills.first.name} due '
-                          '${formatDate(bills.first.dueDate)}',
+                          trTemplate('{name} due {date}', {
+                            'name': bills.first.name,
+                            'date': formatDate(bills.first.dueDate),
+                          }),
                           style: context.text.bodySmall,
                         ),
                       ],
@@ -397,21 +403,26 @@ class HomeScreen extends ConsumerWidget {
   static String _availableCopy(AvailableToSpend available) {
     final deductions = <String>[
       if (available.billCount == 1)
-        '1 confirmed bill due in the next 30 days'
+        tr('1 confirmed bill due in the next 30 days')
       else if (available.billCount > 1)
-        '${available.billCount} confirmed bills due in the next 30 days',
-      if (available.goalPaceMinor > 0) 'your savings goal pace',
-      if (available.bufferMinor > 0) 'your safety buffer',
+        trTemplate('{count} confirmed bills due in the next 30 days', {
+          'count': '${available.billCount}',
+        }),
+      if (available.goalPaceMinor > 0) tr('your savings goal pace'),
+      if (available.bufferMinor > 0) tr('your safety buffer'),
     ];
     if (deductions.isEmpty) {
-      return 'No confirmed bills due in the next 30 days, so this '
-          'matches your balance.';
+      return tr(
+        'No confirmed bills due in the next 30 days, so this matches your balance.',
+      );
     }
     final list = deductions.length == 1
         ? deductions.single
-        : '${deductions.sublist(0, deductions.length - 1).join(', ')} '
-              'and ${deductions.last}';
-    return 'After $list.';
+        : trTemplate('{items} and {last}', {
+            'items': deductions.sublist(0, deductions.length - 1).join(', '),
+            'last': deductions.last,
+          });
+    return trTemplate('After {list}.', {'list': list});
   }
 
   void _showAvailableBreakdown(
@@ -436,11 +447,13 @@ class HomeScreen extends ConsumerWidget {
             Text(tr('How this is calculated'), style: context.text.titleLarge),
             const SizedBox(height: AppSpacing.md),
             DetailRow(
-              label: tr('Total balance (included accounts)'),
+              label: tr('Total balance'),
               value: Money.format(available.balanceMinor, currency),
             ),
             DetailRow(
-              label: 'Confirmed bills due in 30 days (${available.billCount})',
+              label: trTemplate('Confirmed bills due in 30 days ({count})', {
+                'count': '${available.billCount}',
+              }),
               value: '-${Money.format(available.upcomingBillsMinor, currency)}',
             ),
             DetailRow(
@@ -459,9 +472,9 @@ class HomeScreen extends ConsumerWidget {
             ),
             const SizedBox(height: AppSpacing.md),
             Text(
-              tr('Only your recorded data is used. Pending transactions and ') +
-                  'excluded accounts do not count. Adjust the buffer in '
-                      'Profile settings.',
+              tr(
+                'Only your recorded data is used. Pending transactions do not count. Adjust the buffer in Profile settings.',
+              ),
               style: context.text.bodySmall,
             ),
           ],
@@ -559,10 +572,12 @@ class _ReportCardState extends ConsumerState<_ReportCard> {
             EmptyState(
               compact: true,
               icon: Icons.bar_chart_outlined,
-              title: 'No activity ${Calc.periodLabel(_period).toLowerCase()}',
-              message:
-                  tr('Add income or an expense and this report will be ') +
-                  'calculated from your entries.',
+              title: trTemplate('No activity {period}', {
+                'period': Calc.periodLabel(_period).toLowerCase(),
+              }),
+              message: tr(
+                'Add income or an expense and this report will be calculated from your entries.',
+              ),
             )
           else ...[
             IncomeExpenseBars(buckets: buckets),

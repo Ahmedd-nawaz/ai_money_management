@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../app/config/app_config.dart';
 import '../../core/calculations.dart';
@@ -13,13 +14,13 @@ import '../../app/strings.dart';
 import '../insights/ai_assistant_service.dart';
 import 'app_manual.dart';
 
-/// Real Gemini AI (Phase 8, testing build).
+/// Gemini AI via the Supabase Edge Function proxy (Phase 17).
 ///
-/// Ahmed supplies his own free Google AI Studio key locally via
-/// --dart-define=GEMINI_API_KEY. A key embedded in a client app can
-/// be extracted from the binary, so this direct call is for Ahmed's
-/// own testing only; production must move behind a Supabase Edge
-/// Function with the key as a server secret (docs/PHASE_8_SETUP.md).
+/// The Gemini key lives ONLY as a server secret in the
+/// `gemini-proxy` Edge Function — never in the app binary, never
+/// in a dart-define. Signed-in users call the function with their
+/// Supabase JWT; guests get the on-device parser plus a friendly
+/// sign-in prompt. The model is chosen server-side.
 ///
 /// Grounding rule (premium fintech skill): the model only ever sees
 /// a compact summary computed locally from the user's own records —
@@ -27,19 +28,21 @@ import 'app_manual.dart';
 /// and is instructed to answer only from that data, state the
 /// period, and admit missing data instead of inventing figures.
 
-const String kAiDisclaimer =
-    'This AI is not a financial adviser. It only helps you '
-    'understand your own records. Ye AI financial adviser nahi hai, '
-    'sirf aapki madad ke liye hai.';
+String get kAiDisclaimer => tr(
+  'This AI is not a financial adviser. It only helps you understand your own records.',
+);
 
-const String kAiPrivacyNote =
-    'When Gemini is connected, a compact summary of your recorded '
-    'balances, totals, budgets, goals, bills and recent '
-    'transactions is sent to Google to answer. Your email, date of '
-    'birth, passwords and transaction notes are never sent.';
+String get kAiPrivacyNote => tr(
+  'When you are signed in, a compact summary of your recorded balances, totals, budgets, goals, bills and recent transactions goes through our server to Google to answer. The AI key lives only on the server, never in the app. Your email, date of birth, passwords and transaction notes are never sent.',
+);
 
 enum AiErrorKind {
   notConfigured,
+  signInRequired,
+  dailyLimitReached,
+  functionNotDeployed,
+  invalidPayload,
+  serverMisconfigured,
   invalidKey,
   permissionDenied,
   modelUnavailable,
@@ -152,28 +155,44 @@ abstract interface class AiService {
   });
 }
 
+/// Transport to the `gemini-proxy` Edge Function. Injectable so
+/// tests can fake the server without any key or network.
+typedef AiProxyTransport = Future<({int status, Object? data})> Function(
+  Map<String, dynamic> payload,
+);
+
 class GeminiAiService implements AiService {
   GeminiAiService({
-    String? apiKey,
-    String? model,
-    http.Client? client,
+    this._signedIn = false,
+    this._transport,
     this.timeout = const Duration(seconds: 30),
-  }) : _apiKey = apiKey ?? AppConfig.geminiApiKey,
-       _model = model ?? AppConfig.geminiModel,
-       _client = client ?? http.Client();
+  });
 
-  final String _apiKey;
-  final String _model;
-  final http.Client _client;
+  final bool _signedIn;
+  final AiProxyTransport? _transport;
   final Duration timeout;
 
+  /// Full AI is signed-in only (Phase 17): the proxy verifies the
+  /// Supabase JWT, so guests never reach Gemini. Guests use the
+  /// on-device parser with a friendly sign-in prompt instead.
   @override
-  bool get isConfigured => AppConfig.isValidGeminiConfig(_apiKey, _model);
+  bool get isConfigured =>
+      _signedIn && (_transport != null || AppConfig.isSupabaseConfigured);
 
-  Uri get _endpoint => Uri.parse(
-    'https://generativelanguage.googleapis.com/v1beta/models/'
-    '$_model:generateContent',
-  );
+  Future<({int status, Object? data})> _callProxy(
+    Map<String, dynamic> payload,
+  ) async {
+    final transport = _transport;
+    if (transport != null) return transport(payload).timeout(timeout);
+    try {
+      final response = await Supabase.instance.client.functions
+          .invoke('gemini-proxy', body: payload)
+          .timeout(timeout);
+      return (status: response.status, data: response.data);
+    } on FunctionException catch (e) {
+      return (status: e.status, data: e.details);
+    }
+  }
 
   @override
   Future<String> ask({
@@ -254,67 +273,66 @@ class GeminiAiService implements AiService {
     required List<Map<String, dynamic>> contents,
     required Map<String, dynamic> generationConfig,
   }) async {
-    if (!isConfigured) {
-      throw const AiException(
-        AiErrorKind.notConfigured,
-        'Gemini AI is not connected yet. Run the app with '
-        '--dart-define=GEMINI_API_KEY=YOUR-KEY (free key from '
-        'Google AI Studio, see docs/PHASE_8_SETUP.md).',
+    if (!_signedIn) {
+      throw AiException(
+        AiErrorKind.signInRequired,
+        tr(
+          'Full AI needs sign-in, friend — sign in from Profile and I will answer with full AI. Meanwhile I am still helping on-device.',
+        ),
       );
     }
-    final http.Response response;
+    if (!isConfigured) {
+      throw AiException(
+        AiErrorKind.notConfigured,
+        tr(
+          'AI is not connected in this build yet. I am still helping on-device meanwhile.',
+        ),
+      );
+    }
+    final ({int status, Object? data}) response;
     try {
-      response = await _client
-          .post(
-            _endpoint,
-            headers: {
-              'Content-Type': 'application/json',
-              // Header form, not ?key= — query keys leak into logs.
-              'x-goog-api-key': _apiKey.trim(),
-            },
-            body: jsonEncode({
-              'systemInstruction': {
-                'parts': [
-                  {'text': systemInstruction},
-                ],
-              },
-              'contents': contents,
-              'generationConfig': generationConfig,
-            }),
-          )
-          .timeout(timeout);
+      response = await _callProxy({
+        'operation': operation,
+        'systemInstruction': systemInstruction,
+        'contents': contents,
+        'generationConfig': generationConfig,
+      });
     } on SocketException {
-      throw const AiException(
+      throw AiException(
         AiErrorKind.offline,
-        'No internet connection, so Gemini could not be reached. '
-        'Your data is safe on this device — try again when online, '
-        'or add the transaction manually.',
+        tr(
+          'No internet connection, so AI could not be reached. Your data is safe on this device — try again when online, or add the transaction manually.',
+        ),
       );
     } on TimeoutException {
-      throw const AiException(
+      throw AiException(
         AiErrorKind.offline,
-        'Gemini took too long to respond. Try again, or add the '
-        'transaction manually.',
+        tr(
+          'AI took too long to respond. Try again, or add the transaction manually.',
+        ),
       );
     } on http.ClientException {
-      throw const AiException(
+      throw AiException(
         AiErrorKind.offline,
-        'The connection to Gemini failed. Try again when online, '
-        'or add the transaction manually.',
+        tr(
+          'The connection to AI failed. Try again when online, or add the transaction manually.',
+        ),
       );
     }
-    if (response.statusCode != 200) {
-      final error = mapGeminiHttpError(response.statusCode, response.body);
-      if (kDebugMode) {
-        // Code + status only: never the prompt or financial text.
-        debugPrint(
-          '[ai] $operation failed: status=${error.statusCode} '
-          'code=${error.code}',
-        );
-      }
-      throw error;
+    final data = response.data;
+    if (response.status == 200 && data is Map && data['text'] is String) {
+      final text = (data['text'] as String).trim();
+      if (text.isNotEmpty) return text;
     }
-    return extractGeminiText(response.body);
+    final error = mapProxyError(response.status, data);
+    if (kDebugMode) {
+      // Code + status only: never the prompt or financial text.
+      debugPrint(
+        '[ai] $operation failed: status=${error.statusCode} '
+        'code=${error.code}',
+      );
+    }
+    throw error;
   }
 
   static const Map<String, dynamic> _parseSchema = {
@@ -401,7 +419,7 @@ List<(bool, String)> _recentHistory(List<(bool, String)> history) {
 
 String _chatSystemPrompt(String currency) =>
     '''
-You are the warm, friendly assistant inside a personal money-management app — like a helpful dost (friend) who genuinely cares. You are NOT a financial adviser; you only help the user understand their own recorded data.
+You are the warm, friendly assistant inside a personal money-management app — like a helpful friend who genuinely cares. You are NOT a financial adviser; you only help the user understand their own recorded data.
 - Personality: warm, encouraging, lovely Roman Urdu when the user writes Roman Urdu (mix in English words naturally, the way Pakistanis chat). Short replies, a little encouragement ("bohat khoob", "aap kar sakte hain"), and at most one tasteful emoji when it fits. Never cold, never robotic, never shaming.
 - A greeting ("salam", "hello") gets a friendly greeting back, then offer help. Never treat it as an error.
 
@@ -411,11 +429,11 @@ Rules:
 - Amounts in the JSON are in $currency major units unless a field name says Minor. Format money as "$currency 2,000".
 - Spending is net of refunds. Cash-only hisaab: there are no other accounts; old transfer entries are not spending. Udhar Khata principal is neither income nor spending; khataBalances in the data say who owes whom (positive balance = user must pay that person, "dene hain"; negative = that person must pay the user, "lene hain").
 - Use the conversation history: short follow-ups ("rashid se", "1000 liye hain", "kitne baki hain?") refer to the person/amount/topic from earlier turns. Never ask again for something the user already said.
-- LANGUAGE (Phase 16): ALWAYS reply in the user's SELECTED app language: ${currentAppLanguage == 'ur'
+- LANGUAGE (STRICT, Phase 17): reply ONLY in the user's SELECTED app language, every word of every reply including greetings, clarifications and apologies: ${currentAppLanguage == 'ur'
         ? 'Urdu script'
         : currentAppLanguage == 'roman'
         ? 'Roman Urdu'
-        : 'English'} — even if the user writes in another language. Keep it short and clear.
+        : 'English'} — even if the user writes in another language. Never mix in another language; only names, amounts, and words the user themselves wrote may stay as-is. Keep it short and clear.
 - ZAKAT: the app itself fetches today's gold/silver rate (source + date shown to the user) — the user never needs to tell the rate. If asked about zakat, say: bas sona/chandi kitna hai bata dein, rate main khud le aaunga. NEVER invent a rate yourself; if no fetched rate is in context, say the app will fetch it in the zakat flow. Nisab silver 612.36g / gold 87.48g, zakat 2.5% above nisab after debts, haul (lunar year) applies. Always add: this is a calculator, not a fatwa; confirm with a scholar of their madhab.
 - APP HELP: you know this app completely (manual below). When the user asks where something is or how to do something, answer from the manual AND offer to do it right here in chat — the user is lazy, you do the work. Never send them hunting through menus when you can do it.
 - CASH-ONLY: one Cash hisaab, no bank/Easypaisa/JazzCash accounts, no linking. Never ask to add/connect an account or for PIN/OTP.
@@ -470,7 +488,7 @@ Rules:
   * BILL -> planActions kind "bill": recurring/future bills: "bijli ka bill har mahine 5 tareekh ko 8000" -> {name "Bijli bill", amount 8000, cadence Monthly, dueDate = next 5th}; "rent/kiraya 25000 har month" -> {name "Rent (kiraya)", amount 25000, cadence Monthly}. Cadence: har hafte=Weekly, har mahine=Monthly, har 3 mahine=Quarterly, har saal=Yearly. But a bill already PAID ("bijli ka bill 4500 bhara") is an expense transaction, not a bill plan.
   * FUTURE KHATA OBLIGATION (critical): "<future date> ko <person> ko <amount> dene hain / dena hai / wapas karne hain" (e.g. "30 dec ko asim ko 1000 dene hain") = khataAction "commitment_pay", personName Asim, dueDate = that date. It is a SCHEDULED payable: money has NOT moved, it is NOT repaid_given and NOT borrowed; the khata balance must not change now. Similarly "30 dec ko asim se 1000 lene hain / milne hain" = "commitment_receive" scheduled receivable. ONLY when money already moved in the same sentence ("ahmed se liye thay, 30 dec ko wapas karne hain") use borrowed with dueDate. Past tense "de diye" = repaid now.
   * QUESTION ("kitna kharcha hua?") -> no transactions/planActions, clarification briefly saying it will be answered from records. Greeting ("salam", "hello") -> no entries, clarification is a warm greeting offering help.
-- Clarifications are warm and friendly like a helpful dost, short, one question at a time, ALWAYS in the selected app language: ${currentAppLanguage == 'ur'
+- Clarifications are warm and friendly like a helpful friend, short, one question at a time, ONLY in the selected app language (every word; names/amounts may stay as written): ${currentAppLanguage == 'ur'
       ? 'Urdu script'
       : currentAppLanguage == 'roman'
       ? 'Roman Urdu'
@@ -620,23 +638,24 @@ String extractGeminiText(String body) {
   try {
     decoded = jsonDecode(body);
   } on FormatException {
-    throw const AiException(
+    throw AiException(
       AiErrorKind.malformedResponse,
-      'Gemini sent a response the app could not read. Try again.',
+      tr('AI sent a response the app could not read. Try again.'),
     );
   }
   if (decoded is! Map<String, dynamic>) {
-    throw const AiException(
+    throw AiException(
       AiErrorKind.malformedResponse,
-      'Gemini sent a response the app could not read. Try again.',
+      tr('AI sent a response the app could not read. Try again.'),
     );
   }
   final feedback = decoded['promptFeedback'];
   if (feedback is Map && feedback['blockReason'] != null) {
     throw AiException(
       AiErrorKind.safetyBlocked,
-      'Gemini blocked that request for safety reasons. '
-      'Try rephrasing it as a question about your records.',
+      tr(
+        'AI blocked that request for safety reasons. Try rephrasing it as a question about your records.',
+      ),
       code: '${feedback['blockReason']}',
     );
   }
@@ -648,8 +667,9 @@ String extractGeminiText(String body) {
       if (finish == 'SAFETY' || finish == 'PROHIBITED_CONTENT') {
         throw AiException(
           AiErrorKind.safetyBlocked,
-          'Gemini blocked that response for safety reasons. '
-          'Try rephrasing it as a question about your records.',
+          tr(
+            'AI blocked that response for safety reasons. Try rephrasing it as a question about your records.',
+          ),
           code: '$finish',
         );
       }
@@ -667,69 +687,87 @@ String extractGeminiText(String body) {
       }
     }
   }
-  throw const AiException(
+  throw AiException(
     AiErrorKind.malformedResponse,
-    'Gemini returned an empty response. Try again.',
+    tr('AI returned an empty response. Try again.'),
   );
 }
 
-/// Maps an HTTP error to its real cause (free-tier quota, invalid
-/// key, retired model…) instead of a generic connection message.
-AiException mapGeminiHttpError(int status, String body) {
+/// Maps a `gemini-proxy` error response to its real, localized
+/// cause (Phase 17). The function returns `{error: {code}}` with
+/// codes: unauthorized, daily_limit_reached, gemini_quota,
+/// invalid_payload, server_misconfigured, gemini_error.
+AiException mapProxyError(int status, Object? data) {
   String? code;
-  String? providerMessage;
-  try {
-    final decoded = jsonDecode(body);
-    if (decoded is Map && decoded['error'] is Map) {
-      final error = decoded['error'] as Map;
-      code = error['status']?.toString();
-      providerMessage = error['message']?.toString();
-    }
-  } on FormatException {
-    // Fall through to status-only mapping.
+  if (data is Map && data['error'] is Map) {
+    code = (data['error'] as Map)['code']?.toString();
   }
-  final detail = providerMessage?.toLowerCase() ?? '';
-  if (status == 429 || code == 'RESOURCE_EXHAUSTED') {
+  if (status == 401 || status == 403 || code == 'unauthorized') {
+    return AiException(
+      AiErrorKind.signInRequired,
+      tr(
+        'Your sign-in session has expired, friend — sign in again from Profile for full AI. Meanwhile I am still helping on-device.',
+      ),
+      statusCode: status,
+      code: code,
+    );
+  }
+  if (code == 'daily_limit_reached') {
+    return AiException(
+      AiErrorKind.dailyLimitReached,
+      tr(
+        'Today\'s AI limit for your account is complete, friend. It resets tomorrow — meanwhile I am still helping on-device.',
+      ),
+      statusCode: status,
+      code: code,
+    );
+  }
+  if (status == 404) {
+    return AiException(
+      AiErrorKind.functionNotDeployed,
+      tr(
+        'The AI server function is not deployed yet (gemini-proxy). I am still helping on-device meanwhile — see docs/PHASE_17_SETUP.md.',
+      ),
+      statusCode: status,
+      code: code,
+    );
+  }
+  if (code == 'gemini_quota' || status == 429) {
     return AiException(
       AiErrorKind.quotaExceeded,
-      'Gemini free-tier limit reached for now (requests per minute '
-      'or per day). Wait a little and try again, or add the '
-      'transaction manually. Your limits are shown in Google AI '
-      'Studio → Rate limits.',
+      tr(
+        'AI free-tier limit reached for now. Wait a little and try again, or add the transaction manually.',
+      ),
       statusCode: status,
       code: code,
     );
   }
-  if (detail.contains('api key not valid') ||
-      detail.contains('api_key_invalid') ||
-      code == 'API_KEY_INVALID') {
+  if (code == 'invalid_payload' || status == 400) {
     return AiException(
-      AiErrorKind.invalidKey,
-      'The Gemini API key was rejected. Copy the key again from '
-      'Google AI Studio and run with the full value after '
-      '--dart-define=GEMINI_API_KEY= (no quotes, no spaces).',
+      AiErrorKind.invalidPayload,
+      tr(
+        'That message was too long or not in a shape AI accepts, so nothing was added. Try a shorter message.',
+      ),
       statusCode: status,
       code: code,
     );
   }
-  if (status == 401 || status == 403) {
+  if (code == 'safety_blocked') {
     return AiException(
-      AiErrorKind.permissionDenied,
-      'Gemini refused this key/project (403). Check in Google AI '
-      'Studio that the key belongs to a project with the Gemini '
-      'API enabled and free-tier access, and that any key '
-      'restrictions allow this app.',
+      AiErrorKind.safetyBlocked,
+      tr(
+        'AI blocked that request for safety reasons. Try rephrasing it as a question about your records.',
+      ),
       statusCode: status,
       code: code,
     );
   }
-  if (status == 404 || detail.contains('not found')) {
+  if (code == 'server_misconfigured') {
     return AiException(
-      AiErrorKind.modelUnavailable,
-      'The Gemini model "${AppConfig.geminiModel}" is not '
-      'available for this key (models retire from the free tier). '
-      'Check Google AI Studio for a current free model and run '
-      'with --dart-define=GEMINI_MODEL=<model>.',
+      AiErrorKind.serverMisconfigured,
+      tr(
+        'AI is not set up on the server yet. I am still helping on-device meanwhile — see docs/PHASE_17_SETUP.md.',
+      ),
       statusCode: status,
       code: code,
     );
@@ -737,16 +775,80 @@ AiException mapGeminiHttpError(int status, String body) {
   if (status >= 500) {
     return AiException(
       AiErrorKind.serverError,
-      'Gemini is having trouble right now ($status). Try again in '
-      'a minute, or add the transaction manually.',
+      trTemplate(
+        'AI is having trouble right now ({status}). Try again in a minute, or add the transaction manually.',
+        {'status': '$status'},
+      ),
       statusCode: status,
       code: code,
     );
   }
   return AiException(
     AiErrorKind.unknown,
-    'Gemini request failed ($status${code == null ? '' : ', $code'}). '
-    'Try again, or add the transaction manually.',
+    trTemplate(
+      'AI request failed ({status}). Try again, or add the transaction manually.',
+      {'status': '$status'},
+    ),
+    statusCode: status,
+    code: code,
+  );
+}
+
+/// Legacy direct-Gemini HTTP error mapping, kept for tests of the
+/// old shape; messages are localized and carry no setup secrets.
+AiException mapGeminiHttpError(int status, String body) {
+  String? code;
+  try {
+    final decoded = jsonDecode(body);
+    if (decoded is Map && decoded['error'] is Map) {
+      code = (decoded['error'] as Map)['status']?.toString();
+    }
+  } on FormatException {
+    // Fall through to status-only mapping.
+  }
+  if (status == 429 || code == 'RESOURCE_EXHAUSTED') {
+    return AiException(
+      AiErrorKind.quotaExceeded,
+      tr(
+        'AI free-tier limit reached for now. Wait a little and try again, or add the transaction manually.',
+      ),
+      statusCode: status,
+      code: code,
+    );
+  }
+  if (status == 401 || status == 403) {
+    return AiException(
+      AiErrorKind.permissionDenied,
+      tr('AI refused this request. Sign in again and try once more.'),
+      statusCode: status,
+      code: code,
+    );
+  }
+  if (status == 404) {
+    return AiException(
+      AiErrorKind.modelUnavailable,
+      tr('The AI model is not available right now. Try again later.'),
+      statusCode: status,
+      code: code,
+    );
+  }
+  if (status >= 500) {
+    return AiException(
+      AiErrorKind.serverError,
+      trTemplate(
+        'AI is having trouble right now ({status}). Try again in a minute, or add the transaction manually.',
+        {'status': '$status'},
+      ),
+      statusCode: status,
+      code: code,
+    );
+  }
+  return AiException(
+    AiErrorKind.unknown,
+    trTemplate(
+      'AI request failed ({status}). Try again, or add the transaction manually.',
+      {'status': '$status'},
+    ),
     statusCode: status,
     code: code,
   );
@@ -766,17 +868,19 @@ AiParseResult decodeParseResult(
   try {
     decoded = jsonDecode(text);
   } on FormatException {
-    throw const AiException(
+    throw AiException(
       AiErrorKind.malformedResponse,
-      'Gemini reply was not valid JSON, so nothing was added. '
-      'Try again or add it manually.',
+      tr(
+        'AI reply was not valid JSON, so nothing was added. Try again or add it manually.',
+      ),
     );
   }
   if (decoded is! Map<String, dynamic>) {
-    throw const AiException(
+    throw AiException(
       AiErrorKind.malformedResponse,
-      'Gemini reply had an unexpected shape, so nothing was added. '
-      'Try again or add it manually.',
+      tr(
+        'AI reply had an unexpected shape, so nothing was added. Try again or add it manually.',
+      ),
     );
   }
   final rawList = decoded['transactions'];
